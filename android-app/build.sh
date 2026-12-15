@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# =============================================================
+# Dungeon Legends — بناء APK بدون Gradle
+# aapt2 -> javac/ecj -> d8 -> zipalign -> apksigner
+#
+# متغيرات البيئة (اختيارية):
+#   ANDROID_HOME    مسار Android SDK
+#   VERSION_CODE    رقم الإصدار (افتراضي 1)
+#   VERSION_NAME    اسم الإصدار (افتراضي 1.0.1)
+#   ECJ_JAR         مسار ecj.jar إذا لم يكن javac متوفراً
+# =============================================================
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+cd "$HERE"
+
+VERSION_CODE="${VERSION_CODE:-1}"
+VERSION_NAME="${VERSION_NAME:-1.0.1}"
+OUT_DIR="out"
+OUT_APK="$OUT_DIR/DungeonLegends-v${VERSION_NAME}.apk"
+
+# ---- 1) تحديد مسارات أدوات الـ SDK
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+if [ -z "$SDK" ]; then
+  for d in /usr/local/lib/android/sdk "$HOME/Android/Sdk" /opt/android-sdk "$HOME/sdk/android"; do
+    if [ -d "$d" ]; then SDK="$d"; break; fi
+  done
+fi
+
+BT=""
+if [ -n "$SDK" ]; then
+  BT="$(ls -d "$SDK"/build-tools/*/ 2>/dev/null | sort -V | tail -1 || true)"
+fi
+AAPT2="${AAPT2:-${BT}aapt2}"
+D8="${D8:-${BT}d8}"
+APKSIGNER="${APKSIGNER:-${BT}apksigner}"
+ZIPALIGN="${ZIPALIGN:-${BT}zipalign}"
+ANDROID_JAR="${ANDROID_JAR:-$(ls "$SDK"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -1 || true)}"
+
+MISSING=0
+for f in "$AAPT2" "$D8" "$APKSIGNER" "$ZIPALIGN" "$ANDROID_JAR"; do
+  if [ ! -f "$f" ]; then echo "ERROR: أداة مفقودة: $f" >&2; MISSING=1; fi
+done
+if [ "$MISSING" = 1 ]; then
+  echo "حدد ANDROID_HOME أو المسارات يدوياً (AAPT2/D8/APKSIGNER/ZIPALIGN/ANDROID_JAR)" >&2
+  exit 1
+fi
+echo "== SDK: $SDK"
+echo "== build-tools: $BT"
+
+# ---- 2) نسخ ملفات اللعبة من جذر المستودع
+mkdir -p assets/www build/gen build/classes build/dex "$OUT_DIR"
+for f in index.html client.js style.css; do
+  if [ ! -f "../$f" ]; then echo "ERROR: ../$f غير موجود" >&2; exit 1; fi
+  cp "../$f" "assets/www/$f"
+done
+
+# ---- 3) توليد أيقونة التطبيق
+if ! python3 -c "import PIL" >/dev/null 2>&1; then
+  python3 -m pip install --quiet pillow || pip3 install --quiet pillow
+fi
+python3 tools/make_icon.py
+
+# ---- 4) ترجمة الموارد وربطها
+rm -rf build/res build/res.zip build/gen
+mkdir -p build/gen
+"$AAPT2" compile --dir res -o build/res.zip
+rm -f build/app.unaligned.apk
+"$AAPT2" link -o build/app.unaligned.apk \
+  -I "$ANDROID_JAR" \
+  --manifest AndroidManifest.xml \
+  --java build/gen \
+  -A assets \
+  --min-sdk-version 21 --target-sdk-version 34 \
+  --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+  --auto-add-overlay \
+  build/res.zip
+
+# ---- 5) ترجمة Java (javac أو ecj)
+find src build/gen -name "*.java" > build/sources.txt
+SRCS="$(cat build/sources.txt | tr '\n' ' ')"
+if command -v javac >/dev/null 2>&1; then
+  echo "== compile: javac"
+  javac -source 1.8 -target 1.8 -encoding UTF-8 -nowarn \
+        -bootclasspath "$ANDROID_JAR" -d build/classes $SRCS
+else
+  ECJ="${ECJ_JAR:-tools/ecj.jar}"
+  if [ ! -f "$ECJ" ]; then
+    echo "ERROR: لا يوجد javac ولا $ECJ (نزّل ecj.jar وحدد ECJ_JAR)" >&2
+    exit 1
+  fi
+  echo "== compile: ecj ($ECJ)"
+  java -jar "$ECJ" -source 1.8 -target 1.8 -encoding UTF-8 -nowarn \
+        -bootclasspath "$ANDROID_JAR" -d build/classes $SRCS
+fi
+
+# ---- 6) تحويل إلى dex
+CLASSES="$(find build/classes -name "*.class" | tr '\n' ' ')"
+rm -f build/dex/classes.dex
+"$D8" --release --lib "$ANDROID_JAR" --min-api 21 --output build/dex $CLASSES
+
+# ---- 7) الحزم والمحاذاة
+cp build/app.unaligned.apk build/app.unsigned.apk
+(cd build && zip -qj app.unsigned.apk dex/classes.dex)
+"$ZIPALIGN" -f 4 build/app.unsigned.apk build/app.aligned.apk
+
+# ---- 8) مفتاح التوقيع (ثابت لكي تنجح التحديثات فوق النسخ القديمة)
+if [ ! -f debug.keystore ]; then
+  if [ -f keystore.b64 ]; then
+    base64 -d keystore.b64 > debug.keystore
+  else
+    keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
+      -alias dungeon -keyalg RSA -keysize 2048 -validity 10000 \
+      -dname "CN=Dungeon Legends, OU=Game, O=dungeon-legends, C=SA"
+  fi
+fi
+
+# ---- 9) التوقيع والتحقق
+"$APKSIGNER" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android \
+  --ks-key-alias dungeon --out "$OUT_APK" build/app.aligned.apk
+"$APKSIGNER" verify "$OUT_APK"
+echo "----"
+"$AAPT2" dump badging "$OUT_APK" > build/badging.txt
+head -4 build/badging.txt
+echo "----"
+du -h "$OUT_APK"
+echo "BUILD OK -> $OUT_APK"
