@@ -1,0 +1,8 @@
+{
+  "name": "dungeon-legends-wifi",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Original top-down pixel dungeon co-op prototype for local Wi-Fi",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "ws": "^8.18.0" }
+}
