@@ -2,3 +2,12 @@ node_modules/
 npm-debug.log*
 .DS_Store
 .env
+android-app/build/
+android-app/out/
+android-app/res/mipmap-mdpi/
+android-app/res/mipmap-hdpi/
+android-app/res/mipmap-xhdpi/
+android-app/res/mipmap-xxhdpi/
+android-app/res/mipmap-xxxhdpi/
+android-app/assets/www/
+android-app/debug.keystore

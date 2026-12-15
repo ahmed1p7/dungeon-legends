@@ -5,5 +5,5 @@
 <section class="controls"><div id="stick" class="stick"><i id="nub"></i></div><div class="rightControls"><button id="skill">مهارة</button><button id="fire">إطلاق</button></div></section>
 <div id="menu" class="overlay"><div class="panel"><h1>DUNGEON <em>LEGENDS</em></h1><p>مغامرة تعاونية عبر شبكة Wi-Fi محلية</p><label>عنوان الخادم<input id="host" placeholder="192.168.1.10:8080"></label>
 <label>البطل<select id="hero"><option value="knight">الفارس — درع ومتانة</option><option value="rogue">المارق — سرعة واندفاع</option><option value="mage">الساحر — انفجار سحري</option><option value="engineer">المهندس — هجوم قريب</option><option value="alchemist">الكيميائي — قنابل سامة</option><option value="paladin">الحارس — شفاء الفريق</option></select></label>
-<label>السلاح<select id="weapon"></select></label><button id="join">دخول الدنجن</button><small>شغّل الخادم على كمبيوتر متصل بنفس شبكة Wi-Fi، ثم افتح العنوان على الهاتفين.</small><div id="err"></div></div></div>
+<label>السلاح<select id="weapon"></select></label><button id="join">دخول الدنجن</button><button id="upd" class="updBtn" onclick="if(window.AndroidUpdate)AndroidUpdate.check()">تحديث اللعبة</button><small>شغّل الخادم على كمبيوتر متصل بنفس شبكة Wi-Fi، ثم افتح العنوان على الهاتفين.</small><div id="err"></div></div></div>
 <script src="client.js"></script></body></html>
