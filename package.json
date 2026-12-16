@@ -1,8 +1,13 @@
 {
-  "name": "dungeon-legends-wifi",
-  "version": "0.2.0",
+  "name": "dungeon-legends",
+  "version": "1.1.0",
   "private": true,
-  "description": "Original top-down pixel dungeon co-op prototype for local Wi-Fi",
-  "scripts": { "start": "node server.js" },
-  "dependencies": { "ws": "^8.18.0" }
+  "description": "Dungeon Legends — offline-first dungeon crawler with local Wi-Fi co-op",
+  "scripts": {
+    "start": "node server/server.js",
+    "test": "node test/run-tests.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
 }
