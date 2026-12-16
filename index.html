@@ -1,9 +1,249 @@
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Dungeon Legends</title><link rel="stylesheet" href="style.css"></head><body>
-<header><b>DUNGEON LEGENDS</b><span id="net">غير متصل</span><span id="party">0/2</span></header>
-<main><canvas id="game" width="800" height="600"></canvas></main>
-<div class="stats"><span id="hp">♥ ♥ ♥ ♥ ♥</span><span id="world">الغابة المنسية</span><span id="coins">0 ◈</span><span id="wave">الموجة 1</span></div>
-<section class="controls"><div id="stick" class="stick"><i id="nub"></i></div><div class="rightControls"><button id="skill">مهارة</button><button id="fire">إطلاق</button></div></section>
-<div id="menu" class="overlay"><div class="panel"><h1>DUNGEON <em>LEGENDS</em></h1><p>مغامرة تعاونية عبر شبكة Wi-Fi محلية</p><label>عنوان الخادم<input id="host" placeholder="192.168.1.10:8080"></label>
-<label>البطل<select id="hero"><option value="knight">الفارس — درع ومتانة</option><option value="rogue">المارق — سرعة واندفاع</option><option value="mage">الساحر — انفجار سحري</option><option value="engineer">المهندس — هجوم قريب</option><option value="alchemist">الكيميائي — قنابل سامة</option><option value="paladin">الحارس — شفاء الفريق</option></select></label>
-<label>السلاح<select id="weapon"></select></label><button id="join">دخول الدنجن</button><button id="upd" class="updBtn" onclick="if(window.AndroidUpdate)AndroidUpdate.check()">تحديث اللعبة</button><small>شغّل الخادم على كمبيوتر متصل بنفس شبكة Wi-Fi، ثم افتح العنوان على الهاتفين.</small><div id="err"></div></div></div>
-<script src="client.js"></script></body></html>
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0d1420">
+<title>Dungeon Legends</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ================= القائمة الرئيسية ================= -->
+<section id="screen-menu" class="screen active">
+  <div class="menu-wrap">
+    <header class="brand">
+      <h1>DUNGEON <em>LEGENDS</em></h1>
+      <p class="tagline">مغامرة دنجن أصلية — العب مفرداً دون إنترنت، أو تعاون مع أصدقائك عبر Wi-Fi</p>
+    </header>
+
+    <div class="mode-grid">
+      <button id="btn-offline" class="mode-card mode-offline">
+        <span class="mode-icon" aria-hidden="true">⚔</span>
+        <span class="mode-name">اللعب الفردي</span>
+        <span class="mode-tag">OFFLINE · بدون إنترنت</span>
+        <span class="mode-desc">واجه الأعداء والوحوش والزعماء بمحرك يعمل بالكامل على جهازك. لا يحتاج سيرفراً ولا اتصالاً.</span>
+        <span class="mode-cta">ابدأ المغامرة</span>
+      </button>
+
+      <button id="btn-online" class="mode-card mode-online">
+        <span class="mode-icon" aria-hidden="true">⇄</span>
+        <span class="mode-name">اللعب الجماعي</span>
+        <span class="mode-tag">ONLINE · Wi-Fi</span>
+        <span class="mode-desc">أنشئ غرفة أو انضم إليها مع لاعبين على نفس الشبكة المحلية. يتطلب تشغيل الخادم.</span>
+        <span class="mode-cta">إنشاء / انضمام</span>
+      </button>
+    </div>
+
+    <div class="menu-meta">
+      <div class="menu-stats">
+        <span id="menu-coins">◈ 0</span>
+        <span class="dot">·</span>
+        <span id="menu-best">أفضل موجة: 0</span>
+      </div>
+      <div class="menu-actions">
+        <button id="btn-settings" class="ghost-btn">الإعدادات</button>
+        <button id="btn-update" class="ghost-btn upd hidden">تحديث اللعبة</button>
+      </div>
+    </div>
+
+    <footer class="menu-foot">
+      <span id="menu-version">الإصدار 1.1.0</span>
+      <span class="sep">|</span>
+      <span>يعمل دون اتصال بالكامل</span>
+    </footer>
+  </div>
+</section>
+
+<!-- ================= اختيار البطل والسلاح ================= -->
+<section id="screen-setup" class="screen">
+  <header class="screen-head">
+    <button class="back-btn" data-back>‹ رجوع</button>
+    <h2 id="setup-title">اختر بطلك وسلاحك</h2>
+  </header>
+
+  <div class="setup-scroll">
+    <div class="setup-block">
+      <h3 class="block-title">البطل</h3>
+      <div id="hero-list" class="hero-list"></div>
+      <p id="hero-skill" class="skill-hint"></p>
+    </div>
+
+    <div class="setup-block">
+      <h3 class="block-title">السلاح</h3>
+      <div id="weapon-list" class="weapon-list"></div>
+      <p id="weapon-info" class="skill-hint"></p>
+    </div>
+
+    <div id="online-fields" class="setup-block online-fields hidden">
+      <h3 class="block-title">بيانات الغرفة</h3>
+      <label class="field">
+        <span>اسم اللاعب</span>
+        <input id="player-name" maxlength="14" placeholder="اكتب اسمك" autocomplete="off">
+      </label>
+      <label class="field">
+        <span>عنوان الخادم</span>
+        <input id="server-host" placeholder="192.168.1.10:8080" autocomplete="off" inputmode="url">
+      </label>
+      <div class="room-actions">
+        <button id="btn-create-room" class="primary-btn">إنشاء غرفة</button>
+        <span class="or">أو</span>
+        <input id="room-code" maxlength="4" placeholder="رمز الغرفة" autocomplete="off">
+        <button id="btn-join-room" class="primary-btn outline">انضمام</button>
+      </div>
+      <p id="online-status" class="status-line"></p>
+    </div>
+  </div>
+
+  <footer class="setup-foot">
+    <button id="btn-start" class="primary-btn big">دخول الدنجن</button>
+    <p id="setup-hint" class="hint">اختر بطلك وسلاحك ثم اضغط دخول الدنجن</p>
+  </footer>
+</section>
+
+<!-- ================= لوبي الغرفة ================= -->
+<section id="screen-lobby" class="screen">
+  <header class="screen-head">
+    <button class="back-btn" id="btn-leave-room">‹ مغادرة</button>
+    <h2>غرفة الانتظار</h2>
+  </header>
+
+  <div class="lobby-box">
+    <p class="lobby-label">رمز الغرفة — شاركه مع أصدقائك</p>
+    <div id="lobby-code" class="room-code">----</div>
+    <button id="btn-copy-code" class="ghost-btn">نسخ الرمز</button>
+
+    <div id="lobby-players" class="lobby-players"></div>
+    <p id="lobby-status" class="status-line">بانتظار اللاعبين…</p>
+
+    <div class="lobby-actions">
+      <button id="btn-start-match" class="primary-btn big">بدء المباراة</button>
+      <p id="lobby-hint" class="hint">المضيف فقط يستطيع بدء المباراة</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= شاشة اللعب ================= -->
+<section id="screen-game" class="screen">
+  <header id="hud">
+    <div class="hud-group">
+      <span id="hud-world" class="hud-world">الدنجن</span>
+      <span id="hud-wave" class="hud-chip">الموجة 1</span>
+    </div>
+    <div class="hud-group">
+      <span id="hud-hp" class="hud-hp"></span>
+      <span id="hud-coins" class="hud-coins">0 ◈</span>
+    </div>
+    <div class="hud-group">
+      <span id="hud-party" class="hud-party"></span>
+      <button id="btn-pause" class="icon-btn" aria-label="إيقاف مؤقت">❚❚</button>
+    </div>
+  </header>
+
+  <main id="stage">
+    <canvas id="game" width="800" height="600"></canvas>
+    <div id="wave-banner" class="wave-banner"></div>
+  </main>
+
+  <div id="touch-controls" class="touch-controls">
+    <div id="stick" class="stick"><i id="nub"></i></div>
+    <div class="right-controls">
+      <button id="skill" class="round-btn skill-btn">مهارة<span id="skill-cd" class="skill-cd"></span></button>
+      <button id="fire" class="round-btn fire-btn">إطلاق</button>
+    </div>
+  </div>
+
+  <p id="desktop-hint" class="desktop-hint">WASD للحركة · الفأرة للتصويب · مسافة للإطلاق · E للمهارة · P للإيقاف المؤقت</p>
+</section>
+
+<!-- ================= شاشة التحميل ================= -->
+<div id="overlay-loading" class="overlay hidden">
+  <div class="loading-box">
+    <p class="loading-kicker">جارٍ فتح البوابة</p>
+    <h2 id="loading-world">الغابة المنسية</h2>
+    <div class="load-bar"><i id="load-fill"></i></div>
+    <p id="loading-tip" class="hint">استعد…</p>
+  </div>
+</div>
+
+<!-- ================= الإيقاف المؤقت ================= -->
+<div id="overlay-pause" class="overlay hidden">
+  <div class="panel">
+    <h2>إيقاف مؤقت</h2>
+    <div id="pause-stats" class="stat-grid"></div>
+    <div class="panel-actions">
+      <button id="btn-resume" class="primary-btn">متابعة اللعب</button>
+      <button id="btn-pause-settings" class="ghost-btn">الإعدادات</button>
+      <button id="btn-exit-run" class="ghost-btn danger">حفظ والخروج للقائمة</button>
+    </div>
+    <p id="pause-note" class="hint"></p>
+  </div>
+</div>
+
+<!-- ================= نهاية الجولة ================= -->
+<div id="overlay-gameover" class="overlay hidden">
+  <div class="panel">
+    <h2 id="go-title">انتهت المغامرة</h2>
+    <p id="go-sub" class="hint"></p>
+    <div id="go-stats" class="stat-grid"></div>
+    <div class="panel-actions">
+      <button id="btn-retry" class="primary-btn">إعادة المحاولة</button>
+      <button id="btn-go-menu" class="ghost-btn">القائمة الرئيسية</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= الإعدادات ================= -->
+<div id="overlay-settings" class="overlay hidden">
+  <div class="panel">
+    <h2>الإعدادات</h2>
+    <label class="toggle-row">
+      <span>المؤثرات الصوتية</span>
+      <input id="set-sound" type="checkbox">
+      <i class="switch"></i>
+    </label>
+    <label class="toggle-row">
+      <span>التصويب التلقائي (للمس)</span>
+      <input id="set-autoaim" type="checkbox">
+      <i class="switch"></i>
+    </label>
+    <label class="toggle-row">
+      <span>الاهتزاز عند الضرر</span>
+      <input id="set-vibration" type="checkbox">
+      <i class="switch"></i>
+    </label>
+    <div class="controls-help">
+      <h3>التحكم</h3>
+      <p>على الهاتف: عصا الحركة يساراً، زر الإطلاق والمهارة يميناً، واسحب على الساحة لتصويب يدوي.</p>
+      <p>على الكمبيوتر: WASD أو الأسهم للحركة، الفأرة للتصويب، مسافة أو زر الفأرة للإطلاق، E للمهارة، P للإيقاف.</p>
+    </div>
+    <div class="panel-actions">
+      <button id="btn-close-settings" class="primary-btn">إغلاق</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= إعادة الاتصال ================= -->
+<div id="overlay-reconnect" class="overlay hidden">
+  <div class="panel">
+    <h2>انقطع الاتصال</h2>
+    <p id="reconnect-msg" class="hint">جارٍ محاولة إعادة الاتصال بالخادم…</p>
+    <div class="panel-actions">
+      <button id="btn-cancel-reconnect" class="ghost-btn">العودة للقائمة</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="game/heroes.js"></script>
+<script src="game/weapons.js"></script>
+<script src="game/enemies.js"></script>
+<script src="game/waves.js"></script>
+<script src="game/engine.js"></script>
+<script src="game/save.js"></script>
+<script src="game/offline.js"></script>
+<script src="game/online.js"></script>
+<script src="client.js"></script>
+</body>
+</html>
