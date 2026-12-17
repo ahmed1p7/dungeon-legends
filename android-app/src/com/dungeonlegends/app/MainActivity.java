@@ -11,6 +11,7 @@ import android.os.Looper;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -82,8 +83,19 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (web != null && web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+        if (web != null) {
+            // نسمح للعبة بمعالجة الرجوع أولاً (إيقاف مؤقت / رجوع للقائمة) دون فقدان التقدم
+            web.evaluateJavascript(
+                    "(function(){try{return window.DLBack?window.DLBack():false}catch(e){return false}})()",
+                    new ValueCallback<String>() {
+                        @Override public void onReceiveValue(String value) {
+                            if ("true".equals(value)) return; // استُهلك الرجوع داخل اللعبة
+                            MainActivity.super.onBackPressed();
+                        }
+                    });
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override protected void onDestroy() {

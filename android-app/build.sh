@@ -54,6 +54,11 @@ for f in index.html client.js style.css; do
   if [ ! -f "../$f" ]; then echo "ERROR: ../$f غير موجود" >&2; exit 1; fi
   cp "../$f" "assets/www/$f"
 done
+# ملفات محرك اللعب (تُحمّل محلياً داخل التطبيق — لا اتصال خارجي)
+mkdir -p assets/www/game
+for f in ../game/*.js; do
+  cp "$f" "assets/www/game/$(basename "$f")"
+done
 
 # ---- 3) توليد أيقونة التطبيق
 if ! python3 -c "import PIL" >/dev/null 2>&1; then
