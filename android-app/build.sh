@@ -61,10 +61,24 @@ for f in ../game/*.js; do
 done
 
 # ---- 3) توليد أيقونة التطبيق
+# ملاحظة: على بعض الأنظمة (ubuntu 24.04 مثلاً) يرفض pip التثبيت العام
+# بسبب PEP 668، لذلك نجرّب خيارات متعددة، وإن فشل كلها نستخدم أيقونات جاهزة إن وُجدت.
 if ! python3 -c "import PIL" >/dev/null 2>&1; then
-  python3 -m pip install --quiet pillow || pip3 install --quiet pillow
+  python3 -m pip install --quiet pillow \
+    || python3 -m pip install --quiet --break-system-packages pillow \
+    || pip3 install --quiet pillow \
+    || true
 fi
-python3 tools/make_icon.py
+if python3 -c "import PIL" >/dev/null 2>&1; then
+  python3 tools/make_icon.py
+else
+  if ls res/mipmap-*/ic_launcher.png >/dev/null 2>&1; then
+    echo "== PIL غير متوفر — استخدام أيقونات res/mipmap-* الموجودة"
+  else
+    echo "ERROR: Pillow غير متوفر ولا توجد أيقونات جاهزة في res/mipmap-*" >&2
+    exit 1
+  fi
+fi
 
 # ---- 4) ترجمة الموارد وربطها
 rm -rf build/res build/res.zip build/gen

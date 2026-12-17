@@ -1,0 +1,63 @@
+# سير عمل بناء APK تلقائياً — Dungeon Legends
+# انسخ هذا الملف إلى المستودع في المسار:
+#   .github/workflows/android.yml
+# (عبر واجهة GitHub: Add file → Create new file → الصق المحتوى → Commit)
+#
+# ماذا يفعل؟
+# - عند أي push على main يبني APK بإصدار 1.1.<رقم التشغيل>
+# - يرفعه كـ artifact وينشره كـ Release (v1.1.<رقم التشغيل>)
+# - التطبيق المثبّت عند اللاعبين يرصد الإصدار الجديد ويظهر إشعار تحديث تلقائي
+
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set version
+        id: ver
+        run: |
+          RUN="${{ github.run_number }}"
+          echo "code=$RUN" >> "$GITHUB_OUTPUT"
+          echo "name=1.1.$RUN" >> "$GITHUB_OUTPUT"
+
+      - name: Build APK
+        working-directory: android-app
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          VERSION_CODE: ${{ steps.ver.outputs.code }}
+          VERSION_NAME: ${{ steps.ver.outputs.name }}
+        run: |
+          python3 -m pip install --quiet pillow
+          bash build.sh
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DungeonLegends-APK
+          path: android-app/out/*.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.name }}
+          name: Dungeon Legends v${{ steps.ver.outputs.name }}
+          files: android-app/out/*.apk
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
