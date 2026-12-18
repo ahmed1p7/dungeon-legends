@@ -11,3 +11,11 @@ android-app/res/mipmap-xxhdpi/
 android-app/res/mipmap-xxxhdpi/
 android-app/assets/www/
 android-app/debug.keystore
+
+# مفاتيح التوقيع — لا تُرفع أبداً إلى المستودع (استخدم GitHub Actions Secrets)
+android-app/keystore.b64
+android-app/*.keystore
+android-app/*.jks
+*.keystore
+*.jks
+keystore.properties

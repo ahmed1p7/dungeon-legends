@@ -1,12 +1,12 @@
 # سير عمل بناء APK تلقائياً — Dungeon Legends
-# انسخ هذا الملف إلى المستودع في المسار:
-#   .github/workflows/android.yml
-# (عبر واجهة GitHub: Add file → Create new file → الصق المحتوى → Commit)
+# المسار: .github/workflows/android.yml
 #
 # ماذا يفعل؟
 # - عند أي push على main يبني APK بإصدار 1.1.<رقم التشغيل>
-# - يرفعه كـ artifact وينشره كـ Release (v1.1.<رقم التشغيل>)
-# - التطبيق المثبّت عند اللاعبين يرصد الإصدار الجديد ويظهر إشعار تحديث تلقائي
+# - يرفعه كـ artifact دائماً
+# - ينشره كـ Release (v1.1.<رقم التشغيل>) فقط عند توفر أسرار التوقيع
+#   (حتى لا يتلقّى اللاعبون تحديثاً بتوقيع مختلف عن النسخة المثبّتة)
+# - لا يخزّن ولا يطبع أي كلمة مرور أو مفتاح توقيع
 
 name: Build Android APK
 
@@ -21,6 +21,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -36,23 +41,40 @@ jobs:
           echo "code=$RUN" >> "$GITHUB_OUTPUT"
           echo "name=1.1.$RUN" >> "$GITHUB_OUTPUT"
 
+      - name: Detect signing key
+        id: sign
+        env:
+          KEY_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEY_B64" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::لم تُضبط أسرار التوقيع — سيُبنى APK بمفتاح تجريبي ولن يُنشر كتحديث"
+          fi
+
       - name: Build APK
         working-directory: android-app
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
           VERSION_CODE: ${{ steps.ver.outputs.code }}
           VERSION_NAME: ${{ steps.ver.outputs.name }}
+        run: bash build.sh
+
+      - name: Verify APK
         run: |
-          python3 -m pip install --quiet pillow
-          bash build.sh
+          ls -l android-app/out/*.apk
+          ls android-app/out/*.apk | head -1 | xargs test -s
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: DungeonLegends-APK
           path: android-app/out/*.apk
+          if-no-files-found: error
 
       - name: Publish release
+        if: steps.sign.outputs.present == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.name }}

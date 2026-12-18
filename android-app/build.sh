@@ -123,21 +123,47 @@ cp build/app.unaligned.apk build/app.unsigned.apk
 (cd build && zip -qj app.unsigned.apk dex/classes.dex)
 "$ZIPALIGN" -f 4 build/app.unsigned.apk build/app.aligned.apk
 
-# ---- 8) مفتاح التوقيع (ثابت لكي تنجح التحديثات فوق النسخ القديمة)
-if [ ! -f debug.keystore ]; then
-  if [ -f keystore.b64 ]; then
-    base64 -d keystore.b64 > debug.keystore
-  else
-    keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
-      -alias dungeon -keyalg RSA -keysize 2048 -validity 10000 \
+# ---- 8) مفتاح التوقيع
+# الأولوية لمتغيرات البيئة القادمة من GitHub Actions Secrets:
+#   ANDROID_KEYSTORE_BASE64   محتوى المخزن بصيغة base64
+#   ANDROID_KEYSTORE_PASSWORD كلمة مرور المخزن
+#   ANDROID_KEY_ALIAS         اسم المفتاح داخل المخزن
+#   ANDROID_KEY_PASSWORD      كلمة مرور المفتاح
+# لا تُطبع أي قيمة سرية في المخرجات.
+SIGN_MODE="debug"
+SIGN_KS="debug.keystore"
+SIGN_ALIAS="dungeon"
+SIGN_KS_PASS="android"
+SIGN_KEY_PASS="android"
+
+if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+  : "${ANDROID_KEYSTORE_PASSWORD:?ANDROID_KEYSTORE_PASSWORD مطلوب}"
+  : "${ANDROID_KEY_ALIAS:?ANDROID_KEY_ALIAS مطلوب}"
+  SIGN_KS="$(mktemp -t dl-signing-XXXXXX)"
+  chmod 600 "$SIGN_KS"
+  printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$SIGN_KS"
+  SIGN_MODE="release"
+  SIGN_ALIAS="$ANDROID_KEY_ALIAS"
+  SIGN_KS_PASS="$ANDROID_KEYSTORE_PASSWORD"
+  SIGN_KEY_PASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
+  echo "== signing: release key (from secrets)"
+else
+  if [ ! -f "$SIGN_KS" ]; then
+    keytool -genkeypair -keystore "$SIGN_KS" -storepass "$SIGN_KS_PASS" -keypass "$SIGN_KEY_PASS" \
+      -alias "$SIGN_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
       -dname "CN=Dungeon Legends, OU=Game, O=dungeon-legends, C=SA"
   fi
+  echo "== signing: DEBUG key — أسرار التوقيع غير مضبوطة، لا تنشر هذا الـ APK كتحديث"
 fi
 
 # ---- 9) التوقيع والتحقق
-"$APKSIGNER" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android \
-  --ks-key-alias dungeon --out "$OUT_APK" build/app.aligned.apk
-"$APKSIGNER" verify "$OUT_APK"
+export DL_KS_PASS="$SIGN_KS_PASS" DL_KEY_PASS="$SIGN_KEY_PASS"
+"$APKSIGNER" sign --ks "$SIGN_KS" \
+  --ks-pass env:DL_KS_PASS --key-pass env:DL_KEY_PASS \
+  --ks-key-alias "$SIGN_ALIAS" --out "$OUT_APK" build/app.aligned.apk
+unset DL_KS_PASS DL_KEY_PASS
+if [ "$SIGN_MODE" = "release" ]; then rm -f "$SIGN_KS"; fi
+"$APKSIGNER" verify --print-certs "$OUT_APK"
 echo "----"
 "$AAPT2" dump badging "$OUT_APK" > build/badging.txt
 head -4 build/badging.txt
