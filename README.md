@@ -94,7 +94,7 @@ npm test
 - **جميع ملفات اللعبة (`index.html`، `client.js`، `style.css`، ومجلد `game/`) تُحمّل من أصول
   التطبيق المحلية**، لذا يعمل وضع الأوفلاين دون أي اتصال خارجي.
 - أي push على فرع `main` يشغّل GitHub Actions (`.github/workflows/android.yml`) الذي يبني
-  APK بإصدار `1.1.<رقم التشغيل>` وينشره تلقائياً في [Releases](https://github.com/ahmed1p7/dungeon-legends/releases/latest).
+  APK بإصدار `1.1.<رقم التشغيل + 3>` (يبدأ من v1.1.5) وينشره تلقائياً في [Releases](https://github.com/ahmed1p7/dungeon-legends/releases/latest).
 - التطبيق المثبت يفحص الإصدارات عند فتح اللعبة وكل 6 ساعات، وعند صدور تحديث يصل إشعار؛
   بالضغط عليه يبدأ التنزيل (DownloadManager) ثم يفتح مثبّت أندرويد.
 - زر **تحديث اللعبة** متاح أيضاً داخل القائمة الرئيسية.

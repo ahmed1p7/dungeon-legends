@@ -2,9 +2,9 @@
 # المسار: .github/workflows/android.yml
 #
 # ماذا يفعل؟
-# - عند أي push على main يبني APK بإصدار 1.1.<رقم التشغيل>
+# - عند أي push على main يبني APK بإصدار 1.1.<رقم التشغيل + 3> (يبدأ من v1.1.5)
 # - يرفعه كـ artifact دائماً
-# - ينشره كـ Release (v1.1.<رقم التشغيل>) فقط عند توفر أسرار التوقيع
+# - ينشره كـ Release (v1.1.<رقم التشغيل + 3>) فقط عند توفر أسرار التوقيع
 #   (حتى لا يتلقّى اللاعبون تحديثاً بتوقيع مختلف عن النسخة المثبّتة)
 # - لا يخزّن ولا يطبع أي كلمة مرور أو مفتاح توقيع
 
@@ -37,9 +37,12 @@ jobs:
       - name: Set version
         id: ver
         run: |
+          # v1.1.3 (versionCode 3) وُزّعت محلياً قبل تفعيل CI، لذا يُزاح
+          # ترقيم CI بمقدار +3 ليبدأ من v1.1.5 فلا يصدر إصدار أقدم من قائمة
           RUN="${{ github.run_number }}"
-          echo "code=$RUN" >> "$GITHUB_OUTPUT"
-          echo "name=1.1.$RUN" >> "$GITHUB_OUTPUT"
+          CODE="$((RUN + 3))"
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=1.1.$CODE" >> "$GITHUB_OUTPUT"
 
       - name: Detect signing key
         id: sign
