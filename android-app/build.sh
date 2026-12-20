@@ -59,6 +59,14 @@ mkdir -p assets/www/game
 for f in ../game/*.js; do
   cp "$f" "assets/www/game/$(basename "$f")"
 done
+# أوراق الرسومات البكسلية (فن اللعبة — إلزامية داخل الحزمة)
+if [ -d ../assets/pixel/sheets ]; then
+  mkdir -p assets/www/assets/pixel/sheets
+  cp ../assets/pixel/sheets/*.png assets/www/assets/pixel/sheets/
+else
+  echo "ERROR: ../assets/pixel/sheets غير موجود — فن اللعبة مفقود" >&2
+  exit 1
+fi
 
 # ---- 3) توليد أيقونة التطبيق
 # ملاحظة: على بعض الأنظمة (ubuntu 24.04 مثلاً) يرفض pip التثبيت العام

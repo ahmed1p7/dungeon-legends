@@ -10,6 +10,7 @@
   const DL = window.DL;
 
   const Save = DL.Save;
+  const Pixel = DL.Pixel;               /* طبقة الرسم البكسلي (fallback هندسي إن غابت) */
   const canvas = $('game');
   const ctx = canvas.getContext('2d');
   const stickEl = $('stick');
@@ -1152,17 +1153,33 @@
     if (!g) return;
     const world = g.world || DL.WORLDS[0];
 
-    drawWorld(world);
-    drawPickups(g);
-    drawEnemies(g, world);
-    drawBullets(g);
-    drawPlayers(g);
-    drawEffects(g);
+    if (Pixel && Pixel.ready()) {
+      const t = performance.now() / 1000;
+      Pixel.drawBackground(ctx, g.worldIndex, t);
+      Pixel.drawPickups(ctx, g, t);
+      Pixel.drawEnemies(ctx, g, t);
+      Pixel.drawBullets(ctx, g);
+      Pixel.drawPlayers(ctx, g, t, {
+        firing: state.input.fire,
+        isLocal: (p) => state.mode === 'online'
+          ? !!(state.online && p.id === state.online.playerId)
+          : p === g.players[0]
+      });
+      Pixel.drawEffects(ctx, g, t);
+      Pixel.drawLighting(ctx, g, t);
+    } else {
+      drawWorld(world);
+      drawPickups(g);
+      drawEnemies(g, world);
+      drawBullets(g);
+      drawPlayers(g);
+      drawEffects(g);
+    }
 
     /* تعتيم الأطراف */
     const grad = ctx.createRadialGradient(400, 300, 220, 400, 300, 520);
     grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(1, 'rgba(0,0,0,0.28)');
+    grad.addColorStop(1, 'rgba(0,0,0,0.30)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 800, 600);
   }
@@ -1292,6 +1309,7 @@
   }
 
   function init() {
+    if (Pixel) Pixel.init();          /* تحميل أوراق الرسومات البكسلية بالخلفية */
     refreshMenu();
     bindMenu();
     bindSettings();
