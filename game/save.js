@@ -144,7 +144,8 @@
       },
       daily: {
         lastClaim: '',
-        streak: 0
+        streak: 0,
+        deals: { date: '', items: [], bought: [] }
       },
       missions: {
         progress: {},
@@ -189,6 +190,50 @@
 
     d.schemaVersion = SCHEMA_VERSION;
     return d;
+  }
+
+  /* ---------------- عروض اليوم (داخل daily) ---------------- */
+
+  /* يطهر سجل عروض اليوم المخزن في الحفظ: التاريخ + 3 عناصر بحد أقصى */
+  function normalizeDeals(obj) {
+    const out = { date: '', items: [], bought: [] };
+    if (!obj || typeof obj !== 'object') return out;
+    if (typeof obj.date === 'string') out.date = obj.date;
+
+    if (Array.isArray(obj.items)) {
+      obj.items.forEach(function (it) {
+        if (!it || typeof it !== 'object') return;
+        const kind = it.kind === 'weapon' ? 'weapon' : 'hero';
+        let id;
+        if (kind === 'hero') {
+          if (typeof it.id !== 'string' || !it.id) return;
+          id = it.id;
+        } else {
+          if (!Number.isInteger(it.id) || it.id < 0) return;
+          id = it.id;
+        }
+        const currency = it.currency === 'gems' ? 'gems' : 'coins';
+        const price = Math.max(1, intOr(it.price, 0));
+        const base = Math.max(price, intOr(it.base, price));
+        const discount = clampInt(it.discount, 30, 50, 30);
+        const rarity = ['common', 'rare', 'epic', 'legendary'].indexOf(it.rarity) >= 0
+          ? it.rarity : 'rare';
+        out.items.push({
+          kind: kind, id: id, rarity: rarity, currency: currency,
+          base: base, discount: discount, price: price
+        });
+      });
+      out.items = out.items.slice(0, 3);
+    }
+
+    if (Array.isArray(obj.bought)) {
+      obj.bought.forEach(function (n) {
+        if (Number.isInteger(n) && n >= 0 && n < 3 && out.bought.indexOf(n) < 0) {
+          out.bought.push(n);
+        }
+      });
+    }
+    return out;
   }
 
   /* ---------------- التطبيع (normalize) ---------------- */
@@ -236,6 +281,7 @@
     if (obj.daily && typeof obj.daily === 'object') {
       if (typeof obj.daily.lastClaim === 'string') d.daily.lastClaim = obj.daily.lastClaim;
       d.daily.streak = clampInt(obj.daily.streak, 0, 3660, 0);
+      d.daily.deals = normalizeDeals(obj.daily.deals);
     }
 
     if (obj.missions && typeof obj.missions === 'object') {
@@ -535,6 +581,7 @@
     load: load,
     save: save,
     defaults: defaults,
+    normalize: normalize,
     addCoins: addCoins,
     addGems: addGems,
     spendCoins: spendCoins,
