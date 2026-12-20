@@ -12,10 +12,42 @@
 <!-- ================= القائمة الرئيسية ================= -->
 <section id="screen-menu" class="screen active">
   <div class="menu-wrap">
+
+    <!-- شريط أعلى: العملات والجواهر والمستوى والخبرة -->
+    <header class="topbar">
+      <div class="topbar-res">
+        <span class="res-pill coin-pill">
+          <i class="res-ico" aria-hidden="true">◈</i>
+          <b id="menu-coins">0</b>
+        </span>
+        <span class="res-pill gem-pill">
+          <i class="res-ico" aria-hidden="true">◆</i>
+          <b id="menu-gems">0</b>
+          <button id="btn-gem-plus" class="plus-btn" type="button" aria-label="متجر الجواهر — قريباً">+</button>
+        </span>
+      </div>
+      <div class="level-pill">
+        <span class="level-lbl">المستوى <b id="menu-level">1</b></span>
+        <span class="xp-bar" aria-hidden="true"><i id="menu-xp"></i></span>
+        <span id="menu-xp-num" class="xp-num">0/100</span>
+      </div>
+    </header>
+
     <header class="brand">
       <h1>DUNGEON <em>LEGENDS</em></h1>
       <p class="tagline">مغامرة دنجن أصلية — العب مفرداً دون إنترنت، أو تعاون مع أصدقائك عبر Wi-Fi</p>
     </header>
+
+    <!-- منصة البطل المختار -->
+    <div class="hero-stage">
+      <div class="hero-pedestal">
+        <canvas id="menu-hero" width="112" height="128" aria-label="البطل المختار"></canvas>
+      </div>
+      <div class="hero-meta">
+        <span id="menu-hero-name" class="hero-meta-name">الفارس</span>
+        <span id="menu-weapon-name" class="hero-meta-weapon">المسدس الصدئ · Rusty Pistol</span>
+      </div>
+    </div>
 
     <div class="mode-grid">
       <button id="btn-offline" class="mode-card mode-offline">
@@ -35,23 +67,66 @@
       </button>
     </div>
 
-    <div class="menu-meta">
-      <div class="menu-stats">
-        <span id="menu-coins">◈ 0</span>
-        <span class="dot">·</span>
-        <span id="menu-best">أفضل موجة: 0</span>
-      </div>
-      <div class="menu-actions">
-        <button id="btn-settings" class="ghost-btn">الإعدادات</button>
-        <button id="btn-update" class="ghost-btn upd hidden">تحديث اللعبة</button>
-      </div>
-    </div>
+    <!-- أزرار الشاشات الجانبية -->
+    <nav class="nav-grid" aria-label="شاشات اللعبة">
+      <button class="nav-btn" type="button" data-nav="store">
+        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 8h13l-1.2 12H6.7L5.5 8z"/><path d="M9 8V6a3 3 0 016 0v2"/></svg></i>
+        <span>المتجر</span><i class="nav-dot" aria-hidden="true"></i>
+      </button>
+      <button class="nav-btn" type="button" data-nav="heroes">
+        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 20a7 7 0 0114 0"/></svg></i>
+        <span>الأبطال</span><i class="nav-dot" aria-hidden="true"></i>
+      </button>
+      <button class="nav-btn" type="button" data-nav="weapons">
+        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4L9 15"/><path d="M7 13l4 4"/><path d="M9.5 15.5L5 20"/></svg></i>
+        <span>الأسلحة</span><i class="nav-dot" aria-hidden="true"></i>
+      </button>
+      <button class="nav-btn" type="button" data-nav="workshop">
+        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3l7 7-3 3-7-7 3-3z"/><path d="M11 9L3 17l4 4 8-8"/></svg></i>
+        <span>الورشة</span><i class="nav-dot" aria-hidden="true"></i>
+      </button>
+      <button class="nav-btn" type="button" data-nav="quests">
+        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="5" cy="6" r="1.3"/><circle cx="5" cy="12" r="1.3"/><circle cx="5" cy="18" r="1.3"/></svg></i>
+        <span>المهام</span><i class="nav-dot" aria-hidden="true"></i>
+      </button>
+      <button class="nav-btn" type="button" data-nav="daily">
+        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="1.6"/><path d="M4 13.5h16"/><path d="M12 13.5V20"/><path d="M12 10c-2.5-4.5-7.5-4-7.5-1.5S9.5 10 12 10zm0 0c2.5-4.5 7.5-4 7.5-1.5S14.5 10 12 10z"/></svg></i>
+        <span>الصندوق اليومي</span><i class="nav-dot" aria-hidden="true"></i>
+      </button>
+      <button class="nav-btn" type="button" data-nav="achievements">
+        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v4a5 5 0 01-10 0V4z"/><path d="M7 6H4c0 2.5 1.5 4 3.5 4"/><path d="M17 6h3c0 2.5-1.5 4-3.5 4"/><path d="M12 13v4"/><path d="M8 20h8"/></svg></i>
+        <span>الإنجازات</span><i class="nav-dot" aria-hidden="true"></i>
+      </button>
+      <button id="btn-settings" class="nav-btn" type="button">
+        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17.5 7H20M4 17h3M11.5 17H20"/><circle cx="15" cy="7" r="2.3"/><circle cx="9" cy="17" r="2.3"/></svg></i>
+        <span>الإعدادات</span>
+      </button>
+    </nav>
 
     <footer class="menu-foot">
+      <span id="menu-best">أفضل موجة: 0</span>
+      <span class="sep">|</span>
       <span id="menu-version">الإصدار 1.1.0</span>
       <span class="sep">|</span>
       <span>يعمل دون اتصال بالكامل</span>
+      <button id="btn-update" class="ghost-btn upd hidden">تحديث اللعبة</button>
     </footer>
+  </div>
+</section>
+
+<!-- ================= شاشة «قريباً» (الشاشات غير المبنية بعد) ================= -->
+<section id="screen-soon" class="screen">
+  <header class="screen-head">
+    <button class="back-btn" data-back>‹ رجوع</button>
+    <h2 id="soon-title">قريباً</h2>
+  </header>
+  <div class="soon-box">
+    <div class="soon-art" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12"/><path d="M6 21h12"/><path d="M7 3v3.5c0 2.5 5 3.5 5 5.5s-5 3-5 5.5V21"/><path d="M17 3v3.5c0 2.5-5 3.5-5 5.5s5 3 5 5.5V21"/></svg>
+    </div>
+    <h3 id="soon-msg">هذه الشاشة قيد التطوير</h3>
+    <p class="hint">ستُبنى في تحديث قادم — تابع «تحديث اللعبة».</p>
+    <button class="primary-btn" data-back>العودة للقائمة</button>
   </div>
 </section>
 
@@ -247,5 +322,6 @@
 <script src="game/offline.js"></script>
 <script src="game/online.js"></script>
 <script src="client.js"></script>
+<script src="menu.js"></script>
 </body>
 </html>
