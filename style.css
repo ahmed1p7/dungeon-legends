@@ -419,53 +419,154 @@ button { cursor: pointer; }
   text-transform: uppercase;
 }
 
-.hero-list {
+/* بطاقات العناصر: الإعداد والمتجر (رأس الشاشة + رصيد مصغّر) */
+
+.head-res {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.res-pill.mini { padding: 4px 9px; font-size: 12px; }
+.res-pill.mini .res-ico { font-size: 12px; }
+
+.block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.filter-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chip {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+}
+.chip:active { transform: scale(0.95); }
+.chip.active { border-color: var(--gold); color: var(--gold); background: rgba(255, 209, 107, 0.08); }
+.chip.active.chip-rare { border-color: var(--r-rare); color: var(--r-rare); background: rgba(99, 201, 244, 0.08); }
+.chip.active.chip-epic { border-color: var(--r-epic); color: var(--r-epic); background: rgba(195, 155, 255, 0.08); }
+.chip.active.chip-legendary { border-color: var(--r-legendary); color: var(--r-legendary); background: rgba(255, 209, 107, 0.08); }
+
+.item-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 10px;
 }
-.hero-card {
+.item-grid.weapons { max-height: 400px; overflow-y: auto; padding: 2px; }
+
+.item-card {
+  --rc: var(--line);
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 12px;
+  gap: 6px;
+  padding: 10px;
   border-radius: 14px;
-  border: 1px solid var(--line);
-  background: var(--panel);
+  border: 1px solid var(--rc);
+  background: linear-gradient(170deg, var(--panel-2), var(--panel));
   color: var(--text);
   text-align: right;
-  transition: border-color 0.15s ease, transform 0.15s ease;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22);
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
-.hero-card.selected { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(255, 209, 107, 0.25); }
-.hero-card:active { transform: scale(0.99); }
-.hero-dot { width: 12px; height: 12px; border-radius: 50%; }
-.hero-name { font-weight: 900; font-size: 15px; }
-.hero-title { color: var(--muted); font-size: 11px; }
-.hero-hp { color: #ff8d9a; font-size: 12px; letter-spacing: 1px; }
-.hero-skill { color: var(--green); font-size: 11px; font-weight: 700; }
+.item-card.rarity-common { --rc: #56677f; }
+.item-card.rarity-rare { --rc: #3a7ea8; }
+.item-card.rarity-epic { --rc: #8a63c9; }
+.item-card.rarity-legendary { --rc: #a8862f; }
 
-.weapon-list {
+.item-card.selected {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px rgba(255, 209, 107, 0.28), 0 0 18px rgba(255, 209, 107, 0.14);
+}
+.item-card:active { transform: scale(0.98); }
+.item-card.just-got { animation: cardGot 0.7s var(--ease); }
+
+@keyframes cardGot {
+  0% { box-shadow: 0 0 0 3px rgba(122, 203, 131, 0.75); transform: scale(1.04); }
+  60% { box-shadow: 0 0 0 3px rgba(122, 203, 131, 0.4); }
+  100% { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.22); transform: none; }
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.card-dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
+.item-name { font-weight: 900; font-size: 13px; flex: 1 1 auto; }
+.rarity-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid currentColor;
+}
+
+.card-stats { display: flex; flex-direction: column; gap: 4px; }
+.sbar {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-  gap: 8px;
-  max-height: 240px;
-  overflow-y: auto;
-  padding: 2px;
+  grid-template-columns: 62px 1fr 34px;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
 }
-.weapon-chip {
-  padding: 10px 8px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 700;
-  text-align: center;
-  white-space: nowrap;
+.sbar-l { color: var(--muted); font-weight: 700; }
+.sbar-t {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
-  text-overflow: ellipsis;
 }
-.weapon-chip.selected { border-color: var(--blue); color: var(--blue); background: rgba(99, 201, 244, 0.08); }
+.sbar-t i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--blue), var(--gem));
+}
+.sbar-v { color: var(--muted); font-weight: 800; text-align: center; direction: ltr; }
+
+.card-skill { font-size: 10.5px; font-weight: 700; color: var(--green); line-height: 1.5; }
+.card-skill .cd { color: var(--muted); }
+
+/* العنصر المقفل: محتوى معتم + شريط قفل/سعر */
+.item-card.locked .card-head,
+.item-card.locked .card-stats,
+.item-card.locked .card-skill { opacity: 0.45; filter: grayscale(0.4); }
+.lock-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 2px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.16);
+  font-size: 12px;
+  font-weight: 900;
+}
+.lock-line svg { width: 14px; height: 14px; color: var(--muted); }
+.price-coins { color: var(--gold); }
+.price-gems { color: var(--gem); }
+.owned-line {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 2px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(122, 203, 131, 0.25);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--green);
+}
 
 .skill-hint { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
 
@@ -875,6 +976,226 @@ button { cursor: pointer; }
   animation: fadeIn 0.2s ease;
 }
 
+/* ---------------- المتجر ---------------- */
+
+#screen-store { overflow: hidden; }
+
+.shop-tabs {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  padding: 0 clamp(10px, 3vw, 24px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(13, 20, 32, 0.7);
+  -webkit-overflow-scrolling: touch;
+}
+.shop-tab {
+  flex: 1 0 auto;
+  padding: 11px 13px 9px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 800;
+  border-bottom: 3px solid transparent;
+  white-space: nowrap;
+}
+.shop-tab.active { color: var(--gold); border-bottom-color: var(--gold); }
+
+.shop-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.shop-pane { flex: 1; overflow-y: auto; display: none; padding: clamp(14px, 3vw, 24px); -webkit-overflow-scrolling: touch; }
+.shop-pane.active { display: block; animation: fadeIn 0.25s ease; }
+
+.deals-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.deals-note { color: var(--muted); font-size: 12px; font-weight: 700; }
+.countdown {
+  direction: ltr;
+  font-weight: 900;
+  font-size: 13px;
+  color: var(--gem);
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(111, 227, 178, 0.35);
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.deal-card .deal-badge {
+  position: absolute;
+  top: 7px;
+  inset-inline-start: 7px;
+  z-index: 2;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--green);
+  color: #10231a;
+  font-size: 10px;
+  font-weight: 900;
+  box-shadow: 0 2px 8px rgba(122, 203, 131, 0.4);
+}
+.deal-prices {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin-top: 2px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.16);
+}
+.deal-prices s { color: var(--muted); font-size: 11px; font-weight: 700; direction: ltr; }
+.deal-prices b { font-size: 13px; font-weight: 900; }
+.deal-card.done { opacity: 0.65; }
+
+/* الصناديق */
+.boxes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
+  gap: 14px;
+  width: min(640px, 100%);
+  margin: 0 auto;
+}
+.box-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 16px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: linear-gradient(170deg, var(--panel-2), var(--panel));
+  text-align: center;
+}
+.box-card h4 { margin: 0; font-size: 17px; }
+.box-visual { width: 76px; height: 76px; color: var(--gold); filter: drop-shadow(0 4px 10px rgba(255, 209, 107, 0.25)); }
+.box-visual svg { width: 100%; height: 100%; }
+.box-desc { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.box-odds { list-style: none; margin: 4px 0 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 5px; }
+.box-odds li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 12px;
+  font-weight: 700;
+}
+.box-odds li b { direction: ltr; }
+.box-odds li.t-rare b { color: var(--r-rare); }
+.box-odds li.t-epic b { color: var(--r-epic); }
+.box-odds li.t-legendary b { color: var(--r-legendary); }
+.box-note { margin: 4px 0 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.box-buy { width: 100%; margin-top: 6px; }
+
+/* نافذة فتح الصندوق */
+.box-panel { text-align: center; }
+.box-stage {
+  min-height: 170px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.box-art { width: 92px; height: 92px; color: var(--gold); }
+.box-art svg { width: 100%; height: 100%; }
+.box-art.shaking { animation: boxShake 0.16s linear 7; }
+@keyframes boxShake {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-9deg) translateY(-3px); }
+  75% { transform: rotate(9deg) translateY(-3px); }
+}
+.box-reveal { animation: revealPop 0.5s var(--ease); }
+@keyframes revealPop {
+  from { transform: scale(0.3); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.box-reveal .rv-name { display: block; font-size: 22px; font-weight: 900; }
+.box-reveal .rv-sub { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
+.box-reveal .comp { font-size: 27px; font-weight: 900; color: var(--gold); }
+
+/* نافذة تأكيد الشراء */
+.buy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 13px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 13.5px;
+}
+.buy-row b { font-weight: 900; direction: ltr; }
+.row-actions { flex-direction: row; }
+.row-actions .primary-btn { flex: 1; }
+.row-actions .ghost-btn { flex: 1; }
+#btn-buy-ok:disabled {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+/* ---------------- الورشة ---------------- */
+
+#screen-workshop { overflow: hidden; }
+.wk-scroll { flex: 1; overflow-y: auto; padding: clamp(14px, 3vw, 24px); -webkit-overflow-scrolling: touch; }
+.wk-intro { margin: 0 0 14px; text-align: center; }
+.wk-list { display: flex; flex-direction: column; gap: 12px; width: min(760px, 100%); margin: 0 auto; }
+.wk-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 15px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: linear-gradient(170deg, var(--panel-2), var(--panel));
+  flex-wrap: wrap;
+}
+.wk-row.just-got { animation: cardGot 0.7s var(--ease); }
+.wk-info { flex: 1 1 210px; display: flex; flex-direction: column; gap: 3px; }
+.wk-name { font-size: 15px; font-weight: 900; }
+.wk-desc { color: var(--muted); font-size: 11.5px; line-height: 1.5; }
+.wk-cur { color: var(--green); font-size: 11.5px; font-weight: 800; }
+.wk-mid { flex: 1 1 190px; display: flex; flex-direction: column; gap: 6px; }
+.wk-level { display: flex; gap: 3px; }
+.wk-level i { flex: 1; height: 13px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); }
+.wk-level i.done { background: var(--green); box-shadow: 0 0 6px rgba(122, 203, 131, 0.35); }
+.wk-level i.next { background: rgba(255, 209, 107, 0.4); }
+.wk-level-num { font-size: 11px; font-weight: 800; color: var(--muted); }
+.wk-buy {
+  min-width: 108px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(180deg, var(--gold), var(--gold-2));
+  color: #241a06;
+  font-weight: 900;
+}
+.wk-buy .wk-label { font-size: 13px; }
+.wk-buy .wk-price { font-size: 12px; opacity: 0.85; direction: ltr; }
+.wk-buy:active { transform: translateY(1px); }
+.wk-buy:disabled,
+.wk-buy.maxed {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.wk-buy.too-expensive { filter: grayscale(0.55); opacity: 0.6; }
+
 /* ---------------- استجابة الشاشات ---------------- */
 
 @media (max-width: 720px) {
@@ -887,8 +1208,17 @@ button { cursor: pointer; }
   .nav-btn .nav-ico { width: 22px; height: 22px; }
   .hero-pedestal { width: 120px; height: 134px; }
   #menu-hero { width: 98px; height: 112px; }
-  .hero-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .weapon-list { grid-template-columns: repeat(2, minmax(0, 1fr)); max-height: 190px; }
+  .item-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .item-grid.weapons { max-height: 300px; }
+  .sbar { grid-template-columns: 54px 1fr 30px; font-size: 9px; }
+  .shop-tab { padding: 9px 10px 7px; font-size: 12px; }
+  .shop-pane.active, .wk-scroll { padding: 12px; }
+  .head-res { gap: 4px; }
+  .res-pill.mini { padding: 3px 7px; font-size: 11px; }
+  .wk-row { gap: 10px; padding: 11px 12px; }
+  .wk-buy { min-width: 92px; padding: 8px 10px; }
+  .boxes-grid { grid-template-columns: 1fr; }
+  .row-actions { flex-direction: column; }
   .setup-foot { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
 }
 
@@ -914,3 +1244,247 @@ button { cursor: pointer; }
   .fire-btn { width: 72px; height: 72px; }
   .round-btn { width: 64px; height: 64px; }
 }
+
+/* ============================================================
+   المكافأة اليومية + الصندوق المجاني + الإحياء + إعلان المكافأة
+   ============================================================ */
+
+/* ---------- شاشة المكافأة اليومية ---------- */
+.daily-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px clamp(12px, 3vw, 22px) 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(560px, 100%);
+  margin: 0 auto;
+}
+.block-head.second { margin-top: 10px; }
+
+.daily-track {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 7px;
+}
+.day-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 4px 9px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  text-align: center;
+}
+.day-card .day-num {
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 800;
+}
+.day-card b {
+  font-size: 13px;
+  font-weight: 900;
+  direction: ltr;
+}
+.day-card.gem-day b { font-size: 14px; }
+.day-card.today {
+  border-color: var(--gold);
+  background: rgba(255, 209, 107, 0.10);
+  box-shadow: 0 0 0 1px rgba(255, 209, 107, 0.35), 0 6px 18px rgba(255, 209, 107, 0.12);
+  animation: dayPulse 1.6s infinite;
+}
+.day-card.today .day-num { color: var(--gold); }
+@keyframes dayPulse {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(255, 209, 107, 0.35), 0 0 0 0 rgba(255, 209, 107, 0.35); }
+  50% { box-shadow: 0 0 0 1px rgba(255, 209, 107, 0.5), 0 0 0 7px rgba(255, 209, 107, 0); }
+}
+.day-card.claimed { opacity: 0.55; }
+.day-card .day-check {
+  color: var(--green);
+  font-size: 11px;
+  font-weight: 900;
+  position: absolute;
+  top: 4px;
+  inset-inline-end: 6px;
+}
+
+.freebox-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: linear-gradient(160deg, var(--panel-2), var(--panel));
+}
+.freebox-card .freebox-art {
+  width: 76px;
+  height: 76px;
+  color: var(--gem);
+  flex: none;
+}
+.freebox-card .freebox-art svg { width: 100%; height: 100%; }
+.freebox-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: center;
+}
+.countdown.big {
+  font-size: 24px;
+  padding: 8px 16px;
+  color: var(--gold);
+  border-color: rgba(255, 209, 107, 0.4);
+  display: inline-block;
+  align-self: center;
+}
+.countdown.big.ready {
+  color: var(--green);
+  border-color: rgba(122, 203, 131, 0.45);
+  animation: dayPulse 1.6s infinite;
+}
+#btn-open-freebox:disabled {
+  opacity: 0.45;
+  filter: grayscale(0.4);
+}
+#btn-claim-daily:disabled { opacity: 0.55; }
+
+@media (max-width: 480px) {
+  .daily-track { grid-template-columns: repeat(4, 1fr); }
+  .day-card:last-child { grid-column: span 2; }
+}
+
+/* ---------- نافذة الإحياء ---------- */
+.revive-panel { text-align: center; }
+.revive-countdown-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 0 4px;
+}
+.revive-countdown-wrap b {
+  font-size: 44px;
+  font-weight: 900;
+  color: var(--gold);
+  line-height: 1;
+  direction: ltr;
+}
+.revive-countdown-wrap span { color: var(--muted); font-size: 11px; }
+
+/* ---------- أزرار الإعلان ---------- */
+.ad-btn .ad-mark {
+  display: inline-block;
+  padding: 1px 7px;
+  margin-inline-end: 7px;
+  border-radius: 6px;
+  background: rgba(99, 201, 244, 0.16);
+  border: 1px solid rgba(99, 201, 244, 0.45);
+  color: var(--blue);
+  font-size: 10.5px;
+  font-weight: 900;
+  direction: ltr;
+}
+.stat-item .x2 {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--green);
+  font-weight: 900;
+}
+
+/* ---------- إعلان المكافأة (Mock) ---------- */
+.ad-box {
+  width: min(400px, 100%);
+  padding: clamp(16px, 4vw, 22px);
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: linear-gradient(170deg, var(--panel-2), var(--panel));
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ad-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 800;
+}
+.ad-head b {
+  min-width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--line);
+  color: var(--gold);
+  font-size: 16px;
+  font-weight: 900;
+  direction: ltr;
+}
+.ad-stage {
+  position: relative;
+  height: 150px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: linear-gradient(120deg, #17233a, #233150);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+.ad-slot {
+  width: 26%;
+  height: 55%;
+  border-radius: 8px;
+  opacity: 0.85;
+  animation: adFloat 2.2s ease-in-out infinite alternate;
+}
+.ad-slot.ad-a { background: linear-gradient(160deg, #63c9f4aa, #3a7fbb99); animation-delay: 0s; }
+.ad-slot.ad-b { background: linear-gradient(160deg, #ffd16baa, #e08c3a99); animation-delay: 0.35s; }
+.ad-slot.ad-c { background: linear-gradient(160deg, #6fe3b2aa, #3aa58a99); animation-delay: 0.7s; }
+@keyframes adFloat {
+  from { transform: translateY(6px); }
+  to { transform: translateY(-8px); }
+}
+.ad-banner {
+  position: absolute;
+  bottom: 8px;
+  inset-inline: 12px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+}
+.ad-progress-wrap {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+#ad-progress {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--blue), var(--gold));
+  transition: width 1s linear;
+}
+#btn-ad-close { transition: opacity 0.25s; }
+#btn-ad-close:disabled { opacity: 0.5; }
+#btn-ad-close.ready {
+  border-color: var(--green);
+  box-shadow: 0 6px 20px rgba(122, 203, 131, 0.35);
+}
+
+/* كشف الصندوق المجاني: عملات وجواهر معاً */
+.box-reveal .comp.gem { color: var(--gem); font-size: 27px; }
+.box-reveal .comp { display: inline-block; margin: 0 4px; }
