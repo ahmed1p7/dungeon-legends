@@ -106,7 +106,7 @@
     <footer class="menu-foot">
       <span id="menu-best">أفضل موجة: 0</span>
       <span class="sep">|</span>
-      <span id="menu-version">الإصدار 1.1.0</span>
+      <span id="menu-version">الإصدار 1.2.0</span>
       <span class="sep">|</span>
       <span>يعمل دون اتصال بالكامل</span>
       <button id="btn-update" class="ghost-btn upd hidden">تحديث اللعبة</button>
@@ -130,23 +130,148 @@
   </div>
 </section>
 
+<!-- ================= المكافأة اليومية والصندوق المجاني ================= -->
+<section id="screen-daily" class="screen">
+  <header class="screen-head">
+    <button class="back-btn" data-back>‹ رجوع</button>
+    <h2>الصندوق اليومي</h2>
+    <div class="head-res">
+      <span class="res-pill coin-pill mini"><i class="res-ico" aria-hidden="true">◈</i><b class="bal-coins">0</b></span>
+      <span class="res-pill gem-pill mini"><i class="res-ico" aria-hidden="true">◆</i><b class="bal-gems">0</b></span>
+    </div>
+  </header>
+
+  <div class="daily-scroll">
+    <div class="block-head">
+      <h3 class="block-title">مكافأة الدخول اليومية</h3>
+      <span id="daily-streak-note" class="hint"></span>
+    </div>
+    <div id="daily-track" class="daily-track"></div>
+    <button id="btn-claim-daily" class="primary-btn big">استلم مكافأة اليوم</button>
+    <p id="daily-claim-note" class="hint"></p>
+
+    <div class="block-head second">
+      <h3 class="block-title">الصندوق المجاني</h3>
+      <span id="freebox-note" class="hint"></span>
+    </div>
+    <div class="freebox-card">
+      <div class="box-visual freebox-art" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="1.6"/><path d="M4 13.5h16"/><path d="M12 13.5V20"/><path d="M12 10c-2.5-4.5-7.5-4-7.5-1.5S9.5 10 12 10zm0 0c2.5-4.5 7.5-4 7.5-1.5S14.5 10 12 10z"/></svg>
+      </div>
+      <div class="freebox-info">
+        <div id="freebox-countdown" class="countdown big">--:--:--</div>
+        <button id="btn-open-freebox" class="primary-btn">افتح الصندوق المجاني</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= المتجر ================= -->
+<section id="screen-store" class="screen">
+  <header class="screen-head">
+    <button class="back-btn" data-back>‹ رجوع</button>
+    <h2>المتجر</h2>
+    <div class="head-res">
+      <span class="res-pill coin-pill mini"><i class="res-ico" aria-hidden="true">◈</i><b class="bal-coins">0</b></span>
+      <span class="res-pill gem-pill mini"><i class="res-ico" aria-hidden="true">◆</i><b class="bal-gems">0</b></span>
+    </div>
+  </header>
+
+  <nav class="shop-tabs" aria-label="أقسام المتجر">
+    <button class="shop-tab active" data-tab="deals" type="button">عروض اليوم</button>
+    <button class="shop-tab" data-tab="heroes" type="button">الأبطال</button>
+    <button class="shop-tab" data-tab="weapons" type="button">الأسلحة</button>
+    <button class="shop-tab" data-tab="boxes" type="button">الصناديق</button>
+    <button class="shop-tab" data-tab="gems" type="button">الجواهر</button>
+  </nav>
+
+  <div class="shop-body">
+    <div id="tab-deals" class="shop-pane active">
+      <div class="deals-head">
+        <span class="deals-note">خصومات 30–50% على 3 عناصر — تتجدد كل 24 ساعة</span>
+        <span id="deals-countdown" class="countdown">--:--:--</span>
+      </div>
+      <div id="deals-grid" class="item-grid deals"></div>
+      <p id="deals-empty" class="hint hidden">تملك كل العناصر المعروضة اليوم — عد غداً!</p>
+    </div>
+
+    <div id="tab-heroes" class="shop-pane">
+      <div class="block-head">
+        <h3 class="block-title">الأبطال</h3>
+        <div id="store-hero-filter" class="filter-row"></div>
+      </div>
+      <div id="store-hero-grid" class="item-grid"></div>
+    </div>
+
+    <div id="tab-weapons" class="shop-pane">
+      <div class="block-head">
+        <h3 class="block-title">الأسلحة</h3>
+        <div id="store-weapon-filter" class="filter-row"></div>
+      </div>
+      <div id="store-weapon-grid" class="item-grid weapons"></div>
+    </div>
+
+    <div id="tab-boxes" class="shop-pane">
+      <p class="wk-intro hint">كل صندوق يمنح بطلاً أو سلاحاً غير مملوك — وإن كانت الندرة مملوكة بالكامل تحصل على عملات تعويضية.</p>
+      <div id="boxes-grid" class="boxes-grid"></div>
+    </div>
+
+    <div id="tab-gems" class="shop-pane">
+      <div class="soon-box">
+        <div class="soon-art" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12"/><path d="M6 21h12"/><path d="M7 3v3.5c0 2.5 5 3.5 5 5.5s-5 3-5 5.5V21"/><path d="M17 3v3.5c0 2.5-5 3.5-5 5.5s5 3 5 5.5V21"/></svg>
+        </div>
+        <h3>متجر الجواهر قريباً</h3>
+        <p class="hint">ستُضاف طرق الحصول على الجواهر لاحقاً — تابع «تحديث اللعبة».</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= الورشة ================= -->
+<section id="screen-workshop" class="screen">
+  <header class="screen-head">
+    <button class="back-btn" data-back>‹ رجوع</button>
+    <h2>الورشة</h2>
+    <div class="head-res">
+      <span class="res-pill coin-pill mini"><i class="res-ico" aria-hidden="true">◈</i><b class="bal-coins">0</b></span>
+      <span class="res-pill gem-pill mini"><i class="res-ico" aria-hidden="true">◆</i><b class="bal-gems">0</b></span>
+    </div>
+  </header>
+
+  <div class="wk-scroll">
+    <p class="wk-intro hint">ترقيات دائمة بـ 10 مستويات لكل واحدة — مفعولها في اللعب الفردي فقط (اللعب الجماعي بلا تغيير حالياً).</p>
+    <div id="wk-list" class="wk-list"></div>
+  </div>
+</section>
+
 <!-- ================= اختيار البطل والسلاح ================= -->
 <section id="screen-setup" class="screen">
   <header class="screen-head">
     <button class="back-btn" data-back>‹ رجوع</button>
     <h2 id="setup-title">اختر بطلك وسلاحك</h2>
+    <div class="head-res">
+      <span class="res-pill coin-pill mini"><i class="res-ico" aria-hidden="true">◈</i><b class="bal-coins">0</b></span>
+      <span class="res-pill gem-pill mini"><i class="res-ico" aria-hidden="true">◆</i><b class="bal-gems">0</b></span>
+    </div>
   </header>
 
-  <div class="setup-scroll">
+    <div class="setup-scroll">
     <div class="setup-block">
-      <h3 class="block-title">البطل</h3>
-      <div id="hero-list" class="hero-list"></div>
+      <div class="block-head">
+        <h3 class="block-title">البطل</h3>
+        <div id="hero-filter" class="filter-row"></div>
+      </div>
+      <div id="hero-list" class="item-grid"></div>
       <p id="hero-skill" class="skill-hint"></p>
     </div>
 
     <div class="setup-block">
-      <h3 class="block-title">السلاح</h3>
-      <div id="weapon-list" class="weapon-list"></div>
+      <div class="block-head">
+        <h3 class="block-title">السلاح</h3>
+        <div id="weapon-filter" class="filter-row"></div>
+      </div>
+      <div id="weapon-list" class="item-grid weapons"></div>
       <p id="weapon-info" class="skill-hint"></p>
     </div>
 
@@ -262,9 +387,51 @@
     <p id="go-sub" class="hint"></p>
     <div id="go-stats" class="stat-grid"></div>
     <div class="panel-actions">
+      <button id="btn-go-double" class="primary-btn ad-btn hidden">
+        <span class="ad-mark">▶ إعلان</span> ضاعف عملات الجولة
+      </button>
       <button id="btn-retry" class="primary-btn">إعادة المحاولة</button>
       <button id="btn-go-menu" class="ghost-btn">القائمة الرئيسية</button>
     </div>
+  </div>
+</div>
+
+<!-- ================= نافذة الإحياء (اللعب الفردي) ================= -->
+<div id="overlay-revive" class="overlay hidden">
+  <div class="panel revive-panel">
+    <h2>سقطت في المعركة!</h2>
+    <p id="rev-sub" class="hint"></p>
+    <div class="revive-countdown-wrap" aria-hidden="true">
+      <b id="rev-countdown">5</b>
+      <span>ثانية للقرار</span>
+    </div>
+    <div class="panel-actions">
+      <button id="btn-revive-ad" class="primary-btn ad-btn">
+        <span class="ad-mark">▶ إعلان</span> أحيِني بمشاهدة إعلان
+      </button>
+      <button id="btn-revive-gem" class="primary-btn outline">أحيِني بـ 20 جوهرة ◆</button>
+      <button id="btn-revive-giveup" class="ghost-btn danger">الاستسلام وإنهاء الجولة</button>
+    </div>
+    <p class="hint">إحياء واحد لكل جولة — بإعلان أو بالجواهر. يفور الوقت تُحسب الجولة هزيمة.</p>
+  </div>
+</div>
+
+<!-- ================= إعلان المكافأة (Mock — شاشة 5 ثوانٍ ثم الإغلاق) ================= -->
+<div id="overlay-ad" class="overlay hidden">
+  <div class="ad-box">
+    <div class="ad-head">
+      <span>إعلان تجريبي — Mock</span>
+      <b id="ad-countdown">5</b>
+    </div>
+    <div class="ad-stage" aria-hidden="true">
+      <i class="ad-slot ad-a"></i>
+      <i class="ad-slot ad-b"></i>
+      <i class="ad-slot ad-c"></i>
+      <i class="ad-banner">مكان الإعلان — عند ربط AdMob يظهر هنا</i>
+    </div>
+    <div class="ad-progress-wrap"><i id="ad-progress"></i></div>
+    <p class="hint">شاشة وهمية للتجربة: 5 ثوانٍ ثم يُسمح بالإغلاق، والإغلاق يمنح المكافأة.</p>
+    <button id="btn-ad-close" class="primary-btn" disabled>يمكنك الإغلاق بعد 5 ثوانٍ</button>
   </div>
 </div>
 
@@ -311,6 +478,39 @@
 
 <div id="toast" class="toast hidden"></div>
 
+<!-- ================= نافذة تأكيد الشراء ================= -->
+<div id="overlay-buy" class="overlay hidden">
+  <div class="panel buy-panel">
+    <h3>تأكيد الشراء</h3>
+    <div class="buy-row"><span>العنصر</span><b id="buy-name"></b></div>
+    <div class="buy-row"><span>السعر</span><b id="buy-price"></b></div>
+    <div class="buy-row"><span>رصيدك قبل الشراء</span><b id="buy-before"></b></div>
+    <div class="buy-row"><span>رصيدك بعد الشراء</span><b id="buy-after"></b></div>
+    <p id="buy-note" class="hint"></p>
+    <div class="panel-actions row-actions">
+      <button id="btn-buy-ok" class="primary-btn">اشترِ</button>
+      <button id="btn-buy-cancel" class="ghost-btn">إلغاء</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= نافذة فتح الصندوق ================= -->
+<div id="overlay-box" class="overlay hidden">
+  <div class="panel box-panel">
+    <h3 id="box-title">فتح الصندوق</h3>
+    <div class="box-stage">
+      <div id="box-art" class="box-art" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="1.6"/><path d="M4 13.5h16"/><path d="M12 13.5V20"/><path d="M12 10c-2.5-4.5-7.5-4-7.5-1.5S9.5 10 12 10zm0 0c2.5-4.5 7.5-4 7.5-1.5S14.5 10 12 10z"/></svg>
+      </div>
+      <div id="box-reveal" class="box-reveal hidden"></div>
+    </div>
+    <p id="box-msg" class="hint"></p>
+    <div class="panel-actions">
+      <button id="btn-box-close" class="primary-btn">حسناً</button>
+    </div>
+  </div>
+</div>
+
 <script src="game/heroes.js"></script>
 <script src="game/weapons.js"></script>
 <script src="game/enemies.js"></script>
@@ -319,9 +519,15 @@
 <script src="game/assets.js"></script>
 <script src="game/pixel.js"></script>
 <script src="game/save.js"></script>
+<script src="game/economy.js"></script>
+<script src="game/daily.js"></script>
+<script src="game/ads.js"></script>
 <script src="game/offline.js"></script>
 <script src="game/online.js"></script>
 <script src="client.js"></script>
 <script src="menu.js"></script>
+<script src="shop.js"></script>
+<script src="ads.js"></script>
+<script src="daily.js"></script>
 </body>
 </html>

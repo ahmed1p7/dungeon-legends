@@ -104,8 +104,12 @@
   function refreshBadges() {
     const d = Save.data;
 
-    /* الصندوق اليومي: متاح إن لم تُسحب مكافأة اليوم */
-    setNavDot('daily', d.daily.lastClaim !== todayStr());
+    /* الصندوق اليومي: مكافأة اليوم غير مستلمة أو صندوق مجاني جاهز */
+    let dailyNew = d.daily.lastClaim !== todayStr();
+    if (DL.Daily) {
+      dailyNew = !DL.Daily.claimedToday() || DL.Daily.boxAvailable();
+    }
+    setNavDot('daily', dailyNew);
 
     /* أبطال غير مفتوحة يملك اللاعب رصيد فتحها الآن */
     let heroNew = false;
@@ -126,6 +130,18 @@
     setNavDot('weapons', weaponNew);
 
     setNavDot('store', heroNew || weaponNew);
+
+    /* الورشة: ترقية دائمة يستطيع شراءها برصيده الآن */
+    let wkNew = false;
+    if (DL.Economy && DL.Economy.UPGRADES) {
+      DL.Economy.UPGRADES.forEach((u) => {
+        const lv = Save.getUpgradeLevel(u.key);
+        if (lv >= DL.Economy.MAX_UPGRADE_LEVEL) return;
+        const cost = DL.Economy.upgradeCost(u.key, lv);
+        if (cost && d.coins >= cost) wkNew = true;
+      });
+    }
+    setNavDot('workshop', wkNew);
   }
 
   function setNavDot(key, on) {
