@@ -16,6 +16,8 @@
   const H = 600;
   const TICK_MS = 33;            /* 30 خطوة في الثانية */
   const RESPAWN_TICKS = 150;     /* 5 ثوانٍ في الوضع الجماعي */
+  const REVIVE_WINDOW_TICKS = 150; /* 5 ثوانٍ لقرار الإحياء في اللعب الفردي */
+  const REVIVE_SHIELD_TICKS = 60;  /* ثانيتان حصانة بعد الإحياء */
 
   function rand(a, b) { return a + Math.random() * (b - a); }
   function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
@@ -27,6 +29,12 @@
     const game = {
       mode: options.mode || 'offline',
       respawn: options.mode === 'online',
+      /* الإحياء في اللعب الفردي: عدد محدود من الإحياءات في الجولة
+       * (0 = معطّل — الخادم الجماعي لا يمرّره فبسلوكه الأصلي حرفياً) */
+      reviveLimit: Number.isFinite(options.reviveLimit)
+        ? Math.max(0, Math.floor(options.reviveLimit)) : 0,
+      revivesUsed: 0,
+      reviveUntil: 0,
       players: new Map(),
       enemies: [],
       bullets: [],
@@ -36,7 +44,7 @@
       worldIndex: 0,
       world: WAVES.WORLDS[0],
       tick: 0,
-      status: 'playing',          /* playing | defeat */
+      status: 'playing',          /* playing | revive-pending | defeat */
       waveDelay: 30,              /* الموجة الأولى بعد ثانية من بدء اللعب */
       kills: 0,
       ids: { enemy: 1, bullet: 1, pickup: 1, effect: 1 }
@@ -48,25 +56,41 @@
       info = info || {};
       const hero = HEROES[info.classId] || HEROES.knight;
       const idx = game.players.size;
+
+      /* الترقيات الدائمة (تُمرَّر من اللعب الفردي فقط — الأونلاين بلا تغيير):
+       *   maxHp +1 صحة/مستوى، damage ×(1+0.05lv)، coinBonus ×(1+0.10lv)،
+       *   skillCooldown ×(1−0.04lv) بحد أدنى 0.6، startShield +30 خطوة/مستوى */
+      const up = info.upgrades && typeof info.upgrades === 'object' ? info.upgrades : {};
+      const upLv = function (k) {
+        const v = Number(up[k]);
+        return Number.isFinite(v) ? Math.max(0, Math.min(10, Math.floor(v))) : 0;
+      };
+      const bonusHp = upLv('maxHp');
+      const maxHp = hero.hp + bonusHp;
+      const shieldTicks = upLv('startShield') * 30;
+
       const p = {
         id: String(id),
         name: info.name || 'لاعب',
         x: 110 + idx * 55,
         y: 300 + (idx % 2) * 50,
-        hp: hero.hp,
-        maxHp: hero.hp,
+        hp: maxHp,
+        maxHp: maxHp,
         classId: hero.id,
         weaponId: Number.isInteger(info.weaponId) ? info.weaponId : 0,
         coins: 0,
         kills: 0,
         skillReady: 0,
         lastShot: -999,
-        shieldUntil: 0,
+        shieldUntil: shieldTicks > 0 ? shieldTicks : 0,
         speedUntil: 0,
         respawnAt: 0,
         deaths: 0,
         color: hero.color,
         aim: 0,
+        dmgMul: 1 + 0.05 * upLv('damage'),
+        skillCdMul: Math.max(0.6, 1 - 0.04 * upLv('skillCooldown')),
+        coinMul: 1 + 0.10 * upLv('coinBonus'),
         input: { x: 0, y: 0, aim: 0, fire: false, skill: false }
       };
       game.players.set(p.id, p);
@@ -233,7 +257,15 @@
         } else {
           let anyAlive = false;
           for (const q of game.players.values()) if (q.hp > 0) { anyAlive = true; break; }
-          if (!anyAlive) game.status = 'defeat';
+          if (!anyAlive) {
+            /* الفردي: إن بقي إحياء متاح تُجمّد اللعبة وتنتظر قرار اللاعب */
+            if (game.reviveLimit > game.revivesUsed) {
+              game.status = 'revive-pending';
+              game.reviveUntil = game.tick + REVIVE_WINDOW_TICKS;
+            } else {
+              game.status = 'defeat';
+            }
+          }
         }
       }
     }
@@ -250,7 +282,8 @@
 
     function castSkill(p) {
       const hero = HEROES[p.classId] || HEROES.knight;
-      p.skillReady = game.tick + hero.skill.cooldown;
+      /* تبريد المهارة مع خصم ترقية الورشة (−4%/مستوى حتى −40%) */
+      p.skillReady = game.tick + Math.round(hero.skill.cooldown * (p.skillCdMul || 1));
       addEffect('skill', p.x, p.y, p.color);
 
       switch (p.classId) {
@@ -307,7 +340,7 @@
           y: p.y + Math.sin(a) * 22,
           vx: Math.cos(a) * w.speed,
           vy: Math.sin(a) * w.speed,
-          damage: w.damage * (HEROES[p.classId] || HEROES.knight).damage,
+          damage: w.damage * (HEROES[p.classId] || HEROES.knight).damage * (p.dmgMul || 1),
           life: w.life,
           color: w.color,
           r: 5
@@ -455,7 +488,8 @@
         }
         if (target && dist(item.x, item.y, target.x, target.y) < 24) {
           if (item.type === 'coin') {
-            target.coins += item.value;
+            /* مكافأة العملات من الورشة (+10%/مستوى) — تُقرّب عند العرض */
+            target.coins += item.value * (target.coinMul || 1);
             addEffect('coin', item.x, item.y, '#ffda67');
           } else if (item.type === 'heart') {
             target.hp = Math.min(target.maxHp, target.hp + 1);
@@ -475,7 +509,38 @@
       game.effects = game.effects.filter(function (fx) { return fx.life > 0; });
     }
 
+    /* ---------------- الإحياء (اللعب الفردي) ---------------- */
+
+    /* إحياء اللاعب الساقط أثناء نافذة الانتظار — يرجع true عند النجاح */
+    function revive(id) {
+      if (game.status !== 'revive-pending') return false;
+      const p = game.players.get(String(id));
+      if (!p || p.hp > 0) return false;
+      p.hp = p.maxHp;
+      p.x = 110;
+      p.y = 300;
+      p.respawnAt = 0;
+      p.shieldUntil = game.tick + REVIVE_SHIELD_TICKS;
+      game.revivesUsed++;
+      game.status = 'playing';
+      addEffect('revive', p.x, p.y, p.color);
+      return true;
+    }
+
+    /* الاستسلام أثناء نافذة الإحياء — ينهي الجولة مباشرة */
+    function surrender() {
+      if (game.status !== 'revive-pending') return false;
+      game.status = 'defeat';
+      return true;
+    }
+
     function update() {
+      /* نافذة الإحياء: اللعبة مجمّدة ويُحسب عدّاد القرار فقط */
+      if (game.status === 'revive-pending') {
+        game.tick++;
+        if (game.tick >= game.reviveUntil) game.status = 'defeat';
+        return;
+      }
       if (game.status !== 'playing') return;
       game.tick++;
 
@@ -526,7 +591,7 @@
           x: Math.round(p.x), y: Math.round(p.y),
           hp: Math.max(0, Math.round(p.hp)), maxHp: p.maxHp,
           color: p.color, classId: p.classId, weaponId: p.weaponId,
-          coins: p.coins, kills: p.kills,
+          coins: Math.round(p.coins), kills: p.kills,
           aim: Math.round(p.aim * 100) / 100,
           skillCd: Math.max(0, p.skillReady - game.tick),
           shield: game.tick < p.shieldUntil,
@@ -542,6 +607,9 @@
         worldIndex: game.worldIndex,
         world: game.world,
         status: game.status,
+        reviveIn: game.status === 'revive-pending'
+          ? Math.max(0, Math.ceil((game.reviveUntil - game.tick) / 30)) : 0,
+        revivesLeft: Math.max(0, game.reviveLimit - game.revivesUsed),
         kills: game.kills,
         players: players,
         enemies: game.enemies.map(function (e) {
@@ -575,6 +643,8 @@
       setClass: setClass,
       setWeapon: setWeapon,
       setInput: setInput,
+      revive: revive,
+      surrender: surrender,
       update: update,
       serialize: serialize,
       start: function () {
