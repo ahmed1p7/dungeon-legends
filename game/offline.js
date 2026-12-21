@@ -7,15 +7,31 @@
 
   function OfflineSession(opts) {
     opts = opts || {};
-    this.engine = DL.createGame({ mode: 'offline' });
+    /* reviveLimit: عدد الإحياءات المتاحة في الجولة (إعلان/جواهر) — الفردي فقط */
+    this.engine = DL.createGame({
+      mode: 'offline',
+      reviveLimit: Number.isFinite(opts.reviveLimit) ? opts.reviveLimit : 0
+    });
     this.playerId = 'local';
+    /* الترقيات الدائمة تُطبَّق هنا فقط (اللعب الفردي) — الأونلاين بلا تغيير */
     this.engine.addPlayer(this.playerId, {
       name: 'أنت',
       classId: opts.classId,
-      weaponId: opts.weaponId
+      weaponId: opts.weaponId,
+      upgrades: opts.upgrades
     });
     this.engine.start();
   }
+
+  /* إحياء اللاعب المحلي أثناء نافذة الانتظار (بإعلان أو جواهر) */
+  OfflineSession.prototype.revive = function () {
+    return this.engine ? this.engine.revive(this.playerId) : false;
+  };
+
+  /* الاستسلام أثناء نافذة الإحياء — ينهي الجولة فوراً */
+  OfflineSession.prototype.surrender = function () {
+    return this.engine ? this.engine.surrender() : false;
+  };
 
   OfflineSession.prototype.step = function () {
     this.engine.update();
