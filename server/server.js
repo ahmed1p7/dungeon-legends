@@ -45,6 +45,34 @@ const server = http.createServer((req, res) => {
   }
 
   const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/\/+/, '');
+
+  /* ---------------- Minecraft-style LAN Discovery API ---------------- */
+  if (urlPath === '/api/lan/rooms' || urlPath === '/api/lan/info') {
+    const list = [];
+    for (const r of rooms.values()) {
+      const host = r.players.get(r.hostId);
+      list.push({
+        code: r.code,
+        hostName: host ? host.name : 'Host',
+        status: r.status,
+        players: r.players.size,
+        maxPlayers: MAX_PLAYERS,
+        createdAt: r.createdAt
+      });
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-cache'
+    });
+    return res.end(JSON.stringify({
+      game: 'dungeon-legends',
+      port: PORT,
+      lanIps: getLanIps(),
+      rooms: list
+    }));
+  }
+
   const file = path.join(ROOT, rel);
 
   if (!file.startsWith(ROOT)) {
@@ -381,6 +409,7 @@ wss.on('connection', (ws) => {
         case 'input': return handleInput(ws, msg);
         case 'start': return handleStart(ws);
         case 'leave': return handleLeave(ws);
+        case 'list_rooms': return send(ws, { t: 'rooms_update', rooms: getPublicRooms() });
         case 'ping': return send(ws, { t: 'pong', ts: msg.ts });
         default: return;
       }
@@ -393,15 +422,68 @@ wss.on('connection', (ws) => {
   ws.on('error', () => { /* تجاهل */ });
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log('Dungeon Legends multiplayer server listening on ' + PORT);
+function getLanIps() {
+  const out = [];
   for (const ns of Object.values(os.networkInterfaces())) {
     for (const n of ns || []) {
-      if (n.family === 'IPv4' && !n.internal) {
-        console.log('Open: http://' + n.address + ':' + PORT);
-      }
+      if (n.family === 'IPv4' && !n.internal) out.push(n.address);
     }
+  }
+  return out;
+}
+
+function getPublicRooms() {
+  const list = [];
+  for (const r of rooms.values()) {
+    const host = r.players.get(r.hostId);
+    list.push({
+      code: r.code,
+      hostName: host ? host.name : 'Host',
+      status: r.status,
+      players: r.players.size,
+      maxPlayers: MAX_PLAYERS,
+      createdAt: r.createdAt
+    });
+  }
+  return list;
+}
+
+/* Broadcast live LAN room updates to all connected clients (Minecraft-style) */
+setInterval(() => {
+  const payload = JSON.stringify({ t: 'rooms_update', rooms: getPublicRooms() });
+  wss.clients.forEach((c) => {
+    if (c.readyState === WebSocket.OPEN && !c.meta) {
+      try { c.send(payload); } catch (e) {}
+    }
+  });
+}, 2000).unref();
+
+/* UDP LAN Discovery Beacon (port 41234) */
+try {
+  const dgram = require('dgram');
+  const beacon = dgram.createSocket('udp4');
+  beacon.on('error', () => {});
+  beacon.bind(() => {
+    try { beacon.setBroadcast(true); } catch (e) {}
+    setInterval(() => {
+      try {
+        const msg = Buffer.from(JSON.stringify({
+          game: 'dungeon-legends',
+          port: PORT,
+          ips: getLanIps(),
+          rooms: getPublicRooms()
+        }));
+        beacon.send(msg, 0, msg.length, 41234, '255.255.255.255');
+      } catch (e) {}
+    }, 2000).unref();
+  });
+} catch (e) {}
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log('Dungeon Legends multiplayer server listening on ' + PORT);
+  for (const ip of getLanIps()) {
+    console.log('Open: http://' + ip + ':' + PORT);
   }
 });
 
-module.exports = { server: server, wss: wss, rooms: rooms };
+module.exports = { server: server, wss: wss, rooms: rooms, getPublicRooms: getPublicRooms };

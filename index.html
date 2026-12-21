@@ -6,11 +6,106 @@
 <meta name="theme-color" content="#0d1420">
 <title>Dungeon Legends</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="sk-style.css">
 </head>
 <body>
 
-<!-- ================= القائمة الرئيسية ================= -->
-<section id="screen-menu" class="screen active">
+<!-- ================= SOUL KNIGHT: MAIN MENU (Launch Screen) ================= -->
+<section id="screen-sk-menu" class="screen active">
+  <canvas id="sk-menu-bg"></canvas>
+  <div class="sk-menu-layer">
+    <div class="sk-menu-top">
+      <div style="display:flex;gap:8px;align-items:center;">
+        <span class="sk-pill">◈ <b id="sk-menu-coins">0</b></span>
+        <span class="sk-pill gem">◆ <b id="sk-menu-gems">0</b></span>
+      </div>
+      <button id="sk-btn-lang" class="sk-lang-btn" type="button">AR / EN</button>
+    </div>
+
+    <div class="sk-logo">
+      <h1>DUNGEON LEGENDS</h1>
+      <span>SOUL KNIGHT EDITION</span>
+    </div>
+
+    <div id="sk-btn-heroes" class="sk-stage" title="Select Hero">
+      <canvas id="sk-menu-hero" width="128" height="128"></canvas>
+      <div class="sk-stage-label">
+        <b id="sk-menu-hero-name">Knight</b>
+        <small id="sk-menu-hero-skill">Shield Bash</small>
+      </div>
+    </div>
+
+    <div class="sk-menu-actions">
+      <div class="sk-cta-row">
+        <button id="sk-btn-play" class="sk-btn-gold" type="button" data-i18n="play">ENTER HUB</button>
+        <button id="sk-btn-quick" class="sk-btn-blue" type="button" data-i18n="quick">QUICK RUN</button>
+      </div>
+      <button id="sk-btn-lan" class="sk-btn-blue" type="button" data-i18n="lan">LAN CO-OP (Wi-Fi)</button>
+      <div class="sk-btn-sub-row">
+        <button id="sk-btn-settings" class="sk-btn-dark" type="button" data-i18n="settings">SETTINGS</button>
+        <button id="sk-btn-shop" class="sk-btn-dark" type="button" data-i18n="shop">SHOP / DAILY</button>
+        <button id="sk-btn-credits" class="sk-btn-dark" type="button" data-i18n="credits">CREDITS</button>
+        <button type="button" class="sk-btn-dark" onclick="document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));document.getElementById('screen-menu').classList.add('active');">CLASSIC</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= SOUL KNIGHT: PLAY & HUB SCREEN ================= -->
+<section id="screen-sk-play" class="screen">
+  <canvas id="sk-canvas"></canvas>
+
+  <!-- Top-Left: HP / Armor / Energy / Coins -->
+  <div class="sk-hud-tl">
+    <div class="sk-bar hp"><i id="sk-hud-hp" style="width:100%"></i><span id="sk-hud-hp-txt">7/7</span></div>
+    <div class="sk-bar armor"><i id="sk-hud-armor" style="width:100%"></i><span id="sk-hud-armor-txt">6/6</span></div>
+    <div class="sk-bar energy"><i id="sk-hud-energy" style="width:100%"></i><span id="sk-hud-energy-txt">200/200</span></div>
+    <div class="sk-hud-coin">◈ <b id="sk-hud-coins">0</b></div>
+  </div>
+
+  <!-- Top-Center: Boss Bar -->
+  <div id="sk-boss-bar" class="sk-boss-bar hidden">
+    <b id="sk-boss-name">Boss</b>
+    <div class="sk-boss-track"><i id="sk-boss-fill"></i></div>
+  </div>
+
+  <!-- Top-Right: Minimap + Biome + Timer + Pause -->
+  <div class="sk-hud-tr">
+    <div class="sk-hud-meta">
+      <span id="sk-hud-biome">HUB</span>
+      <span>·</span>
+      <span id="sk-hud-timer">0:00</span>
+      <button id="sk-btn-pause" type="button">❚❚</button>
+    </div>
+    <canvas id="sk-minimap" width="112" height="84"></canvas>
+  </div>
+
+  <!-- Bottom-Left: Touch Joystick -->
+  <div class="sk-hud-bl">
+    <div id="sk-stick"><div id="sk-nub"></div></div>
+  </div>
+
+  <!-- Bottom-Right: Dual Weapons + Fire / Skill / Dash / Interact -->
+  <div class="sk-hud-br">
+    <div class="sk-wpn-slots">
+      <button id="sk-slot-0" class="sk-slot active" type="button">Pistol</button>
+      <button id="sk-slot-1" class="sk-slot" type="button">Sword</button>
+    </div>
+    <div class="sk-act-row">
+      <button id="sk-btn-interact" class="sk-act interact" type="button">E</button>
+      <button id="sk-btn-swap" class="sk-act swap" type="button">Q</button>
+      <button id="sk-btn-dash" class="sk-act dash" type="button">»</button>
+      <button id="sk-btn-skill" class="sk-act skill" type="button">
+        <svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="24" fill="none" stroke="#ffd54f" stroke-width="5" id="sk-skill-ring" style="stroke-dasharray:151;stroke-dashoffset:0"></circle></svg>
+        ★
+      </button>
+      <button id="sk-btn-fire" class="sk-act fire" type="button">●</button>
+    </div>
+  </div>
+</section>
+
+<!-- ================= القائمة الرئيسية (النسخة الكلاسيكية) ================= -->
+<section id="screen-menu" class="screen">
   <div class="menu-wrap">
 
     <!-- شريط أعلى: العملات والجواهر والمستوى والخبرة -->
@@ -511,6 +606,90 @@
   </div>
 </div>
 
+<!-- ================= SOUL KNIGHT MODALS ================= -->
+<div id="sk-modal-pause" class="sk-modal hidden">
+  <div class="sk-panel">
+    <h2 data-i18n="paused">PAUSED</h2>
+    <div class="sk-modal-actions" style="flex-direction:column;">
+      <button id="sk-btn-resume" class="sk-btn-gold" type="button" data-i18n="resume">RESUME</button>
+      <button id="sk-btn-pause-settings" class="sk-btn-blue" type="button" data-i18n="settings">SETTINGS</button>
+      <button id="sk-btn-pause-hub" class="sk-btn-dark" type="button" style="padding:10px;" data-i18n="hub">RETURN TO HUB</button>
+      <button id="sk-btn-pause-menu" class="sk-btn-dark" type="button" style="padding:10px;" data-i18n="menu">MAIN MENU</button>
+    </div>
+  </div>
+</div>
+
+<div id="sk-modal-settings" class="sk-modal hidden">
+  <div class="sk-panel">
+    <h2 data-i18n="settings">SETTINGS</h2>
+    <label class="sk-toggle"><span data-i18n="music">Music</span><input id="sk-set-music" type="checkbox"></label>
+    <label class="sk-toggle"><span data-i18n="sfx">Sound Effects</span><input id="sk-set-sfx" type="checkbox"></label>
+    <label class="sk-toggle"><span data-i18n="vibration">Vibration</span><input id="sk-set-vib" type="checkbox"></label>
+    <label class="sk-toggle"><span data-i18n="shake">Screen Shake</span><input id="sk-set-shake" type="checkbox"></label>
+    <label class="sk-toggle"><span data-i18n="autoAim">Auto-Aim</span><input id="sk-set-autoaim" type="checkbox"></label>
+    <div class="sk-modal-actions">
+      <button id="sk-btn-close-settings" class="sk-btn-gold" type="button" data-i18n="close">CLOSE</button>
+    </div>
+  </div>
+</div>
+
+<div id="sk-modal-buffs" class="sk-modal hidden">
+  <div class="sk-panel">
+    <h2 data-i18n="pickBuff">CHOOSE 1 BUFF</h2>
+    <div id="sk-buff-list" class="sk-buff-list"></div>
+  </div>
+</div>
+
+<div id="sk-modal-npc" class="sk-modal hidden">
+  <div class="sk-panel">
+    <h2 id="sk-npc-title">NPC</h2>
+    <div id="sk-npc-body"></div>
+    <div class="sk-modal-actions">
+      <button id="sk-btn-close-npc" class="sk-btn-gold" type="button" data-i18n="close">CLOSE</button>
+    </div>
+  </div>
+</div>
+
+<div id="sk-modal-lan" class="sk-modal hidden">
+  <div class="sk-panel">
+    <h2 data-i18n="lanTitle">Wi-Fi LAN Worlds</h2>
+    <p class="sk-hint" data-i18n="lanSub">Players on the same Wi-Fi appear automatically below.</p>
+    <div id="sk-lan-list"></div>
+    <div class="sk-modal-actions">
+      <button id="sk-btn-lan-host" class="sk-btn-gold" type="button" data-i18n="createRoom">Host Room</button>
+      <button id="sk-btn-close-lan" class="sk-btn-dark" type="button" style="padding:10px 18px;" data-i18n="close">CLOSE</button>
+    </div>
+  </div>
+</div>
+
+<div id="sk-modal-end" class="sk-modal hidden">
+  <div class="sk-panel">
+    <h2 id="sk-end-title">GAME OVER</h2>
+    <div class="sk-stat-grid">
+      <div class="sk-stat-box"><small data-i18n="kills">Kills</small><b id="sk-end-kills">0</b></div>
+      <div class="sk-stat-box"><small data-i18n="coins">Coins</small><b id="sk-end-coins">0</b></div>
+      <div class="sk-stat-box"><small data-i18n="time">Time</small><b id="sk-end-time">0:00</b></div>
+      <div class="sk-stat-box"><small data-i18n="bosses">Bosses</small><b id="sk-end-bosses">0</b></div>
+    </div>
+    <div class="sk-modal-actions">
+      <button id="sk-btn-retry" class="sk-btn-gold" type="button" data-i18n="retry">RETRY</button>
+      <button id="sk-btn-ngplus" class="sk-btn-blue hidden" type="button" data-i18n="ngplus">NEW GAME+</button>
+      <button id="sk-btn-end-hub" class="sk-btn-dark" type="button" style="padding:10px 16px;" data-i18n="hub">RETURN TO HUB</button>
+    </div>
+  </div>
+</div>
+
+<div id="sk-modal-credits" class="sk-modal hidden">
+  <div class="sk-panel">
+    <h2 data-i18n="credits">CREDITS</h2>
+    <p class="sk-hint">Dungeon Legends — Soul Knight Edition (Personal Use).</p>
+    <p class="sk-hint">100% original procedural pixel art &amp; Web Audio API soundtrack.</p>
+    <div class="sk-modal-actions">
+      <button id="sk-btn-close-credits" class="sk-btn-gold" type="button" data-i18n="close">CLOSE</button>
+    </div>
+  </div>
+</div>
+
 <script src="game/heroes.js"></script>
 <script src="game/weapons.js"></script>
 <script src="game/enemies.js"></script>
@@ -529,5 +708,19 @@
 <script src="shop.js"></script>
 <script src="ads.js"></script>
 <script src="daily.js"></script>
+
+<!-- Soul Knight Edition Core & Engine -->
+<script src="game/core/event-bus.js"></script>
+<script src="game/core/rng.js"></script>
+<script src="game/core/pool.js"></script>
+<script src="game/core/input.js"></script>
+<script src="game/audio/audio-manager.js"></script>
+<script src="game/sk-assets.js"></script>
+<script src="game/sk-data.js"></script>
+<script src="game/sk-save.js"></script>
+<script src="game/dungeon-gen.js"></script>
+<script src="game/sk-engine.js"></script>
+<script src="game/sk-renderer.js"></script>
+<script src="game/sk-game.js"></script>
 </body>
 </html>

@@ -50,15 +50,12 @@ echo "== build-tools: $BT"
 
 # ---- 2) نسخ ملفات اللعبة من جذر المستودع
 mkdir -p assets/www build/gen build/classes build/dex "$OUT_DIR"
-for f in index.html client.js style.css; do
-  if [ ! -f "../$f" ]; then echo "ERROR: ../$f غير موجود" >&2; exit 1; fi
-  cp "../$f" "assets/www/$f"
+for f in index.html client.js style.css sk-style.css menu.js shop.js ads.js daily.js; do
+  if [ -f "../$f" ]; then cp "../$f" "assets/www/$f"; fi
 done
 # ملفات محرك اللعب (تُحمّل محلياً داخل التطبيق — لا اتصال خارجي)
 mkdir -p assets/www/game
-for f in ../game/*.js; do
-  cp "$f" "assets/www/game/$(basename "$f")"
-done
+cp -r ../game/* assets/www/game/
 # أوراق الرسومات البكسلية (فن اللعبة — إلزامية داخل الحزمة)
 if [ -d ../assets/pixel/sheets ]; then
   mkdir -p assets/www/assets/pixel/sheets

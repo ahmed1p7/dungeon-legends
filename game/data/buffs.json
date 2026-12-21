@@ -1,0 +1,74 @@
+[
+  {
+    "id": "dmg_20",
+    "name": "+20% Damage",
+    "nameAr": "+20% ضرر",
+    "icon": "⚔"
+  },
+  {
+    "id": "armor_1",
+    "name": "+1 Armor",
+    "nameAr": "+1 درع",
+    "icon": "🛡"
+  },
+  {
+    "id": "max_hp_3",
+    "name": "+3 Max HP",
+    "nameAr": "+3 أقصى صحة",
+    "icon": "❤"
+  },
+  {
+    "id": "crit_10",
+    "name": "Crit +10%",
+    "nameAr": "+10% ضربة حرجة",
+    "icon": "✦"
+  },
+  {
+    "id": "fire_15",
+    "name": "Fire Rate +15%",
+    "nameAr": "+15% سرعة إطلاق",
+    "icon": "⚡"
+  },
+  {
+    "id": "lifesteal",
+    "name": "Life Steal 10%",
+    "nameAr": "سرقة حياة 10%",
+    "icon": "🩸"
+  },
+  {
+    "id": "pierce",
+    "name": "Bullet Pierce",
+    "nameAr": "رصاص خارق",
+    "icon": "➹"
+  },
+  {
+    "id": "auto_heal",
+    "name": "Auto Heal",
+    "nameAr": "شفاء تلقائي",
+    "icon": "✚"
+  },
+  {
+    "id": "energy_50",
+    "name": "Energy Regen +50%",
+    "nameAr": "+50% تجدد الطاقة",
+    "icon": "★"
+  },
+  {
+    "id": "speed_15",
+    "name": "Move Speed +15%",
+    "nameAr": "+15% سرعة حركة",
+    "icon": "»"
+  },
+  {
+    "id": "extra_life",
+    "name": "Extra Life",
+    "nameAr": "حياة إضافية",
+    "icon": "♥"
+  },
+  {
+    "id": "magnet",
+    "name": "Coin Magnet",
+    "nameAr": "مغناطيس العملات",
+    "icon": "◎"
+  }
+]

@@ -1,0 +1,47 @@
+{
+  "forest_warden": {
+    "id": "forest_warden",
+    "biome": "forest",
+    "name": "Forest Warden",
+    "nameAr": "حارس الغابة",
+    "hp": 340,
+    "color": "#5be36b",
+    "summon": "slime"
+  },
+  "frozen_colossus": {
+    "id": "frozen_colossus",
+    "biome": "ice",
+    "name": "Frozen Colossus",
+    "nameAr": "عملاق الصقيع",
+    "hp": 480,
+    "color": "#6ee7ff",
+    "summon": "ice_slime"
+  },
+  "demon_lord": {
+    "id": "demon_lord",
+    "biome": "inferno",
+    "name": "Demon Lord",
+    "nameAr": "سيد الشياطين",
+    "hp": 640,
+    "color": "#ff5722",
+    "summon": "hellhound"
+  },
+  "armored_king": {
+    "id": "armored_king",
+    "biome": "castle",
+    "name": "Armored King",
+    "nameAr": "الملك المدرّع",
+    "hp": 820,
+    "color": "#ffd54f",
+    "summon": "armored_knight"
+  },
+  "ancient_dragon": {
+    "id": "ancient_dragon",
+    "biome": "castle",
+    "name": "Ancient Dragon",
+    "nameAr": "التنين القديم",
+    "hp": 1080,
+    "color": "#ff1744",
+    "summon": "imp"
+  }
+}

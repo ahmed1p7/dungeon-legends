@@ -1,0 +1,229 @@
+/* Dungeon Legends — Soul Knight Complete Data Layer (8 Heroes, 42 Weapons, 16 Enemies, 5 Bosses, 4 Biomes, 12 Buffs) */
+(function (root) {
+  'use strict';
+
+  const RARITIES = {
+    common:    { id: 'common',    name: 'Common',    nameAr: 'عادي',   color: '#b8c4d4', dmgMul: 1.0,  critBonus: 0,    price: 40 },
+    rare:      { id: 'rare',      name: 'Rare',      nameAr: 'نادر',   color: '#4da6ff', dmgMul: 1.25, critBonus: 0.04, price: 85 },
+    epic:      { id: 'epic',      name: 'Epic',      nameAr: 'ملحمي',  color: '#c06eff', dmgMul: 1.55, critBonus: 0.08, price: 140 },
+    legendary: { id: 'legendary', name: 'Legendary', nameAr: 'أسطوري', color: '#ffd54f', dmgMul: 1.95, critBonus: 0.12, price: 220 }
+  };
+
+  /* Exact 8 Soul Knight Heroes */
+  const SK_HEROES = [
+    {
+      id: 'knight', name: 'Knight', nameAr: 'الفارس',
+      hp: 7, armor: 6, energy: 200, crit: 0.05, speed: 3.1,
+      color: '#4da6ff', startWeapon: 'pistol', secondWeapon: 'sword',
+      skillId: 'shield_bash', skillName: 'Shield Bash', skillNameAr: 'ضربة الدرع',
+      skillCd: 7.0, unlockCost: 0,
+      desc: 'Balanced. Shield Bash absorbs next hit + knockback.',
+      descAr: 'متوازن. ضربة الدرع تمتص الضربة القادمة وتدفع الأعداء.'
+    },
+    {
+      id: 'rogue', name: 'Rogue', nameAr: 'المارق',
+      hp: 5, armor: 4, energy: 200, crit: 0.15, speed: 3.9,
+      color: '#7986cb', startWeapon: 'dagger', secondWeapon: 'twin_pistols',
+      skillId: 'shadow_dash', skillName: 'Shadow Dash', skillNameAr: 'اندفاع الظل',
+      skillCd: 3.5, unlockCost: 0,
+      desc: 'Fast, low HP, high crit. Dash + 0.5s invincibility.',
+      descAr: 'سريع وحرجة عالية. اندفاع مع 0.5 ثانية من الحصانة.'
+    },
+    {
+      id: 'wizard', name: 'Wizard', nameAr: 'الساحر',
+      hp: 4, armor: 5, energy: 260, crit: 0.08, speed: 3.1,
+      color: '#9c6eff', startWeapon: 'fire_staff', secondWeapon: 'ice_staff',
+      skillId: 'arcane_nova', skillName: 'Arcane Nova', skillNameAr: 'نوفا سحرية',
+      skillCd: 6.5, unlockCost: 400,
+      desc: 'High Energy, low HP. Arcane Nova AoE blast.',
+      descAr: 'طاقة عالية. انفجار سحري واسع يصعق الأعداء.'
+    },
+    {
+      id: 'assassin', name: 'Assassin', nameAr: 'القاتل',
+      hp: 5, armor: 5, energy: 200, crit: 0.22, speed: 3.7,
+      color: '#ff3d5a', startWeapon: 'katana', secondWeapon: 'dagger',
+      skillId: 'blade_storm', skillName: 'Blade Storm', skillNameAr: 'عاصفة النصال',
+      skillCd: 6.0, unlockCost: 600,
+      desc: 'Very high crit. Spin + hit all nearby enemies.',
+      descAr: 'حرجة عالية جداً. دوران يضرب كل الأعداء القريبين.'
+    },
+    {
+      id: 'elf', name: 'Elf', nameAr: 'الآلف',
+      hp: 6, armor: 5, energy: 200, crit: 0.14, speed: 3.3,
+      color: '#2ea86e', startWeapon: 'hunter_bow', secondWeapon: 'spear',
+      skillId: 'arrow_rain', skillName: 'Arrow Rain', skillNameAr: 'مطر السهام',
+      skillCd: 7.5, unlockCost: 800,
+      desc: 'High accuracy, long range. Arrow barrage in an area.',
+      descAr: 'دقة ومدى طويل. وابل سهام يمطر على منطقة الأعداء.'
+    },
+    {
+      id: 'priestess', name: 'Priestess', nameAr: 'الكاهنة',
+      hp: 4, armor: 6, energy: 220, crit: 0.06, speed: 3.1,
+      color: '#ffd15c', startWeapon: 'holy_orb', secondWeapon: 'lightning_staff',
+      skillId: 'holy_light', skillName: 'Holy Light', skillNameAr: 'النور المقدس',
+      skillCd: 8.5, unlockCost: 1000,
+      desc: 'Support. Holy Light heals you + damages enemies.',
+      descAr: 'دعم. يعالج صحتك ويلحق الضرر بالأعداء القريبين.'
+    },
+    {
+      id: 'berserker', name: 'Berserker', nameAr: 'الهائج',
+      hp: 10, armor: 4, energy: 180, crit: 0.10, speed: 2.75,
+      color: '#e53935', startWeapon: 'hammer', secondWeapon: 'dual_blades',
+      skillId: 'rage', skillName: 'Rage', skillNameAr: 'الغضب',
+      skillCd: 9.0, unlockCost: 1200,
+      desc: 'Huge HP & damage. x2 DMG + x1.5 fire rate temporarily.',
+      descAr: 'صحة وضرر هائلان. ضرر ×2 وسرعة هجوم ×1.5 مؤقتاً.'
+    },
+    {
+      id: 'engineer', name: 'Engineer', nameAr: 'المهندس',
+      hp: 6, armor: 6, energy: 200, crit: 0.08, speed: 3.0,
+      color: '#f5b83d', startWeapon: 'shotgun', secondWeapon: 'pistol',
+      skillId: 'turret', skillName: 'Turret', skillNameAr: 'برج آلي',
+      skillCd: 9.5, unlockCost: 1000,
+      desc: 'Places a temporary auto-firing turret.',
+      descAr: 'يضع برجاً آلياً مؤقتاً يطلق النار على الأعداء.'
+    }
+  ];
+
+  /* 42 Weapons across 3 categories (melee, ranged, magic) & 4 rarities */
+  const SK_WEAPONS = [
+    // MELEE (12)
+    { id: 'sword', name: 'Iron Sword', nameAr: 'سيف حديدي', category: 'melee', sprite: 'sword', rarity: 'common', damage: 8, energy: 0, rate: 0.36, range: 52, arc: 1.57, knockback: 9, crit: 0.10 },
+    { id: 'knight_blade', name: 'Knight Blade', nameAr: 'نصل الفارس', category: 'melee', sprite: 'sword', rarity: 'rare', damage: 11, energy: 0, rate: 0.32, range: 56, arc: 1.75, knockback: 11, crit: 0.14 },
+    { id: 'sun_sword', name: 'Solaris Edge', nameAr: 'نصل الشمس', category: 'melee', sprite: 'sword', rarity: 'legendary', damage: 18, energy: 1, rate: 0.28, range: 64, arc: 2.0, knockback: 13, crit: 0.24, fireWave: true },
+    { id: 'greatsword', name: 'Greatsword', nameAr: 'سيف عظيم', category: 'melee', sprite: 'greatsword', rarity: 'rare', damage: 18, energy: 0, rate: 0.65, range: 72, arc: 3.14, knockback: 16, crit: 0.12 },
+    { id: 'titan_cleaver', name: 'Titan Cleaver', nameAr: 'ساطور العملاق', category: 'melee', sprite: 'greatsword', rarity: 'epic', damage: 26, energy: 0, rate: 0.68, range: 80, arc: 3.14, knockback: 20, crit: 0.15 },
+    { id: 'dagger', name: 'Quick Dagger', nameAr: 'خنجر سريع', category: 'melee', sprite: 'dagger', rarity: 'common', damage: 6, energy: 0, rate: 0.18, range: 38, arc: 1.2, knockback: 4, crit: 0.28 },
+    { id: 'shadow_fang', name: 'Shadow Fang', nameAr: 'ناب الظل', category: 'melee', sprite: 'dagger', rarity: 'epic', damage: 11, energy: 0, rate: 0.16, range: 44, arc: 1.4, knockback: 5, crit: 0.38 },
+    { id: 'spear', name: 'Long Spear', nameAr: 'رمح طويل', category: 'melee', sprite: 'spear', rarity: 'common', damage: 9, energy: 0, rate: 0.38, range: 82, arc: 0.65, knockback: 10, crit: 0.14, linear: true },
+    { id: 'frost_pike', name: 'Frost Pike', nameAr: 'رمح الصقيع', category: 'melee', sprite: 'spear', rarity: 'rare', damage: 13, energy: 1, rate: 0.36, range: 88, arc: 0.7, knockback: 11, crit: 0.16, slow: 0.45, linear: true },
+    { id: 'hammer', name: 'War Hammer', nameAr: 'مطرقة حرب', category: 'melee', sprite: 'hammer', rarity: 'rare', damage: 16, energy: 0, rate: 0.72, range: 64, arc: 6.28, knockback: 18, crit: 0.10, aoe: 64 },
+    { id: 'quake_maul', name: 'Quake Maul', nameAr: 'مطرقة الزلزال', category: 'melee', sprite: 'hammer', rarity: 'legendary', damage: 28, energy: 2, rate: 0.76, range: 84, arc: 6.28, knockback: 22, crit: 0.18, aoe: 84 },
+    { id: 'dual_blades', name: 'Dual Blades', nameAr: 'نصلان مزدوجان', category: 'melee', sprite: 'dual_blades', rarity: 'rare', damage: 7, energy: 0, rate: 0.16, range: 46, arc: 2.1, knockback: 6, crit: 0.22 },
+    { id: 'katana', name: 'Katana', nameAr: 'كاتانا', category: 'melee', sprite: 'katana', rarity: 'epic', damage: 14, energy: 0, rate: 0.25, range: 66, arc: 1.9, knockback: 8, crit: 0.32, dashStrike: true },
+    { id: 'blood_katana', name: 'Crimson Katana', nameAr: 'كاتانا القرمزي', category: 'melee', sprite: 'katana', rarity: 'legendary', damage: 21, energy: 1, rate: 0.23, range: 74, arc: 2.2, knockback: 10, crit: 0.40, dashStrike: true },
+
+    // RANGED (18)
+    { id: 'pistol', name: 'Bad Pistol', nameAr: 'مسدس البداية', category: 'ranged', sprite: 'pistol', rarity: 'common', damage: 5, energy: 0, rate: 0.28, speed: 9, pellets: 1, spread: 0.04, crit: 0.08, color: '#ffe58a' },
+    { id: 'twin_pistols', name: 'Twin Pistols', nameAr: 'مسدسان توأمان', category: 'ranged', sprite: 'pistol', rarity: 'common', damage: 5, energy: 1, rate: 0.26, speed: 9.5, pellets: 2, spread: 0.12, crit: 0.10, color: '#ffe58a' },
+    { id: 'deagle', name: 'Desert Eagle', nameAr: 'نسر الصحراء', category: 'ranged', sprite: 'pistol', rarity: 'rare', damage: 10, energy: 1, rate: 0.32, speed: 11, pellets: 1, spread: 0.03, crit: 0.18, color: '#ffd54f' },
+    { id: 'golden_revolver', name: 'Golden Revolver', nameAr: 'مسدس ذهبي', category: 'ranged', sprite: 'pistol', rarity: 'legendary', damage: 16, energy: 1, rate: 0.25, speed: 12.5, pellets: 1, spread: 0.02, crit: 0.30, color: '#ffea00', pierce: true },
+    { id: 'rifle', name: 'Burst Rifle', nameAr: 'بندقية رشّ', category: 'ranged', sprite: 'rifle', rarity: 'rare', damage: 6, energy: 2, rate: 0.42, speed: 11, pellets: 3, spread: 0.06, burst: true, crit: 0.12, color: '#ffd08a' },
+    { id: 'assault_rifle', name: 'Vanguard Rifle', nameAr: 'بندقية الطليعة', category: 'ranged', sprite: 'rifle', rarity: 'epic', damage: 8, energy: 2, rate: 0.32, speed: 12, pellets: 3, spread: 0.05, burst: true, crit: 0.16, color: '#8be3ef' },
+    { id: 'shotgun', name: 'Short Shotgun', nameAr: 'بندقية صيد', category: 'ranged', sprite: 'shotgun', rarity: 'common', damage: 4, energy: 2, rate: 0.62, speed: 8.5, pellets: 5, spread: 0.38, crit: 0.08, color: '#ffab6b' },
+    { id: 'heavy_shotgun', name: 'Riot Shotgun', nameAr: 'بندقية ثقيلة', category: 'ranged', sprite: 'shotgun', rarity: 'epic', damage: 5, energy: 3, rate: 0.58, speed: 9, pellets: 7, spread: 0.46, crit: 0.12, color: '#ff8a65' },
+    { id: 'sniper', name: 'Scout Sniper', nameAr: 'قناصة كشّاف', category: 'ranged', sprite: 'sniper', rarity: 'rare', damage: 22, energy: 3, rate: 0.85, speed: 16, pellets: 1, spread: 0.0, pierce: true, crit: 0.32, color: '#80deea' },
+    { id: 'rail_sniper', name: 'Rail Sniper', nameAr: 'قناصة كهرومغناطيسية', category: 'ranged', sprite: 'sniper', rarity: 'legendary', damage: 38, energy: 4, rate: 0.78, speed: 19, pellets: 1, spread: 0.0, pierce: true, crit: 0.45, color: '#42f5ff' },
+    { id: 'hunter_bow', name: 'Hunter Bow', nameAr: 'قوس الصياد', category: 'ranged', sprite: 'bow', rarity: 'common', damage: 11, energy: 1, rate: 0.48, speed: 11.5, pellets: 1, spread: 0.02, crit: 0.22, color: '#d8f0a0', arrow: true },
+    { id: 'storm_bow', name: 'Tempest Bow', nameAr: 'قوس العاصفة', category: 'ranged', sprite: 'bow', rarity: 'epic', damage: 14, energy: 2, rate: 0.40, speed: 13, pellets: 3, spread: 0.18, crit: 0.25, color: '#69f0ae', arrow: true },
+    { id: 'crossbow', name: 'Iron Crossbow', nameAr: 'نشّاب حديدي', category: 'ranged', sprite: 'crossbow', rarity: 'rare', damage: 14, energy: 2, rate: 0.50, speed: 13, pellets: 1, spread: 0.01, pierce: true, crit: 0.24, color: '#ffe082', arrow: true },
+    { id: 'smg', name: 'SMG-9', nameAr: 'رشاش خفيف', category: 'ranged', sprite: 'smg', rarity: 'common', damage: 4, energy: 1, rate: 0.10, speed: 9.5, pellets: 1, spread: 0.20, crit: 0.06, color: '#fff59d' },
+    { id: 'viper_smg', name: 'Viper SMG', nameAr: 'رشاش الأفعى', category: 'ranged', sprite: 'smg', rarity: 'epic', damage: 6, energy: 1, rate: 0.085, speed: 10.5, pellets: 1, spread: 0.16, crit: 0.14, color: '#a5ff73' },
+    { id: 'rocket_launcher', name: 'Rocket Launcher', nameAr: 'قاذف صواريخ', category: 'ranged', sprite: 'rocket', rarity: 'epic', damage: 24, energy: 5, rate: 0.90, speed: 7.5, pellets: 1, spread: 0.03, explosive: 72, crit: 0.10, color: '#ff6e40' },
+    { id: 'omega_launcher', name: 'Doom Bazooka', nameAr: 'بازوكا الدمار', category: 'ranged', sprite: 'rocket', rarity: 'legendary', damage: 36, energy: 6, rate: 0.85, speed: 8.5, pellets: 1, spread: 0.02, explosive: 96, crit: 0.16, color: '#ff3d00' },
+    { id: 'laser_gun', name: 'Laser Gun', nameAr: 'مسدس الليزر', category: 'ranged', sprite: 'laser', rarity: 'rare', damage: 4, energy: 1, rate: 0.09, speed: 18, pellets: 1, spread: 0.01, laser: true, pierce: true, crit: 0.12, color: '#42f5ff' },
+
+    // MAGIC (10)
+    { id: 'fire_staff', name: 'Fire Staff', nameAr: 'عصا النار', category: 'magic', sprite: 'fire_staff', rarity: 'common', damage: 8, energy: 3, rate: 0.44, speed: 8.5, pellets: 1, spread: 0.05, explosive: 48, crit: 0.10, color: '#ff7043' },
+    { id: 'inferno_staff', name: 'Inferno Staff', nameAr: 'عصا الجحيم', category: 'magic', sprite: 'fire_staff', rarity: 'legendary', damage: 13, energy: 4, rate: 0.36, speed: 9.5, pellets: 3, spread: 0.25, explosive: 56, crit: 0.16, color: '#ff3d00' },
+    { id: 'ice_staff', name: 'Ice Staff', nameAr: 'عصا الجليد', category: 'magic', sprite: 'ice_staff', rarity: 'common', damage: 6, energy: 3, rate: 0.40, speed: 9, pellets: 2, spread: 0.16, slow: 0.55, freezeChance: 0.30, crit: 0.10, color: '#6ee7ff' },
+    { id: 'glacier_staff', name: 'Glacier Staff', nameAr: 'عصا الصقيع الأعظم', category: 'magic', sprite: 'ice_staff', rarity: 'epic', damage: 10, energy: 4, rate: 0.38, speed: 10, pellets: 4, spread: 0.30, slow: 0.65, freezeChance: 0.45, crit: 0.16, color: '#29b6f6' },
+    { id: 'lightning_staff', name: 'Lightning Staff', nameAr: 'عصا البرق', category: 'magic', sprite: 'lightning_staff', rarity: 'rare', damage: 9, energy: 3, rate: 0.42, speed: 12, pellets: 1, spread: 0.04, chain: 3, crit: 0.18, color: '#ffea00' },
+    { id: 'storm_staff', name: 'Zeus Scepter', nameAr: 'صولجان الرعد', category: 'magic', sprite: 'lightning_staff', rarity: 'legendary', damage: 16, energy: 4, rate: 0.34, speed: 13, pellets: 1, spread: 0.03, chain: 4, crit: 0.25, color: '#fff176' },
+    { id: 'poison_staff', name: 'Poison Staff', nameAr: 'عصا السم', category: 'magic', sprite: 'poison_staff', rarity: 'rare', damage: 6, energy: 3, rate: 0.42, speed: 8.5, pellets: 2, spread: 0.20, dot: 3, crit: 0.08, color: '#7ef059' },
+    { id: 'summon_staff', name: 'Summon Staff', nameAr: 'عصا الاستدعاء', category: 'magic', sprite: 'summon_staff', rarity: 'epic', damage: 8, energy: 6, rate: 0.90, speed: 8, pellets: 1, spread: 0.0, summon: true, crit: 0.10, color: '#ce93d8' },
+    { id: 'void_staff', name: 'Void Staff', nameAr: 'عصا الفراغ', category: 'magic', sprite: 'void_staff', rarity: 'epic', damage: 9, energy: 4, rate: 0.56, speed: 7.5, pellets: 1, spread: 0.0, pull: 90, crit: 0.16, color: '#b388ff' },
+    { id: 'holy_orb', name: 'Holy Orb', nameAr: 'الكرة المقدسة', category: 'magic', sprite: 'holy_orb', rarity: 'rare', damage: 8, energy: 2, rate: 0.36, speed: 10, pellets: 1, spread: 0.04, healOnCrit: true, crit: 0.16, color: '#ffe66d' }
+  ];
+
+  /* 16 Biome Enemies covering all 5 AI FSM models (rusher, shooter, charger, turret, elite) */
+  const SK_ENEMIES = {
+    // Forest
+    slime:          { id: 'slime',          biome: 'forest',  ai: 'rusher',  hp: 16, dmg: 1, speed: 1.15, radius: 13, coins: 2, split: true, color: '#5be36b' },
+    goblin:         { id: 'goblin',         biome: 'forest',  ai: 'rusher',  hp: 20, dmg: 1, speed: 1.75, radius: 13, coins: 3, color: '#5db849' },
+    boar:           { id: 'boar',           biome: 'forest',  ai: 'charger', hp: 30, dmg: 2, speed: 1.25, radius: 15, coins: 4, color: '#8d563c' },
+    archer:         { id: 'archer',         biome: 'forest',  ai: 'shooter', hp: 18, dmg: 1, speed: 1.05, radius: 13, coins: 3, color: '#6bd164', bulletColor: '#d8f0a0' },
+    // Ice
+    ice_slime:      { id: 'ice_slime',      biome: 'ice',     ai: 'rusher',  hp: 24, dmg: 1, speed: 1.10, radius: 13, coins: 3, slowHit: true, color: '#6ee7ff' },
+    penguin_knight: { id: 'penguin_knight', biome: 'ice',     ai: 'rusher',  hp: 36, dmg: 2, speed: 1.45, radius: 14, coins: 4, shield: 12, color: '#5ce1ff' },
+    snow_mage:      { id: 'snow_mage',      biome: 'ice',     ai: 'shooter', hp: 26, dmg: 1, speed: 1.00, radius: 13, coins: 4, freezeHit: true, color: '#80deea', bulletColor: '#6ee7ff' },
+    polar_bear:     { id: 'polar_bear',     biome: 'ice',     ai: 'charger', hp: 52, dmg: 2, speed: 1.20, radius: 18, coins: 6, color: '#edf7ff' },
+    // Inferno
+    imp:            { id: 'imp',            biome: 'inferno', ai: 'shooter', hp: 30, dmg: 2, speed: 1.35, radius: 13, coins: 4, color: '#f04538', bulletColor: '#ff7043' },
+    hellhound:      { id: 'hellhound',      biome: 'inferno', ai: 'rusher',  hp: 34, dmg: 2, speed: 2.35, radius: 14, coins: 5, color: '#ff5722' },
+    lava_slime:     { id: 'lava_slime',     biome: 'inferno', ai: 'rusher',  hp: 36, dmg: 2, speed: 1.05, radius: 14, coins: 5, lavaTrail: true, color: '#ff6430' },
+    demon:          { id: 'demon',          biome: 'inferno', ai: 'elite',   hp: 78, dmg: 3, speed: 1.50, radius: 17, coins: 9, color: '#cf2a34', bulletColor: '#ff9100' },
+    // Knight's Castle
+    armored_knight: { id: 'armored_knight', biome: 'castle',  ai: 'rusher',  hp: 54, dmg: 2, speed: 1.40, radius: 15, coins: 6, shield: 18, color: '#97a6ba' },
+    castle_wizard:  { id: 'castle_wizard',  biome: 'castle',  ai: 'shooter', hp: 40, dmg: 2, speed: 1.10, radius: 14, coins: 6, teleport: true, color: '#b388ff', bulletColor: '#e040fb' },
+    gargoyle:       { id: 'gargoyle',       biome: 'castle',  ai: 'turret',  hp: 48, dmg: 2, speed: 0.0,  radius: 15, coins: 6, color: '#8a92a1', bulletColor: '#ff5252' },
+    dark_paladin:   { id: 'dark_paladin',   biome: 'castle',  ai: 'elite',   hp: 105, dmg: 3, speed: 1.45, radius: 18, coins: 12, shield: 24, color: '#ffd54f', bulletColor: '#ffd54f' }
+  };
+
+  /* 5 Bosses (each has 2 phases + 3-4 patterns) */
+  const SK_BOSSES = {
+    forest_warden:   { id: 'forest_warden',   biome: 'forest',  name: 'Forest Warden',   nameAr: 'حارس الغابة',    hp: 340, color: '#5be36b', summon: 'slime' },
+    frozen_colossus: { id: 'frozen_colossus', biome: 'ice',     name: 'Frozen Colossus', nameAr: 'عملاق الصقيع',   hp: 480, color: '#6ee7ff', summon: 'ice_slime' },
+    demon_lord:      { id: 'demon_lord',      biome: 'inferno', name: 'Demon Lord',      nameAr: 'سيد الشياطين',   hp: 640, color: '#ff5722', summon: 'hellhound' },
+    armored_king:    { id: 'armored_king',    biome: 'castle',  name: 'Armored King',    nameAr: 'الملك المدرّع',  hp: 820, color: '#ffd54f', summon: 'armored_knight' },
+    ancient_dragon:  { id: 'ancient_dragon',  biome: 'castle',  name: 'Ancient Dragon',  nameAr: 'التنين القديم',  hp: 1080, color: '#ff1744', summon: 'imp' }
+  };
+
+  /* 4 Full Biomes */
+  const SK_BIOMES = [
+    { id: 'forest',  index: 0, name: 'Forest',         nameAr: 'الغابة',         bossId: 'forest_warden',   enemies: ['slime', 'goblin', 'boar', 'archer'], bg: '#16291e', accent: '#7ef08a', music: 'forest' },
+    { id: 'ice',     index: 1, name: 'Ice Cavern',     nameAr: 'كهف الجليد',     bossId: 'frozen_colossus', enemies: ['ice_slime', 'penguin_knight', 'snow_mage', 'polar_bear'], bg: '#122633', accent: '#80eaff', music: 'ice' },
+    { id: 'inferno', index: 2, name: 'Inferno',        nameAr: 'الجحيم',         bossId: 'demon_lord',      enemies: ['imp', 'hellhound', 'lava_slime', 'demon'], bg: '#2b1212', accent: '#ff7043', music: 'inferno' },
+    { id: 'castle',  index: 3, name: "Knight's Castle", nameAr: 'قلعة الفارس',   bossId: 'armored_king',    enemies: ['armored_knight', 'castle_wizard', 'gargoyle', 'dark_paladin'], bg: '#1c1d29', accent: '#ffd54f', music: 'castle', bonusBoss: 'ancient_dragon' }
+  ];
+
+  /* 12 Run Buffs (Pick 1 of 3 after each boss) */
+  const SK_BUFFS = [
+    { id: 'dmg_20',     name: '+20% Damage',       nameAr: '+20% ضرر',             icon: '⚔' },
+    { id: 'armor_1',    name: '+1 Armor',          nameAr: '+1 درع',               icon: '🛡' },
+    { id: 'max_hp_3',   name: '+3 Max HP',         nameAr: '+3 أقصى صحة',          icon: '❤' },
+    { id: 'crit_10',    name: 'Crit +10%',         nameAr: '+10% ضربة حرجة',       icon: '✦' },
+    { id: 'fire_15',    name: 'Fire Rate +15%',    nameAr: '+15% سرعة إطلاق',      icon: '⚡' },
+    { id: 'lifesteal',  name: 'Life Steal 10%',    nameAr: 'سرقة حياة 10%',        icon: '🩸' },
+    { id: 'pierce',     name: 'Bullet Pierce',     nameAr: 'رصاص خارق',            icon: '➹' },
+    { id: 'auto_heal',  name: 'Auto Heal',         nameAr: 'شفاء تلقائي',          icon: '✚' },
+    { id: 'energy_50',  name: 'Energy Regen +50%', nameAr: '+50% تجدد الطاقة',     icon: '★' },
+    { id: 'speed_15',   name: 'Move Speed +15%',   nameAr: '+15% سرعة حركة',       icon: '»' },
+    { id: 'extra_life', name: 'Extra Life',        nameAr: 'حياة إضافية',          icon: '♥' },
+    { id: 'magnet',     name: 'Coin Magnet',       nameAr: 'مغناطيس العملات',      icon: '◎' }
+  ];
+
+  const SK_PETS = [
+    { id: 'cat',        name: 'Lucky Cat',   nameAr: 'القط المحظوظ', price: 0,   dmg: 5, speed: 3.1 },
+    { id: 'slime_pet',  name: 'Aqua Slime',  nameAr: 'سلايم الماء',  price: 250, dmg: 7, speed: 2.9 },
+    { id: 'dragon_pet', name: 'Fire Whelp',  nameAr: 'تنين صغير',    price: 600, dmg: 12, speed: 3.4 }
+  ];
+
+  const WEAPON_MAP = {};
+  SK_WEAPONS.forEach(function (w) { WEAPON_MAP[w.id] = w; });
+  const HERO_MAP = {};
+  SK_HEROES.forEach(function (h) { HERO_MAP[h.id] = h; });
+
+  const SKData = {
+    RARITIES,
+    HEROES: SK_HEROES,
+    HERO_MAP,
+    WEAPONS: SK_WEAPONS,
+    WEAPON_MAP,
+    ENEMIES: SK_ENEMIES,
+    BOSSES: SK_BOSSES,
+    BIOMES: SK_BIOMES,
+    BUFFS: SK_BUFFS,
+    PETS: SK_PETS,
+    getHero: function (id) { return HERO_MAP[id] || HERO_MAP.knight; },
+    getWeapon: function (id) { return WEAPON_MAP[id] || WEAPON_MAP.pistol; },
+    getBiome: function (idx) { return SK_BIOMES[Math.max(0, Math.min(SK_BIOMES.length - 1, idx || 0))]; }
+  };
+
+  if (typeof module === 'object' && module.exports) {
+    module.exports = SKData;
+  } else {
+    root.DL = root.DL || {};
+    root.DL.SKData = SKData;
+  }
+})(typeof window !== 'undefined' ? window : globalThis);

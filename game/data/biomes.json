@@ -1,0 +1,67 @@
+[
+  {
+    "id": "forest",
+    "index": 0,
+    "name": "Forest",
+    "nameAr": "الغابة",
+    "bossId": "forest_warden",
+    "enemies": [
+      "slime",
+      "goblin",
+      "boar",
+      "archer"
+    ],
+    "bg": "#16291e",
+    "accent": "#7ef08a",
+    "music": "forest"
+  },
+  {
+    "id": "ice",
+    "index": 1,
+    "name": "Ice Cavern",
+    "nameAr": "كهف الجليد",
+    "bossId": "frozen_colossus",
+    "enemies": [
+      "ice_slime",
+      "penguin_knight",
+      "snow_mage",
+      "polar_bear"
+    ],
+    "bg": "#122633",
+    "accent": "#80eaff",
+    "music": "ice"
+  },
+  {
+    "id": "inferno",
+    "index": 2,
+    "name": "Inferno",
+    "nameAr": "الجحيم",
+    "bossId": "demon_lord",
+    "enemies": [
+      "imp",
+      "hellhound",
+      "lava_slime",
+      "demon"
+    ],
+    "bg": "#2b1212",
+    "accent": "#ff7043",
+    "music": "inferno"
+  },
+  {
+    "id": "castle",
+    "index": 3,
+    "name": "Knight's Castle",
+    "nameAr": "قلعة الفارس",
+    "bossId": "armored_king",
+    "enemies": [
+      "armored_knight",
+      "castle_wizard",
+      "gargoyle",
+      "dark_paladin"
+    ],
+    "bg": "#1c1d29",
+    "accent": "#ffd54f",
+    "music": "castle",
+    "bonusBoss": "ancient_dragon"
+  }
+]

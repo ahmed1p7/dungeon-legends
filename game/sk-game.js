@@ -1,0 +1,753 @@
+/*
+ * Dungeon Legends — Soul Knight Full Game Controller
+ * Connects Main Menu, 2D Hub, Seeded Dungeon Engine, Pixel Renderer,
+ * Procedural Web Audio, AR/EN Localization, Buff Picker, NPC Modals,
+ * Touch + Keyboard/Mouse Input, Victory Confetti, and Minecraft-style LAN Co-op.
+ */
+(function () {
+  'use strict';
+
+  const DL = window.DL;
+  if (!DL || !DL.SKData || !DL.createSKEngine) return;
+
+  const Data = DL.SKData;
+  const Save = DL.SKSave;
+  const Audio = DL.Audio;
+  const Input = new DL.InputManager();
+  const Art = DL.SKArt;
+
+  const $ = (id) => document.getElementById(id);
+
+  const I18N = {
+    en: {
+      play: 'ENTER HUB', quick: 'QUICK RUN', lan: 'LAN CO-OP (Wi-Fi)',
+      settings: 'SETTINGS', shop: 'SHOP / DAILY', credits: 'CREDITS',
+      resume: 'RESUME', hub: 'RETURN TO HUB', menu: 'MAIN MENU',
+      retry: 'RETRY', ngplus: 'NEW GAME+', paused: 'PAUSED',
+      victory: 'VICTORY!', gameover: 'GAME OVER', pickBuff: 'CHOOSE 1 BUFF',
+      lanTitle: 'Wi-Fi LAN Worlds', lanSub: 'Players on the same Wi-Fi appear automatically below.',
+      lanEmpty: 'Scanning local Wi-Fi for open rooms…', createRoom: 'Host Room', joinCode: 'Join Code',
+      music: 'Music', sfx: 'Sound Effects', vibration: 'Vibration', shake: 'Screen Shake',
+      autoAim: 'Auto-Aim', langLabel: 'Language / اللغة', close: 'CLOSE',
+      kills: 'Kills', coins: 'Coins', time: 'Time', bosses: 'Bosses',
+      enterDungeon: 'ENTER DUNGEON', locked: 'Unlock', owned: 'Owned', equip: 'Equip', equipped: 'Equipped',
+      buy: 'Upgrade', maxLv: 'MAX', fortuneRoll: 'Roll Random Buff (30 ◈)',
+      heroSelect: 'Select Hero (8)', noEnergy: 'No Energy'
+    },
+    ar: {
+      play: 'ادخل اللوبي (HUB)', quick: 'جولة سريعة', lan: 'لعب جماعي Wi-Fi',
+      settings: 'الإعدادات', shop: 'المتجر / اليومي', credits: 'الحقوق',
+      resume: 'استكمال', hub: 'العودة للوبي', menu: 'القائمة الرئيسية',
+      retry: 'إعادة المحاولة', ngplus: 'لعبة جديدة+', paused: 'إيقاف مؤقت',
+      victory: 'انتصار!', gameover: 'انتهت اللعبة', pickBuff: 'اختر قدرة واحدة',
+      lanTitle: 'غرف الشبكة المحلية (Wi-Fi)', lanSub: 'تظهر غرف اللاعبين المتصلين على نفس الواي فاي تلقائياً.',
+      lanEmpty: 'جارٍ البحث عن غرف مفتوحة على الشبكة المحلية…', createRoom: 'استضافة غرفة', joinCode: 'انضمام برمز',
+      music: 'الموسيقى', sfx: 'المؤثرات الصوتية', vibration: 'الاهتزاز', shake: 'اهتزاز الشاشة',
+      autoAim: 'تصويب تلقائي', langLabel: 'اللغة / Language', close: 'إغلاق',
+      kills: 'القتلى', coins: 'العملات', time: 'الوقت', bosses: 'الزعماء',
+      enterDungeon: 'دخول الدنجن', locked: 'فتح', owned: 'مملوك', equip: 'تجهيز', equipped: 'مجهّز',
+      buy: 'ترقية', maxLv: 'أقصى مستوى', fortuneRoll: 'سحب قدرة عشوائية (30 ◈)',
+      heroSelect: 'اختر بطلك (8 أبطال)', noEnergy: 'لا توجد طاقة'
+    }
+  };
+
+  function tr(key) {
+    const lang = Save.data.settings.lang || 'ar';
+    return (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
+  }
+
+  let engine = null;
+  let canvas = null;
+  let ctx = null;
+  let miniCanvas = null;
+  let miniCtx = null;
+  let menuBgCanvas = null;
+  let menuHeroCanvas = null;
+  let rafId = null;
+  let lastTs = 0;
+  let acc = 0;
+  let layout = { ox: 0, oy: 0, scale: 1, boss: null };
+  let activeBonusBuff = null;
+  let lanTimer = null;
+  let confettiParticles = [];
+
+  function syncAudioSettings() {
+    if (!Audio) return;
+    Audio.setMusicEnabled(!!Save.data.settings.music);
+    Audio.setSfxEnabled(!!Save.data.settings.sfx);
+  }
+
+  function applyI18n() {
+    const lang = Save.data.settings.lang || 'ar';
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    document.querySelectorAll('[data-i18n]').forEach(function (el) {
+      el.textContent = tr(el.getAttribute('data-i18n'));
+    });
+    const mc = $('sk-menu-coins');
+    const mg = $('sk-menu-gems');
+    if (mc) mc.textContent = Save.data.totalCoins;
+    if (mg) mg.textContent = Save.data.totalGems;
+    const h = Data.getHero(Save.data.selectedHero);
+    const hn = $('sk-menu-hero-name');
+    if (hn) hn.textContent = lang === 'ar' ? h.nameAr : h.name;
+    const ht = $('sk-menu-hero-skill');
+    if (ht) ht.textContent = (lang === 'ar' ? h.skillNameAr : h.skillName);
+  }
+
+  function showSKScreen(id) {
+    document.querySelectorAll('.screen').forEach(function (s) { s.classList.remove('active'); });
+    const el = $(id);
+    if (el) el.classList.add('active');
+  }
+
+  function openModal(id) {
+    const el = $(id);
+    if (el) el.classList.remove('hidden');
+  }
+
+  function closeModal(id) {
+    const el = $(id);
+    if (el) el.classList.add('hidden');
+  }
+
+  function formatTime(sec) {
+    const s = Math.floor(sec || 0);
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  /* ---------------- Animated Menu Background & Hero Stage ---------------- */
+  let menuTick = 0;
+  function drawMenuArt() {
+    menuTick++;
+    if (menuBgCanvas && $('screen-sk-menu') && $('screen-sk-menu').classList.contains('active')) {
+      const mctx = menuBgCanvas.getContext('2d');
+      const w = menuBgCanvas.width;
+      const h = menuBgCanvas.height;
+      mctx.imageSmoothingEnabled = false;
+      mctx.fillStyle = '#0e1120';
+      mctx.fillRect(0, 0, w, h);
+
+      // Draw pixel dungeon brick grid behind menu
+      const tilesImg = Art && Art.images.sk_tiles;
+      if (tilesImg) {
+        const ts = 48;
+        const rows = Math.ceil(h / ts) + 1;
+        const cols = Math.ceil(w / ts) + 1;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const col = r < 2 ? 5 : ((r * 7 + c * 13) % 3);
+            mctx.globalAlpha = 0.28;
+            mctx.drawImage(tilesImg, col * 16, 3 * 16, 16, 16, c * ts, r * ts, ts, ts);
+          }
+        }
+        mctx.globalAlpha = 1;
+      }
+
+      // Floating glowing ember pixels
+      for (let i = 0; i < 24; i++) {
+        const px = ((i * 97 + menuTick * (0.2 + (i % 3) * 0.12)) % (w + 20)) - 10;
+        const py = h - ((i * 73 + menuTick * (0.4 + (i % 4) * 0.15)) % h);
+        mctx.fillStyle = i % 3 === 0 ? '#ffd54f' : i % 2 === 0 ? '#ff7043' : '#5ce1ff';
+        mctx.fillRect(px, py, 4, 4);
+      }
+
+      // Radial vignette
+      const grad = mctx.createRadialGradient(w / 2, h / 2, h * 0.15, w / 2, h / 2, h * 0.78);
+      grad.addColorStop(0, 'rgba(14,17,32,0.12)');
+      grad.addColorStop(1, 'rgba(10,12,22,0.88)');
+      mctx.fillStyle = grad;
+      mctx.fillRect(0, 0, w, h);
+    }
+
+    if (menuHeroCanvas && Art && Art.images.sk_heroes) {
+      const hctx = menuHeroCanvas.getContext('2d');
+      hctx.clearRect(0, 0, menuHeroCanvas.width, menuHeroCanvas.height);
+      hctx.imageSmoothingEnabled = false;
+      const hid = Save.data.selectedHero || 'knight';
+      const hm = Art.sprite('hero_' + hid);
+      if (hm) {
+        const fr = hm.frames[Math.floor(menuTick / 16) % 2];
+        hctx.fillStyle = 'rgba(0,0,0,0.45)';
+        hctx.beginPath(); hctx.ellipse(64, 114, 34, 10, 0, 0, Math.PI * 2); hctx.fill();
+        hctx.drawImage(Art.images.sk_heroes, fr[0], fr[1], fr[2], fr[3], 12, 14, 104, 104);
+      }
+      const heroDef = Data.getHero(hid);
+      const wDef = Data.getWeapon(heroDef.startWeapon);
+      const wm = Art.sprite('wpn_' + wDef.sprite);
+      if (wm && Art.images.sk_weapons) {
+        hctx.drawImage(Art.images.sk_weapons, wm.frame[0], wm.frame[1], wm.frame[2], wm.frame[3], 64, 58, 56, 36);
+      }
+    }
+  }
+
+  /* ---------------- Engine Boot & Events ---------------- */
+  function ensureEngine() {
+    if (engine) return engine;
+    engine = DL.createSKEngine({
+      autoAim: Save.data.settings.autoAim,
+      shakeEnabled: Save.data.settings.shake
+    });
+
+    engine.bus.on('sfx', function (name) {
+      if (Audio) Audio.playSfx(name);
+    });
+    engine.bus.on('vibrate', function (ms) {
+      if (Save.data.settings.vibration && navigator.vibrate) {
+        try { navigator.vibrate(ms); } catch (e) {}
+      }
+    });
+    engine.bus.on('scene', function (ev) {
+      if (ev.scene === 'hub') Audio.playMusic('hub');
+      else if (ev.scene === 'dungeon' && ev.biome) Audio.playMusic(ev.biome.music);
+    });
+    engine.bus.on('bossEnter', function () { Audio.playMusic('boss'); });
+    engine.bus.on('bossPhase2', function () { Audio.playMusic('boss_p2'); });
+    engine.bus.on('bossDefeated', function () {
+      const b = Data.getBiome(engine.state.biomeIdx);
+      Audio.playMusic(b.music);
+    });
+    engine.bus.on('hubEnterDungeon', function () {
+      startDungeonRun(0);
+    });
+    engine.bus.on('hubNpc', function (npcId) {
+      openNpcModal(npcId);
+    });
+    engine.bus.on('buffOffer', function (choices) {
+      showBuffPicker(choices);
+    });
+    engine.bus.on('gameover', function (stats) {
+      Save.recordRun({ kills: stats.kills, coins: stats.coins, time: stats.time, bossKills: stats.bossKills, won: false });
+      Audio.stopMusic();
+      showEndOverlay('gameover', stats);
+    });
+    engine.bus.on('victory', function (stats) {
+      Save.recordRun({ kills: stats.kills, coins: stats.coins, time: stats.time, bossKills: stats.bossKills, won: true });
+      startConfetti();
+      showEndOverlay('victory', stats);
+    });
+    return engine;
+  }
+
+  function enterHubScreen() {
+    Audio.unlock();
+    Audio.playSfx('click');
+    const eng = ensureEngine();
+    showSKScreen('screen-sk-play');
+    resizeCanvas();
+    eng.enterHub(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet);
+    closeModal('sk-modal-pause');
+    closeModal('sk-modal-end');
+    closeModal('sk-modal-buffs');
+    startLoop();
+  }
+
+  function startDungeonRun(ngPlus) {
+    Audio.unlock();
+    Audio.playSfx('click');
+    const eng = ensureEngine();
+    showSKScreen('screen-sk-play');
+    resizeCanvas();
+    eng.state.autoAim = Save.data.settings.autoAim;
+    eng.state.shakeEnabled = Save.data.settings.shake;
+    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, ngPlus || 0, activeBonusBuff);
+    activeBonusBuff = null;
+    closeModal('sk-modal-pause');
+    closeModal('sk-modal-end');
+    closeModal('sk-modal-buffs');
+    startLoop();
+  }
+
+  function showBuffPicker(choices) {
+    const lang = Save.data.settings.lang || 'ar';
+    const box = $('sk-buff-list');
+    box.innerHTML = '';
+    choices.forEach(function (b) {
+      const btn = document.createElement('button');
+      btn.className = 'sk-buff-card';
+      btn.innerHTML = '<div class="sk-buff-ico">' + b.icon + '</div><b>' + (lang === 'ar' ? b.nameAr : b.name) + '</b>';
+      btn.onclick = function () {
+        engine.pickBuff(b.id);
+        closeModal('sk-modal-buffs');
+      };
+      box.appendChild(btn);
+    });
+    openModal('sk-modal-buffs');
+  }
+
+  function showEndOverlay(kind, stats) {
+    $('sk-end-title').textContent = kind === 'victory' ? tr('victory') : tr('gameover');
+    $('sk-end-title').className = kind === 'victory' ? 'sk-title-gold' : 'sk-title-red';
+    $('sk-end-kills').textContent = stats.kills;
+    $('sk-end-coins').textContent = stats.coins;
+    $('sk-end-time').textContent = formatTime(stats.time);
+    $('sk-end-bosses').textContent = (stats.bossKills || []).length;
+    $('sk-btn-ngplus').classList.toggle('hidden', kind !== 'victory');
+    openModal('sk-modal-end');
+  }
+
+  function startConfetti() {
+    confettiParticles = [];
+    for (let i = 0; i < 80; i++) {
+      confettiParticles.push({
+        x: Math.random() * window.innerWidth,
+        y: -20 - Math.random() * 200,
+        vx: (Math.random() - 0.5) * 3,
+        vy: 2 + Math.random() * 3,
+        color: ['#ffd54f', '#ff425e', '#4da6ff', '#7ef08a', '#c06eff'][i % 5],
+        sz: 6 + Math.random() * 5
+      });
+    }
+  }
+
+  /* ---------------- Hub NPC Modals (8 Heroes, Blacksmith, Pets, Fortune, Merchant) ---------------- */
+  function openNpcModal(npcId) {
+    const lang = Save.data.settings.lang || 'ar';
+    const titleEl = $('sk-npc-title');
+    const bodyEl = $('sk-npc-body');
+    bodyEl.innerHTML = '';
+
+    if (npcId === 'blacksmith') {
+      titleEl.textContent = lang === 'ar' ? 'الحدّاد — ترقيات دائمة' : 'Blacksmith — Permanent Upgrades';
+      const keys = [
+        { k: 'maxHp', n: lang === 'ar' ? 'أقصى صحة (+1)' : 'Max HP (+1)' },
+        { k: 'armor', n: lang === 'ar' ? 'الدرع (+1)' : 'Armor (+1)' },
+        { k: 'damage', n: lang === 'ar' ? 'الضرر (+8%)' : 'Damage (+8%)' },
+        { k: 'energy', n: lang === 'ar' ? 'الطاقة (+20)' : 'Energy (+20)' },
+        { k: 'crit', n: lang === 'ar' ? 'الحرجة (+3%)' : 'Crit Chance (+3%)' }
+      ];
+      keys.forEach(function (u) {
+        const lv = Save.data.permanentUpgrades[u.k] || 0;
+        const cost = 50 + lv * 60;
+        const row = document.createElement('div');
+        row.className = 'sk-npc-row';
+        row.innerHTML = '<span>' + u.n + ' <small>Lv.' + lv + '/10</small></span>';
+        const btn = document.createElement('button');
+        btn.className = 'sk-btn-sm';
+        btn.textContent = lv >= 10 ? tr('maxLv') : (tr('buy') + ' ' + cost + '◈');
+        btn.disabled = lv >= 10 || Save.data.totalCoins < cost;
+        btn.onclick = function () {
+          if (Save.spendCoins(cost)) {
+            Save.data.permanentUpgrades[u.k] = lv + 1;
+            Save.save();
+            Audio.playSfx('buff');
+            openNpcModal('blacksmith');
+            applyI18n();
+          }
+        };
+        row.appendChild(btn);
+        bodyEl.appendChild(row);
+      });
+    } else if (npcId === 'pet_keeper') {
+      titleEl.textContent = lang === 'ar' ? 'مربي المرافقين' : 'Pet Keeper';
+      Data.PETS.forEach(function (pet) {
+        const owned = Save.data.pets.indexOf(pet.id) >= 0;
+        const eq = Save.data.selectedPet === pet.id;
+        const row = document.createElement('div');
+        row.className = 'sk-npc-row';
+        row.innerHTML = '<span>' + (lang === 'ar' ? pet.nameAr : pet.name) + ' <small>DMG ' + pet.dmg + '</small></span>';
+        const btn = document.createElement('button');
+        btn.className = 'sk-btn-sm';
+        btn.textContent = eq ? tr('equipped') : owned ? tr('equip') : (tr('locked') + ' ' + pet.price + '◈');
+        btn.disabled = eq || (!owned && Save.data.totalCoins < pet.price);
+        btn.onclick = function () {
+          if (!owned && !Save.unlockPet(pet.id, pet.price)) return;
+          Save.data.selectedPet = pet.id;
+          Save.save();
+          if (engine) engine.enterHub(Save.data.selectedHero, Save.data.permanentUpgrades, pet.id);
+          Audio.playSfx('buff');
+          openNpcModal('pet_keeper');
+        };
+        row.appendChild(btn);
+        bodyEl.appendChild(row);
+      });
+    } else if (npcId === 'fortune_teller') {
+      titleEl.textContent = lang === 'ar' ? 'العرّافة' : 'Fortune Teller';
+      const info = document.createElement('p');
+      info.className = 'sk-hint';
+      info.textContent = activeBonusBuff
+        ? (lang === 'ar' ? 'القدرة النشطة للجولة القادمة: ' : 'Active next-run buff: ') + activeBonusBuff
+        : (lang === 'ar' ? 'احصل على قدرة عشوائية قوية تبدأ بها جولتك القادمة!' : 'Roll a random buff to start your next dungeon run!');
+      bodyEl.appendChild(info);
+      const btn = document.createElement('button');
+      btn.className = 'sk-btn-gold';
+      btn.textContent = tr('fortuneRoll');
+      btn.disabled = Save.data.totalCoins < 30;
+      btn.onclick = function () {
+        if (!Save.spendCoins(30)) return;
+        const b = Data.BUFFS[Math.floor(Math.random() * Data.BUFFS.length)];
+        activeBonusBuff = b.id;
+        Audio.playSfx('buff');
+        info.textContent = b.icon + ' ' + (lang === 'ar' ? b.nameAr : b.name);
+        applyI18n();
+      };
+      bodyEl.appendChild(btn);
+    } else {
+      // Hero Select (also triggered by Wardrobe/Merchant/Skill Trainer)
+      openHeroSelect();
+      return;
+    }
+
+    openModal('sk-modal-npc');
+  }
+
+  function openHeroSelect() {
+    const lang = Save.data.settings.lang || 'ar';
+    $('sk-npc-title').textContent = tr('heroSelect');
+    const bodyEl = $('sk-npc-body');
+    bodyEl.innerHTML = '';
+    const grid = document.createElement('div');
+    grid.className = 'sk-hero-grid';
+    Data.HEROES.forEach(function (h) {
+      const owned = Save.data.characterUnlocks.indexOf(h.id) >= 0;
+      const sel = Save.data.selectedHero === h.id;
+      const card = document.createElement('div');
+      card.className = 'sk-hero-card' + (sel ? ' selected' : '');
+      card.innerHTML =
+        '<canvas width="48" height="48" data-hid="' + h.id + '"></canvas>' +
+        '<b>' + (lang === 'ar' ? h.nameAr : h.name) + '</b>' +
+        '<div class="sk-mini-stats">❤' + h.hp + ' 🛡' + h.armor + ' ★' + h.energy + '</div>' +
+        '<small>' + (lang === 'ar' ? h.skillNameAr : h.skillName) + '</small>';
+      const btn = document.createElement('button');
+      btn.className = 'sk-btn-sm';
+      btn.textContent = sel ? tr('equipped') : owned ? tr('equip') : (h.unlockCost + '◈');
+      btn.disabled = sel || (!owned && Save.data.totalCoins < h.unlockCost);
+      btn.onclick = function () {
+        if (!owned && !Save.unlockHero(h.id, h.unlockCost)) return;
+        Save.data.selectedHero = h.id;
+        Save.save();
+        Audio.playSfx('buff');
+        if (engine && engine.state.scene === 'hub') {
+          engine.enterHub(h.id, Save.data.permanentUpgrades, Save.data.selectedPet);
+        }
+        applyI18n();
+        openHeroSelect();
+      };
+      card.appendChild(btn);
+      grid.appendChild(card);
+    });
+    bodyEl.appendChild(grid);
+
+    // Draw hero portraits on mini canvases
+    grid.querySelectorAll('canvas[data-hid]').forEach(function (c) {
+      const cctx = c.getContext('2d');
+      cctx.imageSmoothingEnabled = false;
+      const hm = Art && Art.sprite('hero_' + c.getAttribute('data-hid'));
+      if (hm && Art.images.sk_heroes) {
+        const fr = hm.frames[0];
+        cctx.drawImage(Art.images.sk_heroes, fr[0], fr[1], fr[2], fr[3], 0, 0, 48, 48);
+      }
+    });
+    openModal('sk-modal-npc');
+  }
+
+  /* ---------------- Minecraft-Style Wi-Fi LAN Discovery ---------------- */
+  function fetchLanRooms() {
+    const listEl = $('sk-lan-list');
+    if (!listEl) return;
+    fetch('/api/lan/rooms', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((data) => {
+        const rooms = data.rooms || [];
+        if (rooms.length === 0) {
+          listEl.innerHTML = '<div class="sk-hint">' + tr('lanEmpty') + '</div>';
+          return;
+        }
+        listEl.innerHTML = '';
+        rooms.forEach(function (rm) {
+          const row = document.createElement('div');
+          row.className = 'sk-npc-row';
+          row.innerHTML = '<span>🌐 <b>' + rm.hostName + '</b> · ' + rm.code + ' <small>(' + rm.players + '/' + rm.maxPlayers + ')</small></span>';
+          const btn = document.createElement('button');
+          btn.className = 'sk-btn-sm';
+          btn.textContent = 'JOIN';
+          btn.onclick = function () {
+            closeModal('sk-modal-lan');
+            // Delegate seamlessly to existing Online Co-op screen
+            const codeIn = document.getElementById('join-code');
+            if (codeIn) codeIn.value = rm.code;
+            const joinBtn = document.getElementById('btn-join-room');
+            showSKScreen('screen-online');
+            if (joinBtn) joinBtn.click();
+          };
+          row.appendChild(btn);
+          listEl.appendChild(row);
+        });
+      })
+      .catch(() => {
+        listEl.innerHTML = '<div class="sk-hint">' + tr('lanEmpty') + '</div>';
+      });
+  }
+
+  function openLanModal() {
+    openModal('sk-modal-lan');
+    fetchLanRooms();
+    clearInterval(lanTimer);
+    lanTimer = setInterval(fetchLanRooms, 2000);
+  }
+
+  /* ---------------- Main Loop & HUD Sync ---------------- */
+  function resizeCanvas() {
+    if (!canvas) return;
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
+
+  function updateHUD() {
+    if (!engine || !engine.state.player) return;
+    const p = engine.state.player;
+    const lang = Save.data.settings.lang || 'ar';
+
+    $('sk-hud-hp').style.width = (Math.max(0, p.hp / p.maxHp) * 100) + '%';
+    $('sk-hud-hp-txt').textContent = p.hp + '/' + p.maxHp;
+    $('sk-hud-armor').style.width = (Math.max(0, p.armor / p.maxArmor) * 100) + '%';
+    $('sk-hud-armor-txt').textContent = p.armor + '/' + p.maxArmor;
+    $('sk-hud-energy').style.width = (Math.max(0, p.energy / p.maxEnergy) * 100) + '%';
+    $('sk-hud-energy-txt').textContent = p.energy + '/' + p.maxEnergy;
+    $('sk-hud-coins').textContent = engine.state.scene === 'hub' ? Save.data.totalCoins : engine.state.runCoins;
+
+    const biome = Data.getBiome(engine.state.biomeIdx);
+    $('sk-hud-biome').textContent = engine.state.scene === 'hub'
+      ? (lang === 'ar' ? 'اللوبي (Hub)' : 'HUB LOBBY')
+      : ((engine.state.biomeIdx + 1) + '-1 ' + (lang === 'ar' ? biome.nameAr : biome.name));
+    $('sk-hud-timer').textContent = formatTime(engine.state.runTime);
+
+    // Weapon slots (color-coded by rarity)
+    for (let i = 0; i < 2; i++) {
+      const w = Data.getWeapon(p.weapons[i]);
+      const rar = Data.RARITIES[w.rarity] || Data.RARITIES.common;
+      const el = $('sk-slot-' + i);
+      if (el) {
+        el.textContent = (lang === 'ar' ? w.nameAr : w.name);
+        el.style.borderColor = p.activeSlot === i ? '#ffd54f' : rar.color;
+        el.classList.toggle('active', p.activeSlot === i);
+      }
+    }
+
+    // Skill cooldown ring
+    const ring = $('sk-skill-ring');
+    if (ring) {
+      const ratio = p.skillMaxCd > 0 ? (p.skillCd / p.skillMaxCd) : 0;
+      const circ = 2 * Math.PI * 24;
+      ring.style.strokeDasharray = circ;
+      ring.style.strokeDashoffset = circ * (1 - ratio);
+    }
+
+    // Boss HP Bar
+    const bossBar = $('sk-boss-bar');
+    if (layout.boss && layout.boss.hp > 0) {
+      bossBar.classList.remove('hidden');
+      $('sk-boss-name').textContent = (lang === 'ar' ? layout.boss.nameAr : layout.boss.name) + (layout.boss.phase === 2 ? '  ★ P2' : '');
+      $('sk-boss-fill').style.width = (Math.max(0, layout.boss.hp / layout.boss.maxHp) * 100) + '%';
+    } else {
+      bossBar.classList.add('hidden');
+    }
+
+    // Interact button highlight
+    const ib = $('sk-btn-interact');
+    if (ib) ib.classList.toggle('glow', !!engine.state.interactTarget);
+
+    // Minimap
+    if (miniCtx && miniCanvas) {
+      miniCtx.clearRect(0, 0, miniCanvas.width, miniCanvas.height);
+      if (engine.state.scene === 'dungeon') {
+        DL.renderMinimap(miniCtx, engine, 0, 0, miniCanvas.width, miniCanvas.height);
+      }
+    }
+  }
+
+  function loop(ts) {
+    rafId = requestAnimationFrame(loop);
+    drawMenuArt();
+
+    if (!$('screen-sk-play') || !$('screen-sk-play').classList.contains('active') || !engine) return;
+    if (!lastTs) lastTs = ts;
+    const dt = Math.min(80, ts - lastTs);
+    lastTs = ts;
+    acc += dt;
+
+    while (acc >= 33) {
+      acc -= 33;
+      const inp = Input.consumeState();
+      if (inp.pause && engine.state.scene !== 'gameover' && engine.state.scene !== 'victory') {
+        engine.state.paused = !engine.state.paused;
+        if (engine.state.paused) openModal('sk-modal-pause');
+        else closeModal('sk-modal-pause');
+      }
+      const wmx = (inp.mouseX - layout.ox) / Math.max(0.01, layout.scale);
+      const wmy = (inp.mouseY - layout.oy) / Math.max(0.01, layout.scale);
+      engine.step(inp, wmx, wmy);
+    }
+
+    layout = DL.renderSK(ctx, engine, canvas.width, canvas.height, Save.data.settings.lang || 'ar');
+
+    // Victory confetti
+    if (engine.state.scene === 'victory' && confettiParticles.length > 0) {
+      confettiParticles.forEach(function (c) {
+        c.x += c.vx; c.y += c.vy;
+        if (c.y > canvas.height) { c.y = -10; c.x = Math.random() * canvas.width; }
+        ctx.fillStyle = c.color;
+        ctx.fillRect(c.x, c.y, c.sz, c.sz);
+      });
+    }
+
+    updateHUD();
+  }
+
+  function startLoop() {
+    if (!rafId) rafId = requestAnimationFrame(loop);
+  }
+
+  /* ---------------- Touch Joysticks ---------------- */
+  function bindTouchStick(el, nubEl, onMove, onEnd) {
+    if (!el) return;
+    let activeId = null;
+    const maxR = 34;
+    function update(t) {
+      const r = el.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      let dx = t.clientX - cx;
+      let dy = t.clientY - cy;
+      const d = Math.hypot(dx, dy);
+      if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+      nubEl.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+      onMove(dx / maxR, dy / maxR);
+    }
+    el.addEventListener('touchstart', function (e) {
+      if (activeId !== null) return;
+      const t = e.changedTouches[0];
+      activeId = t.identifier;
+      update(t);
+    }, { passive: true });
+    el.addEventListener('touchmove', function (e) {
+      for (const t of e.changedTouches) {
+        if (t.identifier === activeId) update(t);
+      }
+    }, { passive: true });
+    function end(e) {
+      for (const t of e.changedTouches) {
+        if (t.identifier === activeId) {
+          activeId = null;
+          nubEl.style.transform = '';
+          onEnd();
+        }
+      }
+    }
+    el.addEventListener('touchend', end, { passive: true });
+    el.addEventListener('touchcancel', end, { passive: true });
+  }
+
+  /* ---------------- Boot ---------------- */
+  function init() {
+    canvas = $('sk-canvas');
+    if (!canvas) return;
+    ctx = canvas.getContext('2d');
+    miniCanvas = $('sk-minimap');
+    miniCtx = miniCanvas ? miniCanvas.getContext('2d') : null;
+    menuBgCanvas = $('sk-menu-bg');
+    menuHeroCanvas = $('sk-menu-hero');
+
+    function sizeBg() {
+      if (menuBgCanvas) {
+        menuBgCanvas.width = window.innerWidth;
+        menuBgCanvas.height = window.innerHeight;
+      }
+      resizeCanvas();
+    }
+    window.addEventListener('resize', sizeBg);
+    sizeBg();
+
+    Input.attach(window, canvas);
+    if (Art) Art.load();
+    syncAudioSettings();
+    applyI18n();
+
+    // Start menu background animation immediately
+    startLoop();
+
+    // Wire Menu Buttons
+    const on = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', fn); };
+    on('sk-btn-play', enterHubScreen);
+    on('sk-btn-quick', () => startDungeonRun(0));
+    on('sk-btn-lan', () => { Audio.playSfx('click'); openLanModal(); });
+    on('sk-btn-heroes', () => { Audio.playSfx('click'); openHeroSelect(); });
+    on('sk-btn-settings', () => { Audio.playSfx('click'); openSettings(); });
+    on('sk-btn-shop', () => { Audio.playSfx('click'); showSKScreen('screen-store'); });
+    on('sk-btn-credits', () => { Audio.playSfx('click'); openModal('sk-modal-credits'); });
+    on('sk-btn-lang', () => {
+      Save.setSetting('lang', Save.data.settings.lang === 'ar' ? 'en' : 'ar');
+      applyI18n();
+      Audio.playSfx('click');
+    });
+
+    // Pause & End Buttons
+    on('sk-btn-pause', () => {
+      if (!engine) return;
+      engine.state.paused = true;
+      openModal('sk-modal-pause');
+    });
+    on('sk-btn-resume', () => { if (engine) engine.state.paused = false; closeModal('sk-modal-pause'); });
+    on('sk-btn-pause-settings', openSettings);
+    on('sk-btn-pause-hub', enterHubScreen);
+    on('sk-btn-pause-menu', () => { Audio.playMusic('menu'); closeModal('sk-modal-pause'); showSKScreen('screen-sk-menu'); applyI18n(); });
+    on('sk-btn-retry', () => startDungeonRun(0));
+    on('sk-btn-ngplus', () => startDungeonRun((engine ? engine.state.newGamePlus : 0) + 1));
+    on('sk-btn-end-hub', enterHubScreen);
+    on('sk-btn-close-npc', () => closeModal('sk-modal-npc'));
+    on('sk-btn-close-credits', () => closeModal('sk-modal-credits'));
+    on('sk-btn-close-lan', () => { clearInterval(lanTimer); closeModal('sk-modal-lan'); });
+    on('sk-btn-lan-host', () => { clearInterval(lanTimer); closeModal('sk-modal-lan'); showSKScreen('screen-online'); });
+
+    // Dual weapon slot tap
+    on('sk-slot-0', () => Input.triggerEdge('slot0'));
+    on('sk-slot-1', () => Input.triggerEdge('slot1'));
+
+    // Touch controls
+    bindTouchStick($('sk-stick'), $('sk-nub'),
+      (x, y) => { Input.touchMove.active = true; Input.touchMove.x = x; Input.touchMove.y = y; },
+      () => { Input.touchMove.active = false; Input.touchMove.x = 0; Input.touchMove.y = 0; }
+    );
+    const fireBtn = $('sk-btn-fire');
+    if (fireBtn) {
+      fireBtn.addEventListener('touchstart', (e) => { e.preventDefault(); Input.touchButtons.fire = true; });
+      fireBtn.addEventListener('touchend', () => { Input.touchButtons.fire = false; });
+      fireBtn.addEventListener('mousedown', () => { Input.touchButtons.fire = true; });
+      fireBtn.addEventListener('mouseup', () => { Input.touchButtons.fire = false; });
+    }
+    on('sk-btn-skill', () => Input.triggerEdge('skill'));
+    on('sk-btn-dash', () => Input.triggerEdge('dash'));
+    on('sk-btn-swap', () => Input.triggerEdge('swap'));
+    on('sk-btn-interact', () => Input.triggerEdge('interact'));
+
+    // Settings toggles
+    function openSettings() {
+      $('sk-set-music').checked = !!Save.data.settings.music;
+      $('sk-set-sfx').checked = !!Save.data.settings.sfx;
+      $('sk-set-vib').checked = !!Save.data.settings.vibration;
+      $('sk-set-shake').checked = !!Save.data.settings.shake;
+      $('sk-set-autoaim').checked = !!Save.data.settings.autoAim;
+      openModal('sk-modal-settings');
+    }
+    on('sk-btn-close-settings', () => closeModal('sk-modal-settings'));
+    const bindSet = (id, key, cb) => {
+      const el = $(id);
+      if (el) el.addEventListener('change', () => { Save.setSetting(key, el.checked); if (cb) cb(el.checked); });
+    };
+    bindSet('sk-set-music', 'music', () => syncAudioSettings());
+    bindSet('sk-set-sfx', 'sfx', () => syncAudioSettings());
+    bindSet('sk-set-vib', 'vibration');
+    bindSet('sk-set-shake', 'shake', (v) => { if (engine) engine.state.shakeEnabled = v; });
+    bindSet('sk-set-autoaim', 'autoAim', (v) => { if (engine) engine.state.autoAim = v; });
+
+    // Start menu music gently on first interaction
+    window.addEventListener('pointerdown', function onceUnlock() {
+      Audio.unlock();
+      if ($('screen-sk-menu').classList.contains('active')) Audio.playMusic('menu');
+      window.removeEventListener('pointerdown', onceUnlock);
+    });
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
