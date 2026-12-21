@@ -26,6 +26,7 @@
   const MAX_UPGRADE_LEVEL = 10;
   const MAX_PURCHASES = 60;
   const MAX_PLAYER_LEVEL = 99;
+  const MAX_ADS_PER_DAY = 10;    /* حد أقصى لإعلانات المكافأة في اليوم */
 
   const FREE_HEROES = ['knight', 'rogue'];
   const FREE_WEAPONS = [0, 1, 2, 3, 4, 5];
@@ -145,7 +146,17 @@
       daily: {
         lastClaim: '',
         streak: 0,
-        deals: { date: '', items: [], bought: [] }
+        deals: { date: '', items: [], bought: [] },
+        freeBox: { lastOpen: 0 }
+      },
+      /* حارس الوقت: آخر وقت معروف (مللي ثانية) — يرفض رجوع الساعة للخلف */
+      time: {
+        lastSeen: 0
+      },
+      /* حصة الإعلانات اليومية: اليوم وعدد الإعلانات المكتملة */
+      ads: {
+        day: '',
+        count: 0
       },
       missions: {
         progress: {},
@@ -282,6 +293,22 @@
       if (typeof obj.daily.lastClaim === 'string') d.daily.lastClaim = obj.daily.lastClaim;
       d.daily.streak = clampInt(obj.daily.streak, 0, 3660, 0);
       d.daily.deals = normalizeDeals(obj.daily.deals);
+      if (obj.daily.freeBox && typeof obj.daily.freeBox === 'object') {
+        d.daily.freeBox.lastOpen = Math.max(0, intOr(obj.daily.freeBox.lastOpen, 0));
+      }
+    }
+
+    /* حارس الوقت: آخر وقت معروف (رفض رجوع الساعة) */
+    if (obj.time && typeof obj.time === 'object') {
+      d.time.lastSeen = Math.max(0, intOr(obj.time.lastSeen, 0));
+    }
+
+    /* حصة الإعلانات اليومية */
+    if (obj.ads && typeof obj.ads === 'object') {
+      if (typeof obj.ads.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.ads.day)) {
+        d.ads.day = obj.ads.day;
+      }
+      d.ads.count = clampInt(obj.ads.count, 0, 9999, 0);
     }
 
     if (obj.missions && typeof obj.missions === 'object') {
@@ -576,6 +603,7 @@
     UPGRADE_KEYS: UPGRADE_KEYS.slice(),
     FREE_HEROES: FREE_HEROES.slice(),
     FREE_WEAPONS: FREE_WEAPONS.slice(),
+    MAX_ADS_PER_DAY: MAX_ADS_PER_DAY,
     get data() { return data; },
     get integrity() { return integrity; },
     load: load,
