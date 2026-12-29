@@ -82,10 +82,12 @@
       pet: null,
       turrets: [],
       slashes: [],
+      fxAnims: [],
       hazards: [],
       orbs: [],
       afterimages: [],
       groundLoot: [],
+      remotePlayers: [],
 
       // Run state
       buffs: [],
@@ -184,7 +186,10 @@
         extraLives: 0,
         hurtFlash: 0,
         anim: 0,
-        skinTint: 0
+        skinTint: 0,
+        recoil: 0,
+        swingTimer: 0,
+        swingDir: 1
       };
 
       const pDef = Data.PETS.find((p) => p.id === petId) || Data.PETS[0];
@@ -223,7 +228,7 @@
       bus.emit('scene', { scene: 'hub' });
     }
 
-    function startRun(heroId, upgrades, petId, startBiomeIdx, ngPlus, bonusBuff) {
+    function startRun(heroId, upgrades, petId, startBiomeIdx, ngPlus, bonusBuff, customSeed) {
       state.biomeIdx = startBiomeIdx || 0;
       state.stageNum = 1;
       state.newGamePlus = ngPlus || 0;
@@ -233,7 +238,7 @@
       state.bossKills = [];
       state.buffs = bonusBuff ? [bonusBuff] : [];
       state.buffChoices = null;
-      state.seed = Math.floor(Math.random() * 999999);
+      state.seed = Number.isFinite(customSeed) ? customSeed : Math.floor(Math.random() * 999999);
       initPlayer(heroId, upgrades, petId);
       if (bonusBuff) applyBuffImmediate(bonusBuff);
       enterBiome(state.biomeIdx);
@@ -538,6 +543,7 @@
       const room = currentRoom();
       state.kills++;
       spawnParticles(e.x, e.y, e.color, e.isBoss ? 36 : 12, e.isBoss ? 5.8 : 3.8, e.isBoss ? 6 : 4);
+      state.fxAnims.push({ kind: 'explosion', x: e.x, y: e.y, life: 12, maxLife: 12, size: e.isBoss ? 108 : 48 });
       addShake(e.isBoss ? 14 : 3.5, e.isBoss ? 24 : 5);
       state.hitPause = Math.max(state.hitPause, e.isBoss ? 6 : 2);
       bus.emit('sfx', 'death');
@@ -602,6 +608,8 @@
         const ang = p.aim;
         const arc = w.arc || 1.6;
         const range = w.range || 54;
+        p.swingTimer = 9;
+        p.swingDir = (p.swingDir || 1) * -1;
         state.slashes.push({ x: p.x, y: p.y, ang: ang, arc: arc, range: range, color: rar.color, life: 9, maxLife: 9 });
         if (w.dashStrike) {
           p.vx += Math.cos(ang) * 7;
@@ -674,8 +682,15 @@
         b.arrow = !!w.arrow;
         b.laser = !!w.laser;
       }
-      // Muzzle flash particle burst
-      spawnParticles(p.x + Math.cos(p.aim) * 20, p.y + Math.sin(p.aim) * 20, '#fff59d', 3, 2.2, 4);
+      // Recoil + animated muzzle flash sprite FX!
+      p.recoil = Math.min(10, w.pellets >= 5 || w.explosive ? 9 : 5);
+      state.fxAnims.push({
+        kind: 'muzzle',
+        x: p.x + Math.cos(p.aim) * 26,
+        y: p.y + Math.sin(p.aim) * 26 + 2,
+        life: 6, maxLife: 6, size: w.pellets >= 5 ? 34 : 24
+      });
+      spawnParticles(p.x + Math.cos(p.aim) * 22, p.y + Math.sin(p.aim) * 22, '#fff59d', 3, 2.2, 4);
       addShake(w.pellets >= 5 || w.explosive ? 3.5 : 1.0, 3);
     }
 
@@ -776,6 +791,15 @@
     }
 
     function updateBossAI(e, p, room) {
+      // Handle ongoing boss charge movement
+      if (e.chargeTimer > 0) {
+        e.x = clamp(e.x + e.chargeDx, 82, ROOM_W - 82);
+        e.y = clamp(e.y + e.chargeDy, 82, ROOM_H - 82);
+        e.chargeTimer--;
+        if (dist(e.x, e.y, p.x, p.y) < e.r + p.r) damagePlayer(2);
+        return;
+      }
+
       e.atkCd--;
       if (e.atkCd <= 0) {
         const p2 = e.phase === 2;
@@ -783,36 +807,127 @@
         e.patternIdx++;
         const toP = Math.atan2(p.y - e.y, p.x - e.x);
 
-        if (pat === 0) {
-          // Radial ring barrage (denser in Phase 2)
-          const n = p2 ? 14 : 9;
-          for (let i = 0; i < n; i++) {
-            enemyShoot(e, (i / n) * Math.PI * 2 + e.anim * 0.3, p2 ? 4.4 : 3.6, 1, e.color);
+        if (e.type === 'forest_warden') {
+          if (pat === 0) {
+            // Seeds spiral in all directions
+            const n = p2 ? 16 : 10;
+            for (let i = 0; i < n; i++) enemyShoot(e, (i / n) * Math.PI * 2 + e.anim * 0.4, p2 ? 4.3 : 3.5, 1, '#a8ff60');
+            e.atkCd = p2 ? 48 : 72;
+          } else if (pat === 1) {
+            // Summon slimes / leaf spread
+            if (room.enemies.length < (p2 ? 6 : 4)) {
+              spawnEnemyEntity('slime', e.x + rng.range(-65, 65), e.y + rng.range(-45, 45), room, false);
+            }
+            for (let i = -2; i <= 2; i++) enemyShoot(e, toP + i * 0.2, 4.4, 1, '#5be36b');
+            e.atkCd = p2 ? 56 : 80;
+          } else {
+            // Roots from ground + slam AoE
+            const count = p2 ? 3 : 1;
+            for (let i = 0; i < count; i++) {
+              state.hazards.push({ x: p.x + rng.range(-50, 50), y: p.y + rng.range(-50, 50), r: p2 ? 46 : 38, timer: 36, life: 105, color: '#5be36b' });
+            }
+            addShake(5, 8);
+            e.atkCd = p2 ? 52 : 76;
           }
-          e.atkCd = p2 ? 52 : 76;
-        } else if (pat === 1) {
-          // Aimed fan / beam burst
-          const spread = p2 ? 7 : 5;
-          for (let i = 0; i < spread; i++) {
-            const off = (i - Math.floor(spread / 2)) * 0.22;
-            enemyShoot(e, toP + off, p2 ? 5.2 : 4.2, 1, '#ffea00');
+        } else if (e.type === 'frozen_colossus') {
+          if (pat === 0) {
+            // Ice shard fan / beam volley
+            const spread = p2 ? 9 : 5;
+            for (let i = 0; i < spread; i++) enemyShoot(e, toP + (i - Math.floor(spread / 2)) * 0.16, p2 ? 5.6 : 4.6, 1, '#6ee7ff');
+            e.atkCd = p2 ? 42 : 66;
+          } else if (pat === 1) {
+            // Heavy dash charge!
+            e.chargeDx = Math.cos(toP) * (p2 ? 8.2 : 6.4);
+            e.chargeDy = Math.sin(toP) * (p2 ? 8.2 : 6.4);
+            e.chargeTimer = 20;
+            addShake(6, 10);
+            e.atkCd = p2 ? 55 : 80;
+          } else {
+            // Snowstorm slow + falling icicles + summon ice slime
+            if (p2) p.slowTimer = Math.max(p.slowTimer, 70);
+            for (let i = 0; i < (p2 ? 4 : 2); i++) {
+              state.hazards.push({ x: rng.range(120, ROOM_W - 120), y: rng.range(100, ROOM_H - 100), r: 40, timer: 38, life: 100, color: '#6ee7ff' });
+            }
+            if (p2 && room.enemies.length < 5) spawnEnemyEntity('ice_slime', e.x + 55, e.y, room, false);
+            e.atkCd = p2 ? 54 : 78;
           }
-          e.atkCd = p2 ? 44 : 68;
+        } else if (e.type === 'demon_lord') {
+          if (pat === 0) {
+            // Fireball ring barrage
+            const n = p2 ? 16 : 10;
+            for (let i = 0; i < n; i++) enemyShoot(e, (i / n) * Math.PI * 2, p2 ? 4.8 : 3.9, 1, '#ff7043');
+            e.atkCd = p2 ? 44 : 68;
+          } else if (pat === 1) {
+            // Teleport + fire wave
+            spawnParticles(e.x, e.y, '#ff3d00', 18, 4.5, 4);
+            e.x = rng.range(130, ROOM_W - 130);
+            e.y = rng.range(110, ROOM_H - 110);
+            const nt = Math.atan2(p.y - e.y, p.x - e.x);
+            for (let i = -3; i <= 3; i++) enemyShoot(e, nt + i * 0.22, 4.7, 1, '#ffea00');
+            e.atkCd = p2 ? 46 : 70;
+          } else {
+            // Lava floor / meteor shower + hellhounds
+            for (let i = 0; i < (p2 ? 4 : 2); i++) {
+              state.hazards.push({ x: p.x + rng.range(-80, 80), y: p.y + rng.range(-60, 60), r: 42, timer: 30, life: 120, color: '#ff3d00' });
+            }
+            if (p2 && room.enemies.length < 5) spawnEnemyEntity('hellhound', e.x - 55, e.y, room, false);
+            e.atkCd = p2 ? 54 : 78;
+          }
+        } else if (e.type === 'armored_king') {
+          if (pat === 0) {
+            // Sword wave + shield bash ring
+            state.slashes.push({ x: e.x, y: e.y, ang: toP, arc: 2.2, range: 96, color: '#ffd54f', life: 12, maxLife: 12 });
+            for (let i = -2; i <= 2; i++) enemyShoot(e, toP + i * 0.2, 5.2, 1, '#ffd54f');
+            e.atkCd = p2 ? 42 : 64;
+          } else if (pat === 1) {
+            // Royal charge
+            e.chargeDx = Math.cos(toP) * (p2 ? 8.8 : 7.0);
+            e.chargeDy = Math.sin(toP) * (p2 ? 8.8 : 7.0);
+            e.chargeTimer = 18;
+            addShake(7, 10);
+            e.atkCd = p2 ? 50 : 74;
+          } else {
+            // Whirlwind + falling swords + summon knights
+            const n = p2 ? 18 : 12;
+            for (let i = 0; i < n; i++) enemyShoot(e, (i / n) * Math.PI * 2 + e.anim, 4.4, 1, '#e6f0ff');
+            if (p2 && room.enemies.length < 5) spawnEnemyEntity('armored_knight', e.x + 60, e.y, room, false);
+            state.hazards.push({ x: p.x, y: p.y, r: 44, timer: 34, life: 95, color: '#ffd54f' });
+            e.atkCd = p2 ? 50 : 72;
+          }
         } else {
-          // Charge / Summon / Hazard
-          if (p2 && room.enemies.length < 5) {
-            spawnEnemyEntity(e.summon || 'slime', e.x + rng.range(-55, 55), e.y + rng.range(-40, 40), room, false);
+          // ancient_dragon — ultimate boss!
+          if (pat === 0) {
+            // Sweeping fire breath cone
+            const count = p2 ? 11 : 7;
+            for (let i = 0; i < count; i++) {
+              enemyShoot(e, toP + (i - Math.floor(count / 2)) * 0.14, p2 ? 5.8 : 4.8, 1, '#ff6d00');
+            }
+            e.atkCd = p2 ? 36 : 58;
+          } else if (pat === 1) {
+            // Tail swipe double ring + wing gust knockback
+            const n = p2 ? 18 : 12;
+            for (let i = 0; i < n; i++) enemyShoot(e, (i / n) * Math.PI * 2 + e.anim * 0.5, 4.6, 1, '#ff1744');
+            if (dist(e.x, e.y, p.x, p.y) < 160) {
+              const pa = Math.atan2(p.y - e.y, p.x - e.x);
+              p.vx += Math.cos(pa) * 9; p.vy += Math.sin(pa) * 9;
+            }
+            e.atkCd = p2 ? 44 : 66;
+          } else {
+            // Meteor rain + whelps!
+            for (let i = 0; i < (p2 ? 5 : 3); i++) {
+              state.hazards.push({ x: rng.range(110, ROOM_W - 110), y: rng.range(95, ROOM_H - 95), r: 46, timer: 28, life: 110, color: '#ff1744' });
+            }
+            if (p2 && room.enemies.length < 6) spawnEnemyEntity('imp', e.x + rng.range(-60, 60), e.y + rng.range(-40, 40), room, false);
+            addShake(8, 12);
+            e.atkCd = p2 ? 46 : 70;
           }
-          state.hazards.push({ x: p.x, y: p.y, r: p2 ? 48 : 38, timer: 45, life: 110, color: e.color });
-          e.atkCd = p2 ? 58 : 80;
-          addShake(3.5, 6);
         }
       }
 
-      // Gentle chase movement
+      // Boss chase movement
       const a = Math.atan2(p.y - e.y, p.x - e.x);
-      const spd = e.speed * (e.phase === 2 ? 1.3 : 0.9);
-      if (dist(e.x, e.y, p.x, p.y) > 110) {
+      const spd = e.speed * (e.phase === 2 ? 1.35 : 0.92);
+      if (dist(e.x, e.y, p.x, p.y) > 115) {
         e.x += Math.cos(a) * spd;
         e.y += Math.sin(a) * spd;
       }
@@ -1050,6 +1165,8 @@
       if (p.dashCd > 0) p.dashCd--;
       if (p.rageTimer > 0) p.rageTimer--;
       if (p.slowTimer > 0) p.slowTimer--;
+      if (p.recoil > 0) p.recoil = Math.max(0, p.recoil - 1.4);
+      if (p.swingTimer > 0) p.swingTimer--;
 
       // Auto-regen armor after 4s out of hit (Soul Knight core mechanic!)
       if (p.armorDelay > 0) p.armorDelay--;
@@ -1336,6 +1453,10 @@
       for (let i = state.afterimages.length - 1; i >= 0; i--) {
         state.afterimages[i].life--;
         if (state.afterimages[i].life <= 0) state.afterimages.splice(i, 1);
+      }
+      for (let i = state.fxAnims.length - 1; i >= 0; i--) {
+        state.fxAnims[i].life--;
+        if (state.fxAnims[i].life <= 0) state.fxAnims.splice(i, 1);
       }
     }
 

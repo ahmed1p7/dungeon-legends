@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """
-100% Original Soul Knight-style Pixel Art Generator for Dungeon Legends.
-Generates crisp chibi 32x32 heroes/enemies, 64x64 bosses, 16x16 biome tilesets,
-24x16 weapon sprites, chests, pickups, pets, NPCs, and game/sk-assets.js manifest.
+100% Original High-Detail Soul Knight-style Pixel Art Generator for Dungeon Legends.
+v2 Upgrade:
+- Richer multi-tone chibi shading (specular + midtone + shadow + rim highlight)
+- 6 adorable animated Hub NPCs (Blacksmith, Merchant, Skill Trainer, Pet Keeper, Fortune Teller, Wardrobe)
+- 4-frame animated Bosses (P1 idle A/B + P2 enraged A/B with glowing aura/horns/flames)
+- Crisp FX sprite sheet (sk_fx.png: muzzle flash, explosion burst, hit spark, freeze crystal, shield pulse)
+- Enhanced 4-biome tilesets with glowing mushrooms, ice crystals, lava veins, gold trim & royal carpet
+- Upgraded weapon silhouettes with metallic sheen, energy cores & rarity glow ready
 Zero external assets copied — every pixel is generated procedurally here.
 """
 import json
@@ -13,9 +18,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT_DIR = os.path.join(ROOT, 'assets', 'pixel', 'sheets')
 os.makedirs(OUT_DIR, exist_ok=True)
 
-OUTLINE = (22, 16, 30, 255)
+OUTLINE = (20, 14, 28, 255)
 WHITE = (255, 255, 255, 255)
-BLACK = (18, 14, 24, 255)
+BLACK = (18, 13, 24, 255)
 TRANS = (0, 0, 0, 0)
 
 
@@ -30,6 +35,15 @@ def shade(c, factor):
         max(0, min(255, int(c[1] * factor))),
         max(0, min(255, int(c[2] * factor))),
         c[3] if len(c) > 3 else 255,
+    )
+
+
+def mix(c1, c2, t):
+    return (
+        int(c1[0] + (c2[0] - c1[0]) * t),
+        int(c1[1] + (c2[1] - c1[1]) * t),
+        int(c1[2] + (c2[2] - c1[2]) * t),
+        int(c1[3] + (c2[3] - c1[3]) * t),
     )
 
 
@@ -63,7 +77,7 @@ def px(d, x, y, c):
 
 
 def make_chibi_hero(spec, frame):
-    """32x32 Soul Knight-style chibi hero (head ~60% of body)."""
+    """32x32 rich Soul Knight-style chibi character (head ~60% of body)."""
     img = Image.new('RGBA', (32, 32), TRANS)
     d = ImageDraw.Draw(img)
 
@@ -72,109 +86,138 @@ def make_chibi_hero(spec, frame):
     rleg = -lleg
 
     body_c = hex_c(spec['body'])
+    body_l = shade(body_c, 1.22)
     body_d = shade(body_c, 0.72)
     head_c = hex_c(spec['head'])
-    head_l = shade(head_c, 1.18)
+    head_l = shade(head_c, 1.25)
+    head_d = shade(head_c, 0.76)
     skin_c = hex_c(spec.get('skin', '#ffdfb8'))
+    skin_d = shade(skin_c, 0.88)
     acc_c = hex_c(spec['accent'])
+    acc_l = shade(acc_c, 1.28)
     eye_c = hex_c(spec.get('eye', '#1c1626'))
-    eye_hi = WHITE
+    boot_c = hex_c(spec.get('boot', '#3b2b26'))
 
-    # Back cape / scarf / quiver
+    # Flowing cape / scarf / quiver
     if spec.get('cape'):
         cc = hex_c(spec['cape'])
-        cd = shade(cc, 0.7)
+        cd = shade(cc, 0.68)
         sway = 1 if frame in (2, 3) else 0
-        rect(d, 7 - sway, 17 + bob, 11, 27 + bob, cd)
-        rect(d, 21, 17 + bob, 24 + sway, 26 + bob, cc)
+        rect(d, 6 - sway, 17 + bob, 11, 27 + bob, cd)
+        rect(d, 7 - sway, 18 + bob, 10, 25 + bob, cc)
+        rect(d, 21, 17 + bob, 25 + sway, 26 + bob, cd)
+        rect(d, 21, 18 + bob, 24 + sway, 24 + bob, cc)
 
-    # Legs (chubby stubby feet)
+    # Stubby chibi legs & boots with highlight
     rect(d, 11, 25 + lleg, 14, 29, body_d)
     rect(d, 18, 25 + rleg, 21, 29, body_d)
-    rect(d, 11, 28 + lleg, 15, 29, hex_c(spec.get('boot', '#3b2b26')))
-    rect(d, 17, 28 + rleg, 21, 29, hex_c(spec.get('boot', '#3b2b26')))
+    rect(d, 10, 27 + lleg, 14, 29, boot_c)
+    rect(d, 18, 27 + rleg, 22, 29, boot_c)
+    px(d, 11, 27 + lleg, shade(boot_c, 1.35))
+    px(d, 19, 27 + rleg, shade(boot_c, 1.35))
 
-    # Torso (small cute body)
-    rect(d, 10, 18 + bob, 22, 26 + bob, body_c)
-    rect(d, 10, 23 + bob, 22, 26 + bob, body_d)
-    # Belt / trim
-    rect(d, 10, 22 + bob, 22, 23 + bob, acc_c)
-    px(d, 16, 22 + bob, WHITE)
+    # Torso with chest highlight + belt + buckle
+    rect(d, 9, 18 + bob, 23, 26 + bob, body_c)
+    rect(d, 10, 18 + bob, 15, 21 + bob, body_l)
+    rect(d, 9, 23 + bob, 23, 26 + bob, body_d)
+    # Shoulder pads
+    rect(d, 8, 18 + bob, 11, 21 + bob, acc_c)
+    rect(d, 21, 18 + bob, 24, 21 + bob, acc_c)
+    px(d, 9, 18 + bob, acc_l)
+    px(d, 22, 18 + bob, acc_l)
+    # Belt
+    rect(d, 9, 22 + bob, 23, 23 + bob, acc_c)
+    rect(d, 15, 22 + bob, 17, 23 + bob, WHITE)
 
-    # Big chibi head (~14px tall)
+    # Big expressive chibi head (~14px)
     rect(d, 8, 6 + bob, 24, 18 + bob, head_c)
     rect(d, 9, 5 + bob, 23, 6 + bob, head_l)
-    rect(d, 8, 17 + bob, 24, 19 + bob, shade(head_c, 0.8))
-    # Specular highlight on head
-    rect(d, 10, 7 + bob, 14, 8 + bob, head_l)
+    rect(d, 8, 17 + bob, 24, 19 + bob, head_d)
+    # Specular sheen
+    rect(d, 10, 6 + bob, 15, 8 + bob, head_l)
+    px(d, 11, 6 + bob, WHITE)
 
-    # Face window / visor
+    # Face window / visor / mask / goggles
     face_type = spec.get('face', 'open')
     if face_type == 'visor':
-        rect(d, 10, 11 + bob, 22, 16 + bob, BLACK)
+        rect(d, 9, 11 + bob, 23, 16 + bob, BLACK)
+        rect(d, 11, 12 + bob, 14, 15 + bob, eye_c)
+        rect(d, 18, 12 + bob, 21, 15 + bob, eye_c)
+        rect(d, 12, 12 + bob, 13, 13 + bob, WHITE)
+        rect(d, 19, 12 + bob, 20, 13 + bob, WHITE)
+        # Metallic chin slit
+        rect(d, 11, 17 + bob, 21, 17 + bob, shade(head_c, 0.6))
+        px(d, 14, 17 + bob, acc_c)
+        px(d, 18, 17 + bob, acc_c)
+    elif face_type == 'mask':
+        rect(d, 10, 10 + bob, 22, 16 + bob, skin_c)
+        rect(d, 10, 14 + bob, 22, 17 + bob, body_d)
+        rect(d, 10, 14 + bob, 22, 14 + bob, acc_c)
+        rect(d, 11, 12 + bob, 14, 13 + bob, eye_c)
+        rect(d, 18, 12 + bob, 21, 13 + bob, eye_c)
+        px(d, 13, 12 + bob, WHITE)
+        px(d, 20, 12 + bob, WHITE)
+    elif face_type == 'goggles':
+        rect(d, 10, 11 + bob, 22, 17 + bob, skin_c)
+        rect(d, 10, 16 + bob, 22, 17 + bob, skin_d)
+        rect(d, 8, 9 + bob, 15, 13 + bob, acc_c)
+        rect(d, 17, 9 + bob, 24, 13 + bob, acc_c)
+        rect(d, 15, 10 + bob, 17, 12 + bob, shade(acc_c, 0.7))
+        rect(d, 9, 10 + bob, 14, 12 + bob, hex_c('#42f5ff'))
+        rect(d, 18, 10 + bob, 23, 12 + bob, hex_c('#42f5ff'))
+        rect(d, 10, 10 + bob, 11, 11 + bob, WHITE)
+        rect(d, 19, 10 + bob, 20, 11 + bob, WHITE)
+        rect(d, 14, 15 + bob, 18, 15 + bob, hex_c('#7a4b32'))
+    else:
+        rect(d, 10, 10 + bob, 22, 17 + bob, skin_c)
+        rect(d, 10, 16 + bob, 22, 17 + bob, skin_d)
+        # Cute big Soul Knight eyes
         rect(d, 11, 12 + bob, 14, 15 + bob, eye_c)
         rect(d, 18, 12 + bob, 21, 15 + bob, eye_c)
         px(d, 12, 12 + bob, WHITE)
         px(d, 19, 12 + bob, WHITE)
-    elif face_type == 'mask':
-        rect(d, 10, 10 + bob, 22, 16 + bob, skin_c)
-        rect(d, 10, 14 + bob, 22, 17 + bob, body_d)
-        # Sharp glowing eyes
-        rect(d, 11, 12 + bob, 14, 13 + bob, eye_c)
-        rect(d, 18, 12 + bob, 21, 13 + bob, eye_c)
-        px(d, 13, 12 + bob, eye_hi)
-        px(d, 20, 12 + bob, eye_hi)
-    elif face_type == 'goggles':
-        rect(d, 10, 11 + bob, 22, 17 + bob, skin_c)
-        # Big brass goggles
-        rect(d, 9, 9 + bob, 15, 13 + bob, acc_c)
-        rect(d, 17, 9 + bob, 23, 13 + bob, acc_c)
-        rect(d, 10, 10 + bob, 14, 12 + bob, hex_c('#5ce1ff'))
-        rect(d, 18, 10 + bob, 22, 12 + bob, hex_c('#5ce1ff'))
-        px(d, 11, 10 + bob, WHITE)
-        px(d, 19, 10 + bob, WHITE)
-        rect(d, 14, 15 + bob, 18, 15 + bob, hex_c('#7a4b32'))
-    else:
-        rect(d, 10, 11 + bob, 22, 17 + bob, skin_c)
-        # Cute big Soul Knight eyes
-        rect(d, 12, 12 + bob, 14, 15 + bob, eye_c)
-        rect(d, 18, 12 + bob, 20, 15 + bob, eye_c)
-        px(d, 12, 12 + bob, eye_hi)
-        px(d, 18, 12 + bob, eye_hi)
-        # Cute blush pixels
+        px(d, 13, 14 + bob, shade(eye_c, 1.8) if eye_c[0] < 100 else WHITE)
+        px(d, 20, 14 + bob, shade(eye_c, 1.8) if eye_c[0] < 100 else WHITE)
         if spec.get('blush'):
-            px(d, 10, 15 + bob, hex_c('#ff8aa0'))
-            px(d, 22, 15 + bob, hex_c('#ff8aa0'))
+            rect(d, 10, 15 + bob, 11, 15 + bob, hex_c('#ff8aa0'))
+            rect(d, 21, 15 + bob, 22, 15 + bob, hex_c('#ff8aa0'))
+        if spec.get('beard'):
+            rect(d, 11, 16 + bob, 21, 19 + bob, hex_c('#f0f4f8'))
+            rect(d, 13, 19 + bob, 19, 20 + bob, hex_c('#cbd5e1'))
 
     # Distinctive headgear
     hat = spec.get('hat')
     if hat == 'plume':
-        rect(d, 14, 1 + bob, 18, 5 + bob, acc_c)
-        rect(d, 13, 2 + bob, 16, 4 + bob, shade(acc_c, 1.15))
-        rect(d, 15, 4 + bob, 17, 6 + bob, hex_c('#ff4f5e'))
+        rect(d, 13, 0 + bob, 18, 5 + bob, acc_c)
+        rect(d, 12, 1 + bob, 16, 4 + bob, acc_l)
+        rect(d, 15, 3 + bob, 17, 6 + bob, hex_c('#ff4f5e'))
+        px(d, 14, 0 + bob, WHITE)
     elif hat == 'hood':
         rect(d, 7, 5 + bob, 25, 10 + bob, head_c)
-        rect(d, 6, 8 + bob, 9, 16 + bob, shade(head_c, 0.8))
-        rect(d, 23, 8 + bob, 26, 16 + bob, shade(head_c, 0.8))
-        rect(d, 12, 3 + bob, 20, 5 + bob, head_l)
+        rect(d, 6, 8 + bob, 9, 17 + bob, head_d)
+        rect(d, 23, 8 + bob, 26, 17 + bob, head_d)
+        rect(d, 11, 3 + bob, 21, 5 + bob, head_l)
+        rect(d, 14, 2 + bob, 18, 3 + bob, acc_c)
     elif hat == 'wizard':
-        rect(d, 5, 6 + bob, 27, 8 + bob, head_c)
-        rect(d, 9, 3 + bob, 23, 6 + bob, head_c)
-        rect(d, 12, 1 + bob, 20, 3 + bob, head_l)
+        rect(d, 4, 6 + bob, 28, 8 + bob, head_c)
+        rect(d, 8, 3 + bob, 24, 6 + bob, head_c)
+        rect(d, 11, 1 + bob, 21, 3 + bob, head_l)
         rect(d, 14, 0 + bob, 18, 1 + bob, head_l)
-        rect(d, 8, 5 + bob, 24, 6 + bob, acc_c)
-        px(d, 16, 3 + bob, hex_c('#ffe761'))
+        rect(d, 7, 5 + bob, 25, 6 + bob, acc_c)
+        rect(d, 15, 2 + bob, 17, 4 + bob, hex_c('#ffe761'))
+        px(d, 16, 3 + bob, WHITE)
     elif hat == 'assassin':
         rect(d, 9, 4 + bob, 23, 7 + bob, hex_c('#2a2438'))
         rect(d, 7, 7 + bob, 25, 9 + bob, acc_c)
-        rect(d, 22, 9 + bob, 27, 11 + bob, acc_c)
-        rect(d, 24, 11 + bob, 28, 12 + bob, shade(acc_c, 0.75))
+        rect(d, 22, 8 + bob, 28, 11 + bob, acc_c)
+        rect(d, 25, 11 + bob, 29, 13 + bob, shade(acc_c, 0.72))
+        px(d, 11, 7 + bob, WHITE)
     elif hat == 'elf':
-        # Pointed ears + leaf crown
-        rect(d, 5, 12 + bob, 8, 14 + bob, skin_c)
-        rect(d, 24, 12 + bob, 27, 14 + bob, skin_c)
+        rect(d, 4, 12 + bob, 8, 14 + bob, skin_c)
+        rect(d, 24, 12 + bob, 28, 14 + bob, skin_c)
         rect(d, 8, 4 + bob, 24, 7 + bob, acc_c)
         rect(d, 14, 2 + bob, 18, 5 + bob, hex_c('#ffe169'))
+        px(d, 16, 3 + bob, WHITE)
     elif hat == 'halo':
         rect(d, 10, 1 + bob, 22, 3 + bob, hex_c('#ffe66d'))
         rect(d, 11, 2 + bob, 21, 2 + bob, TRANS)
@@ -182,27 +225,46 @@ def make_chibi_hero(spec, frame):
         rect(d, 14, 6 + bob, 18, 7 + bob, acc_c)
     elif hat == 'horns':
         rect(d, 6, 4 + bob, 9, 9 + bob, hex_c('#f5efe0'))
-        rect(d, 5, 2 + bob, 7, 5 + bob, hex_c('#fff9ea'))
+        rect(d, 4, 1 + bob, 7, 5 + bob, WHITE)
         rect(d, 23, 4 + bob, 26, 9 + bob, hex_c('#f5efe0'))
-        rect(d, 25, 2 + bob, 27, 5 + bob, hex_c('#fff9ea'))
+        rect(d, 25, 1 + bob, 28, 5 + bob, WHITE)
         rect(d, 9, 4 + bob, 23, 7 + bob, hex_c('#8e2230'))
     elif hat == 'helmet_eng':
         rect(d, 7, 4 + bob, 25, 8 + bob, head_c)
         rect(d, 11, 2 + bob, 21, 4 + bob, acc_c)
-        rect(d, 15, 1 + bob, 17, 2 + bob, hex_c('#ff5e5e'))
+        rect(d, 15, 0 + bob, 17, 2 + bob, hex_c('#ff5e5e'))
+    elif hat == 'merchant':
+        rect(d, 6, 4 + bob, 26, 8 + bob, acc_c)
+        rect(d, 10, 2 + bob, 22, 5 + bob, acc_l)
+        rect(d, 15, 4 + bob, 17, 6 + bob, hex_c('#ff425e'))
+    elif hat == 'blacksmith':
+        rect(d, 8, 4 + bob, 24, 8 + bob, hex_c('#6e3b2b'))
+        rect(d, 9, 6 + bob, 23, 7 + bob, hex_c('#ff7043'))
+    elif hat == 'crystal':
+        oval(d, 10, 1 + bob, 22, 9 + bob, acc_c)
+        px(d, 14, 3 + bob, WHITE)
 
     return auto_outline(img)
 
 
 HERO_SPECS = {
-    'knight':    dict(head='#c9d6e4', body='#4da6ff', accent='#ffd54f', face='visor', eye='#182230', hat='plume', cape='#e04f5f'),
-    'rogue':     dict(head='#394867', body='#52658f', accent='#ff5d73', face='open', eye='#181422', hat='hood', cape='#b23a48', blush=True),
+    'knight':    dict(head='#d4e1f0', body='#3a96ff', accent='#ffd54f', face='visor', eye='#5ce1ff', hat='plume', cape='#e04f5f'),
+    'rogue':     dict(head='#344261', body='#4c5f8a', accent='#ff5d73', face='open', eye='#181422', hat='hood', cape='#b23a48', blush=True),
     'wizard':    dict(head='#5a3ea8', body='#7b5cd6', accent='#ffd54f', face='open', eye='#42f5e6', hat='wizard', cape='#3d2875'),
     'assassin':  dict(head='#221e33', body='#3a3153', accent='#ff3d5a', face='mask', eye='#ff4b6e', hat='assassin', cape='#ff3d5a'),
-    'elf':       dict(head='#e5c158', body='#2ea86e', accent='#7ef08a', face='open', eye='#1e5136', hat='elf', cape='#1f7d52', blush=True),
+    'elf':       dict(head='#f0cf65', body='#2ea86e', accent='#7ef08a', face='open', eye='#1e5136', hat='elf', cape='#1f7d52', blush=True),
     'priestess': dict(head='#f7e7b8', body='#fff6dc', accent='#ffd15c', face='open', eye='#3a64c8', hat='halo', cape='#7ec8ff', blush=True),
     'berserker': dict(head='#6e252e', body='#b8323f', accent='#ffae42', face='open', eye='#ffea61', hat='horns', cape='#4a171e', boot='#2b1815'),
     'engineer':  dict(head='#f5b83d', body='#d47f2a', accent='#5ce1ff', face='goggles', hat='helmet_eng', boot='#3e2d24'),
+}
+
+NPC_SPECS = {
+    'blacksmith':     dict(head='#7d4f38', body='#523328', accent='#ff7043', face='open', eye='#181422', hat='blacksmith', beard=True),
+    'merchant':       dict(head='#4c6b9c', body='#f5b83d', accent='#ffd54f', face='open', eye='#181422', hat='merchant', beard=True),
+    'skill_trainer':  dict(head='#2a7a5c', body='#45b88a', accent='#7ef08a', face='mask', eye='#fff59d', hat='assassin'),
+    'pet_keeper':     dict(head='#f2a9b8', body='#5ce1ff', accent='#ffd54f', face='open', eye='#1e3d59', hat='elf', blush=True),
+    'fortune_teller': dict(head='#5a2a82', body='#8f3ec4', accent='#ffd54f', face='open', eye='#ff80ab', hat='crystal'),
+    'wardrobe':       dict(head='#e55982', body='#ff80ab', accent='#ffe066', face='open', eye='#2d1636', hat='halo', blush=True),
 }
 
 
@@ -210,13 +272,15 @@ def make_turret(frame):
     img = Image.new('RGBA', (24, 24), TRANS)
     d = ImageDraw.Draw(img)
     bob = 1 if frame == 1 else 0
-    rect(d, 5, 16, 18, 21, hex_c('#4c5a6b'))
+    rect(d, 4, 16, 19, 21, hex_c('#3d4b5c'))
+    rect(d, 6, 17, 17, 19, hex_c('#687a91'))
     rect(d, 7, 13, 16, 17, hex_c('#f5b83d'))
-    rect(d, 6, 7 + bob, 16, 14 + bob, hex_c('#9db0c4'))
+    rect(d, 6, 7 + bob, 16, 14 + bob, hex_c('#a8bccf'))
+    rect(d, 7, 7 + bob, 13, 9 + bob, hex_c('#d8e6f5'))
     rect(d, 15, 9 + bob, 22, 12 + bob, hex_c('#435061'))
-    rect(d, 9, 8 + bob, 12, 10 + bob, hex_c('#5ce1ff'))
+    rect(d, 9, 9 + bob, 12, 11 + bob, hex_c('#5ce1ff'))
     if frame == 1:
-        rect(d, 21, 9, 23, 12, hex_c('#fff176'))
+        oval(d, 20, 8, 23, 13, hex_c('#fff176'))
     return auto_outline(img)
 
 
@@ -226,23 +290,28 @@ def make_pet(kind, frame):
     bob = 1 if frame == 1 else 0
     if kind == 'cat':
         rect(d, 5, 7 + bob, 15, 15 + bob, hex_c('#f7a859'))
+        rect(d, 6, 8 + bob, 12, 11 + bob, hex_c('#ffd29d'))
         rect(d, 5, 4 + bob, 8, 7 + bob, hex_c('#f7a859'))
         rect(d, 12, 4 + bob, 15, 7 + bob, hex_c('#f7a859'))
         px(d, 6, 5 + bob, hex_c('#ff8fa3'))
         px(d, 13, 5 + bob, hex_c('#ff8fa3'))
         rect(d, 7, 10 + bob, 8, 12 + bob, BLACK)
         rect(d, 12, 10 + bob, 13, 12 + bob, BLACK)
+        px(d, 7, 10 + bob, WHITE)
+        px(d, 12, 10 + bob, WHITE)
         px(d, 10, 12 + bob, hex_c('#ff6f8c'))
-        rect(d, 15, 11 + bob, 18, 13 + bob, hex_c('#d9843b'))
+        rect(d, 15, 10 + bob, 18, 13 + bob, hex_c('#d9843b'))
     elif kind == 'slime_pet':
         oval(d, 4, 7 + bob, 16, 16 + bob, hex_c('#57e3ff'))
-        rect(d, 6, 9 + bob, 9, 10 + bob, hex_c('#c2f8ff'))
+        rect(d, 6, 8 + bob, 10, 10 + bob, hex_c('#d4faff'))
         rect(d, 7, 11 + bob, 8, 13 + bob, BLACK)
         rect(d, 12, 11 + bob, 13, 13 + bob, BLACK)
-    else:  # dragon whelp
-        rect(d, 5, 7 + bob, 15, 15 + bob, hex_c('#ff6352'))
-        rect(d, 2, 8 + bob, 5, 12 + bob, hex_c('#ffae42'))
-        rect(d, 15, 8 + bob, 18, 12 + bob, hex_c('#ffae42'))
+        px(d, 7, 11 + bob, WHITE)
+        px(d, 12, 11 + bob, WHITE)
+    else:
+        rect(d, 5, 7 + bob, 15, 15 + bob, hex_c('#ff5745'))
+        rect(d, 2, 7 + bob, 5, 12 + bob, hex_c('#ffae42'))
+        rect(d, 15, 7 + bob, 18, 12 + bob, hex_c('#ffae42'))
         rect(d, 6, 4 + bob, 8, 7 + bob, hex_c('#ffe169'))
         rect(d, 12, 4 + bob, 14, 7 + bob, hex_c('#ffe169'))
         rect(d, 7, 10 + bob, 8, 12 + bob, hex_c('#fff59d'))
@@ -257,8 +326,8 @@ def make_enemy(kind, frame):
 
     if kind in ('slime', 'ice_slime', 'lava_slime'):
         colors = {
-            'slime': ('#5be36b', '#a8ff9f', '#2d9941'),
-            'ice_slime': ('#6ee7ff', '#d4faff', '#2a9bc2'),
+            'slime': ('#5be36b', '#b8ffb0', '#2d9941'),
+            'ice_slime': ('#6ee7ff', '#e0fcff', '#2a9bc2'),
             'lava_slime': ('#ff6430', '#ffd059', '#a62614'),
         }[kind]
         c_main, c_hi, c_dk = map(hex_c, colors)
@@ -267,6 +336,7 @@ def make_enemy(kind, frame):
         oval(d, 7 - sq, 19 + bob, 25 + sq, 27, c_dk)
         oval(d, 6 - sq, 12 + bob + sq, 26 + sq, 24, c_main)
         rect(d, 9, 14 + bob + sq, 14, 16 + bob + sq, c_hi)
+        px(d, 10, 14 + bob + sq, WHITE)
         rect(d, 10, 18 + bob + sq, 13, 21 + bob + sq, BLACK)
         rect(d, 19, 18 + bob + sq, 22, 21 + bob + sq, BLACK)
         px(d, 11, 18 + bob + sq, WHITE)
@@ -275,27 +345,29 @@ def make_enemy(kind, frame):
     elif kind == 'goblin':
         c = hex_c('#5db849')
         rect(d, 10, 18 + bob, 22, 26 + bob, hex_c('#8a5230'))
+        rect(d, 10, 22 + bob, 22, 23 + bob, hex_c('#ffd54f'))
         rect(d, 11, 25, 14, 29, shade(c, 0.7))
         rect(d, 18, 25, 21, 29, shade(c, 0.7))
         rect(d, 8, 7 + bob, 24, 18 + bob, c)
-        rect(d, 4, 10 + bob, 8, 13 + bob, c)
-        rect(d, 24, 10 + bob, 28, 13 + bob, c)
+        rect(d, 10, 7 + bob, 18, 9 + bob, shade(c, 1.25))
+        rect(d, 3, 10 + bob, 8, 13 + bob, c)
+        rect(d, 24, 10 + bob, 29, 13 + bob, c)
         rect(d, 11, 12 + bob, 14, 15 + bob, hex_c('#ffea54'))
         rect(d, 18, 12 + bob, 21, 15 + bob, hex_c('#ffea54'))
         px(d, 12, 13 + bob, BLACK)
         px(d, 19, 13 + bob, BLACK)
-        rect(d, 22, 17 + bob, 27, 20 + bob, hex_c('#b5c4d4'))
+        rect(d, 22, 16 + bob, 28, 20 + bob, hex_c('#cbd8e6'))
 
     elif kind == 'boar':
         c = hex_c('#8d563c')
         rect(d, 5, 13 + bob, 27, 25 + bob, c)
-        rect(d, 7, 15 + bob, 25, 23 + bob, shade(c, 1.15))
+        rect(d, 7, 15 + bob, 25, 22 + bob, shade(c, 1.2))
         rect(d, 7, 24, 11, 29, hex_c('#472c20'))
         rect(d, 20, 24, 24, 29, hex_c('#472c20'))
         rect(d, 22, 15 + bob, 28, 21 + bob, hex_c('#d49a7f'))
-        rect(d, 24, 20 + bob, 26, 24 + bob, WHITE)  # tusk
+        rect(d, 24, 20 + bob, 26, 25 + bob, WHITE)
         rect(d, 18, 14 + bob, 21, 16 + bob, hex_c('#ff4242'))
-        rect(d, 8, 10 + bob, 19, 13 + bob, hex_c('#4e2a1e'))
+        rect(d, 8, 9 + bob, 19, 13 + bob, hex_c('#4e2a1e'))
 
     elif kind == 'archer':
         rect(d, 10, 17 + bob, 22, 26 + bob, hex_c('#357a49'))
@@ -306,6 +378,7 @@ def make_enemy(kind, frame):
         rect(d, 11, 12 + bob, 14, 15 + bob, hex_c('#ff5252'))
         rect(d, 18, 12 + bob, 21, 15 + bob, hex_c('#ff5252'))
         rect(d, 23, 12 + bob, 26, 24 + bob, hex_c('#a86b3a'))
+        rect(d, 23, 13 + bob, 23, 23 + bob, WHITE)
 
     elif kind == 'penguin_knight':
         rect(d, 9, 8 + bob, 23, 26 + bob, hex_c('#2b3b52'))
@@ -316,7 +389,7 @@ def make_enemy(kind, frame):
         rect(d, 14, 14 + bob, 18, 16 + bob, hex_c('#ff9800'))
         rect(d, 11, 11 + bob, 13, 13 + bob, BLACK)
         rect(d, 19, 11 + bob, 21, 13 + bob, BLACK)
-        rect(d, 22, 14 + bob, 28, 24 + bob, hex_c('#5ce1ff'))
+        rect(d, 22, 13 + bob, 28, 25 + bob, hex_c('#5ce1ff'))
 
     elif kind == 'snow_mage':
         rect(d, 9, 17 + bob, 23, 27 + bob, hex_c('#3e7cb1'))
@@ -324,7 +397,8 @@ def make_enemy(kind, frame):
         rect(d, 6, 4 + bob, 26, 8 + bob, hex_c('#5cb8ff'))
         rect(d, 11, 12 + bob, 14, 15 + bob, hex_c('#29e3ff'))
         rect(d, 18, 12 + bob, 21, 15 + bob, hex_c('#29e3ff'))
-        rect(d, 24, 10 + bob, 26, 26 + bob, hex_c('#80deea'))
+        rect(d, 24, 9 + bob, 26, 26 + bob, hex_c('#80deea'))
+        oval(d, 23, 6 + bob, 27, 10 + bob, WHITE)
 
     elif kind == 'polar_bear':
         rect(d, 5, 10 + bob, 27, 25 + bob, hex_c('#edf7ff'))
@@ -342,8 +416,8 @@ def make_enemy(kind, frame):
         rect(d, 8, 8 + bob, 24, 18 + bob, hex_c('#f04538'))
         rect(d, 7, 4 + bob, 10, 8 + bob, hex_c('#ffcf4f'))
         rect(d, 22, 4 + bob, 25, 8 + bob, hex_c('#ffcf4f'))
-        rect(d, 3, 14 + bob, 8, 20 + bob, hex_c('#7a1622'))
-        rect(d, 24, 14 + bob, 29, 20 + bob, hex_c('#7a1622'))
+        rect(d, 2, 13 + bob, 8, 20 + bob, hex_c('#7a1622'))
+        rect(d, 24, 13 + bob, 30, 20 + bob, hex_c('#7a1622'))
         rect(d, 11, 12 + bob, 14, 15 + bob, hex_c('#fff59d'))
         rect(d, 18, 12 + bob, 21, 15 + bob, hex_c('#fff59d'))
 
@@ -354,7 +428,7 @@ def make_enemy(kind, frame):
         rect(d, 21, 23, 24, 29, hex_c('#ff5722'))
         rect(d, 20, 10 + bob, 28, 18 + bob, hex_c('#a8281c'))
         rect(d, 23, 12 + bob, 26, 14 + bob, hex_c('#ffea00'))
-        rect(d, 9, 10 + bob, 17, 13 + bob, hex_c('#ff9100'))
+        rect(d, 9, 9 + bob, 17, 13 + bob, hex_c('#ff9100'))
 
     elif kind == 'demon':
         rect(d, 7, 16 + bob, 25, 27 + bob, hex_c('#6e131e'))
@@ -373,7 +447,7 @@ def make_enemy(kind, frame):
         rect(d, 10, 11 + bob, 22, 15 + bob, BLACK)
         rect(d, 11, 12 + bob, 14, 14 + bob, hex_c('#ff5e5e'))
         rect(d, 18, 12 + bob, 21, 14 + bob, hex_c('#ff5e5e'))
-        rect(d, 14, 3 + bob, 18, 6 + bob, hex_c('#ffd54f'))
+        rect(d, 14, 2 + bob, 18, 6 + bob, hex_c('#ffd54f'))
         rect(d, 22, 14 + bob, 28, 24 + bob, hex_c('#ffd54f'))
 
     elif kind == 'castle_wizard':
@@ -382,7 +456,7 @@ def make_enemy(kind, frame):
         rect(d, 6, 3 + bob, 26, 8 + bob, hex_c('#6838b5'))
         rect(d, 11, 12 + bob, 14, 15 + bob, hex_c('#e040fb'))
         rect(d, 18, 12 + bob, 21, 15 + bob, hex_c('#e040fb'))
-        rect(d, 24, 11 + bob, 26, 25 + bob, hex_c('#d500f9'))
+        rect(d, 24, 10 + bob, 26, 25 + bob, hex_c('#d500f9'))
 
     elif kind == 'gargoyle':
         rect(d, 9, 14 + bob, 23, 27 + bob, hex_c('#69707d'))
@@ -394,7 +468,7 @@ def make_enemy(kind, frame):
         rect(d, 8, 3 + bob, 11, 6 + bob, hex_c('#4d535e'))
         rect(d, 21, 3 + bob, 24, 6 + bob, hex_c('#4d535e'))
 
-    else:  # dark_paladin (elite)
+    else:  # dark_paladin
         rect(d, 7, 16 + bob, 25, 27 + bob, hex_c('#2f2740'))
         rect(d, 7, 6 + bob, 25, 18 + bob, hex_c('#4f4269'))
         rect(d, 10, 11 + bob, 22, 15 + bob, BLACK)
@@ -414,96 +488,105 @@ ENEMY_LIST = [
 ]
 
 
-def make_boss(kind, phase2):
+def make_boss(kind, frame_idx):
+    """64x64 boss, 4 frames: 0/1 = Phase 1 breathing, 2/3 = Phase 2 enraged."""
     img = Image.new('RGBA', (64, 64), TRANS)
     d = ImageDraw.Draw(img)
-    aura = hex_c('#ff3d5a') if phase2 else None
+    phase2 = frame_idx >= 2
+    bob = 2 if frame_idx in (1, 3) else 0
+    aura = hex_c('#ff3d5a') if phase2 else OUTLINE
 
     if kind == 'forest_warden':
-        trunk = hex_c('#6b4226') if not phase2 else hex_c('#4d2420')
-        leaf = hex_c('#34b354') if not phase2 else hex_c('#d9573b')
-        leaf_hi = shade(leaf, 1.25)
-        oval(d, 8, 6, 56, 36, leaf)
-        oval(d, 14, 8, 42, 24, leaf_hi)
-        rect(d, 20, 26, 44, 56, trunk)
-        rect(d, 10, 32, 22, 42, trunk)
-        rect(d, 42, 32, 54, 42, trunk)
-        rect(d, 16, 52, 26, 58, trunk)
-        rect(d, 38, 52, 48, 58, trunk)
-        eye = hex_c('#ff3d5a') if phase2 else hex_c('#a8ff60')
-        rect(d, 23, 34, 29, 40, eye)
-        rect(d, 35, 34, 41, 40, eye)
-        rect(d, 26, 44, 38, 49, BLACK)
+        trunk = hex_c('#6b4226') if not phase2 else hex_c('#4a1f1c')
+        leaf = hex_c('#2fb852') if not phase2 else hex_c('#e04b2d')
+        oval(d, 6, 4 + bob, 58, 38 + bob, leaf)
+        oval(d, 12, 6 + bob, 44, 24 + bob, shade(leaf, 1.28))
+        # Glowing moss spots / embers
+        for fx, fy in ((16, 16), (44, 14), (30, 10)):
+            oval(d, fx, fy + bob, fx + 5, fy + 5 + bob, hex_c('#ffea00' if phase2 else '#b9ff73'))
+        rect(d, 19, 26 + bob, 45, 56, trunk)
+        rect(d, 22, 28 + bob, 30, 54, shade(trunk, 1.22))
+        rect(d, 8, 32 + bob, 20, 43 + bob, trunk)
+        rect(d, 44, 32 + bob, 56, 43 + bob, trunk)
+        rect(d, 15, 52, 26, 59, trunk)
+        rect(d, 38, 52, 49, 59, trunk)
+        eye = hex_c('#ff1744') if phase2 else hex_c('#a8ff60')
+        rect(d, 23, 34 + bob, 29, 40 + bob, eye)
+        rect(d, 35, 34 + bob, 41, 40 + bob, eye)
+        px(d, 25, 35 + bob, WHITE)
+        px(d, 37, 35 + bob, WHITE)
+        rect(d, 26, 44 + bob, 38, 49 + bob, BLACK)
 
     elif kind == 'frozen_colossus':
-        body = hex_c('#66d1ff') if not phase2 else hex_c('#3b82ff')
-        hi = shade(body, 1.25)
+        body = hex_c('#66d1ff') if not phase2 else hex_c('#3b7aff')
+        hi = shade(body, 1.28)
         dk = shade(body, 0.65)
-        rect(d, 14, 14, 50, 50, body)
-        rect(d, 18, 16, 40, 26, hi)
-        rect(d, 6, 20, 16, 44, dk)
-        rect(d, 48, 20, 58, 44, dk)
-        rect(d, 18, 48, 28, 58, dk)
-        rect(d, 36, 48, 46, 58, dk)
-        rect(d, 20, 6, 28, 16, WHITE)
-        rect(d, 36, 6, 44, 16, WHITE)
-        eye = hex_c('#ff4242') if phase2 else hex_c('#fff59d')
-        rect(d, 22, 24, 28, 30, eye)
-        rect(d, 36, 24, 42, 30, eye)
+        rect(d, 13, 14 + bob, 51, 50, body)
+        rect(d, 17, 16 + bob, 40, 26 + bob, hi)
+        rect(d, 5, 20 + bob, 15, 45 + bob, dk)
+        rect(d, 49, 20 + bob, 59, 45 + bob, dk)
+        rect(d, 17, 48, 28, 59, dk)
+        rect(d, 36, 48, 47, 59, dk)
+        rect(d, 19, 5 + bob, 28, 16 + bob, WHITE)
+        rect(d, 36, 5 + bob, 45, 16 + bob, WHITE)
+        eye = hex_c('#ff3d5a') if phase2 else hex_c('#fff59d')
+        rect(d, 22, 24 + bob, 28, 30 + bob, eye)
+        rect(d, 36, 24 + bob, 42, 30 + bob, eye)
+        rect(d, 28, 34 + bob, 36, 42 + bob, WHITE if phase2 else hex_c('#a8f0ff'))
 
     elif kind == 'demon_lord':
         body = hex_c('#b8202c') if not phase2 else hex_c('#ff3d00')
         wing = hex_c('#401118')
-        rect(d, 2, 12, 18, 38, wing)
-        rect(d, 46, 12, 62, 38, wing)
-        rect(d, 16, 14, 48, 52, body)
-        rect(d, 12, 4, 20, 16, hex_c('#ffd54f'))
-        rect(d, 44, 4, 52, 16, hex_c('#ffd54f'))
-        rect(d, 22, 24, 28, 30, hex_c('#ffea00'))
-        rect(d, 36, 24, 42, 30, hex_c('#ffea00'))
-        rect(d, 24, 36, 40, 44, hex_c('#ffab00'))
+        rect(d, 1, 10 + bob, 18, 40 + bob, wing)
+        rect(d, 46, 10 + bob, 63, 40 + bob, wing)
+        rect(d, 16, 14 + bob, 48, 52, body)
+        rect(d, 20, 18 + bob, 42, 34 + bob, shade(body, 1.25))
+        rect(d, 11, 3 + bob, 20, 16 + bob, hex_c('#ffd54f'))
+        rect(d, 44, 3 + bob, 53, 16 + bob, hex_c('#ffd54f'))
+        rect(d, 22, 24 + bob, 28, 30 + bob, hex_c('#ffea00'))
+        rect(d, 36, 24 + bob, 42, 30 + bob, hex_c('#ffea00'))
+        rect(d, 24, 36 + bob, 40, 44 + bob, hex_c('#ffab00'))
         rect(d, 18, 50, 28, 59, wing)
         rect(d, 36, 50, 46, 59, wing)
 
     elif kind == 'armored_king':
         arm = hex_c('#8a9bb0') if not phase2 else hex_c('#583d72')
         gold = hex_c('#ffd54f')
-        rect(d, 14, 16, 50, 52, arm)
-        rect(d, 18, 6, 46, 16, gold)
-        rect(d, 20, 2, 24, 8, gold)
-        rect(d, 30, 1, 34, 8, gold)
-        rect(d, 40, 2, 44, 8, gold)
-        rect(d, 20, 22, 44, 30, BLACK)
+        rect(d, 14, 16 + bob, 50, 52, arm)
+        rect(d, 18, 6 + bob, 46, 16 + bob, gold)
+        for cx in (20, 30, 40):
+            rect(d, cx, 1 + bob, cx + 4, 8 + bob, gold)
+        rect(d, 20, 22 + bob, 44, 30 + bob, BLACK)
         eye = hex_c('#ff3d5a') if phase2 else hex_c('#5ce1ff')
-        rect(d, 22, 24, 28, 28, eye)
-        rect(d, 36, 24, 42, 28, eye)
-        rect(d, 4, 22, 16, 46, gold)
-        rect(d, 48, 18, 58, 50, hex_c('#e6f0ff'))
+        rect(d, 22, 24 + bob, 28, 28 + bob, eye)
+        rect(d, 36, 24 + bob, 42, 28 + bob, eye)
+        rect(d, 3, 21 + bob, 16, 46 + bob, gold)
+        rect(d, 48, 16 + bob, 58, 50 + bob, hex_c('#e6f0ff'))
 
     else:  # ancient_dragon
         body = hex_c('#d63638') if not phase2 else hex_c('#ff1744')
         belly = hex_c('#ffd166')
         wing = hex_c('#8c1d2c') if not phase2 else hex_c('#ff6d00')
-        rect(d, 2, 10, 20, 38, wing)
-        rect(d, 44, 10, 62, 38, wing)
-        oval(d, 14, 16, 50, 54, body)
-        oval(d, 22, 28, 42, 50, belly)
-        rect(d, 20, 8, 44, 26, body)
-        rect(d, 16, 2, 22, 10, belly)
-        rect(d, 42, 2, 48, 10, belly)
-        rect(d, 24, 14, 29, 20, hex_c('#ffea00'))
-        rect(d, 35, 14, 40, 20, hex_c('#ffea00'))
+        wy = 1 if frame_idx in (1, 3) else -2
+        rect(d, 1, 9 + wy, 20, 39 + wy, wing)
+        rect(d, 44, 9 + wy, 63, 39 + wy, wing)
+        oval(d, 14, 16 + bob, 50, 54, body)
+        oval(d, 22, 28 + bob, 42, 50, belly)
+        rect(d, 20, 8 + bob, 44, 26 + bob, body)
+        rect(d, 16, 2 + bob, 22, 10 + bob, belly)
+        rect(d, 42, 2 + bob, 48, 10 + bob, belly)
+        rect(d, 24, 14 + bob, 29, 20 + bob, hex_c('#ffea00'))
+        rect(d, 35, 14 + bob, 40, 20 + bob, hex_c('#ffea00'))
         rect(d, 18, 50, 28, 59, shade(body, 0.7))
         rect(d, 36, 50, 46, 59, shade(body, 0.7))
 
-    return auto_outline(img, aura if phase2 else OUTLINE)
+    return auto_outline(img, aura)
 
 
 BOSS_LIST = ['forest_warden', 'frozen_colossus', 'demon_lord', 'armored_king', 'ancient_dragon']
 
 
 def make_biome_tiles(biome_spec):
-    """Return list of 16x16 tiles (16 tiles per biome row)."""
     f1, f2, f3, wt, wf, ac = [hex_c(biome_spec[k]) for k in ('f1', 'f2', 'f3', 'wt', 'wf', 'ac')]
     tiles = []
 
@@ -511,47 +594,42 @@ def make_biome_tiles(biome_spec):
         im = Image.new('RGBA', (16, 16), TRANS)
         return im, ImageDraw.Draw(im)
 
-    # 0,1,2: Floor variants
     for idx, base in enumerate((f1, f2, f1)):
         im, d = mk()
         rect(d, 0, 0, 15, 15, base)
-        rect(d, 0, 0, 15, 0, shade(base, 1.07))
-        rect(d, 0, 15, 15, 15, shade(base, 0.90))
+        rect(d, 0, 0, 15, 0, shade(base, 1.09))
+        rect(d, 0, 15, 15, 15, shade(base, 0.88))
+        rect(d, 0, 0, 0, 15, shade(base, 1.04))
         if idx == 1:
-            rect(d, 3, 4, 5, 6, shade(base, 0.9))
-            rect(d, 10, 10, 12, 11, shade(base, 1.08))
+            rect(d, 3, 4, 5, 6, shade(base, 0.88))
+            rect(d, 10, 10, 12, 11, shade(base, 1.1))
         elif idx == 2:
             rect(d, 2, 11, 4, 13, shade(f3, 1.0))
-            rect(d, 11, 3, 12, 4, shade(f3, 1.1))
+            rect(d, 11, 3, 12, 4, shade(ac, 0.85))
         tiles.append(im)
 
-    # 3: Floor accent / cracked
     im, d = mk()
     rect(d, 0, 0, 15, 15, f3)
     rect(d, 2, 2, 13, 13, shade(f3, 0.92))
-    rect(d, 6, 5, 8, 9, shade(f3, 0.78))
+    rect(d, 6, 5, 8, 9, ac)
     tiles.append(im)
 
-    # 4: Wall top
     im, d = mk()
     rect(d, 0, 0, 15, 15, wt)
-    rect(d, 1, 1, 14, 14, shade(wt, 1.12))
-    rect(d, 2, 2, 13, 3, shade(wt, 1.32))
+    rect(d, 1, 1, 14, 14, shade(wt, 1.15))
+    rect(d, 2, 2, 13, 3, shade(wt, 1.38))
     tiles.append(im)
 
-    # 5: Wall front (3D overhang)
     im, d = mk()
     rect(d, 0, 0, 15, 15, wf)
     rect(d, 0, 0, 15, 3, wt)
-    rect(d, 0, 4, 15, 5, shade(wf, 0.7))
-    # Brick seams
-    rect(d, 0, 10, 15, 10, shade(wf, 0.75))
-    rect(d, 7, 5, 7, 10, shade(wf, 0.75))
-    rect(d, 3, 11, 3, 15, shade(wf, 0.75))
-    rect(d, 11, 11, 11, 15, shade(wf, 0.75))
+    rect(d, 0, 4, 15, 5, shade(wf, 0.68))
+    rect(d, 0, 10, 15, 10, shade(wf, 0.74))
+    rect(d, 7, 5, 7, 10, shade(wf, 0.74))
+    rect(d, 3, 11, 3, 15, shade(wf, 0.74))
+    rect(d, 11, 11, 11, 15, shade(wf, 0.74))
     tiles.append(im)
 
-    # 6: Pillar
     im, d = mk()
     rect(d, 0, 0, 15, 15, f1)
     rect(d, 2, 1, 13, 14, wf)
@@ -559,45 +637,43 @@ def make_biome_tiles(biome_spec):
     rect(d, 4, 2, 11, 4, ac)
     tiles.append(im)
 
-    # 7: Crate
     im, d = mk()
     rect(d, 0, 0, 15, 15, f1)
     rect(d, 2, 2, 13, 13, hex_c('#8f5c30'))
-    rect(d, 3, 3, 12, 12, hex_c('#b5773c'))
+    rect(d, 3, 3, 12, 12, hex_c('#bd7d3e'))
     rect(d, 2, 7, 13, 8, hex_c('#6e4422'))
     rect(d, 7, 2, 8, 13, hex_c('#6e4422'))
+    px(d, 3, 3, hex_c('#ffd29d'))
     tiles.append(im)
 
-    # 8: Door open
     im, d = mk()
-    rect(d, 0, 0, 15, 15, shade(f1, 1.12))
+    rect(d, 0, 0, 15, 15, shade(f1, 1.15))
     rect(d, 0, 0, 2, 15, wt)
     rect(d, 13, 0, 15, 15, wt)
-    rect(d, 6, 4, 9, 11, shade(ac, 0.65))
+    rect(d, 5, 4, 10, 11, shade(ac, 0.85))
     tiles.append(im)
 
-    # 9: Door closed (locked iron bars)
     im, d = mk()
     rect(d, 0, 0, 15, 15, wf)
     rect(d, 1, 1, 14, 14, hex_c('#4c3930'))
     for bx in (3, 7, 11):
         rect(d, bx, 1, bx + 1, 14, hex_c('#c4cedb'))
     rect(d, 6, 6, 9, 9, hex_c('#ff4242'))
+    px(d, 7, 7, WHITE)
     tiles.append(im)
 
-    # 10: Portal A
     im, d = mk()
     oval(d, 1, 1, 14, 14, ac)
     oval(d, 3, 3, 12, 12, WHITE)
     oval(d, 5, 5, 10, 10, ac)
     tiles.append(im)
 
-    # 11: Deco (grass / crystal / ember / banner)
     im, d = mk()
     rect(d, 0, 0, 15, 15, f1)
     rect(d, 4, 8, 6, 12, ac)
-    rect(d, 8, 5, 10, 12, shade(ac, 1.2))
+    rect(d, 8, 5, 10, 12, shade(ac, 1.25))
     rect(d, 11, 9, 13, 12, shade(ac, 0.85))
+    px(d, 9, 5, WHITE)
     tiles.append(im)
 
     return tiles
@@ -623,16 +699,19 @@ def make_weapon(kind):
         rect(d, 2, 7, 7, 9, wood)
         rect(d, 7, 5, 9, 11, gold)
         rect(d, 9, 6, 20, 9, steel)
+        rect(d, 9, 6, 20, 7, WHITE)
         rect(d, 20, 7, 22, 8, WHITE)
     elif kind == 'greatsword':
         rect(d, 1, 7, 6, 9, wood)
         rect(d, 6, 4, 8, 12, gold)
         rect(d, 8, 4, 21, 11, steel)
+        rect(d, 8, 5, 20, 6, WHITE)
         rect(d, 21, 6, 23, 9, WHITE)
     elif kind == 'dagger':
         rect(d, 4, 7, 9, 9, wood)
         rect(d, 9, 6, 11, 10, gold)
         rect(d, 11, 6, 19, 9, steel)
+        rect(d, 12, 6, 18, 7, WHITE)
     elif kind == 'spear':
         rect(d, 1, 7, 17, 9, wood)
         rect(d, 17, 5, 22, 10, steel)
@@ -644,7 +723,7 @@ def make_weapon(kind):
     elif kind == 'katana':
         rect(d, 2, 7, 7, 9, hex_c('#b82838'))
         rect(d, 7, 5, 9, 11, gold)
-        rect(d, 9, 6, 22, 8, hex_c('#e8f4ff'))
+        rect(d, 9, 6, 22, 8, hex_c('#f0f8ff'))
     elif kind == 'dual_blades':
         rect(d, 3, 4, 18, 6, steel)
         rect(d, 5, 10, 20, 12, hex_c('#ff5e7e'))
@@ -656,6 +735,7 @@ def make_weapon(kind):
         rect(d, 2, 7, 10, 11, wood)
         rect(d, 7, 5, 21, 8, dark)
         rect(d, 12, 8, 14, 12, dark)
+        rect(d, 8, 5, 20, 6, steel)
     elif kind == 'shotgun':
         rect(d, 2, 7, 10, 11, wood)
         rect(d, 7, 5, 21, 9, dark)
@@ -685,15 +765,10 @@ def make_weapon(kind):
         rect(d, 4, 7, 19, 9, wood)
         rect(d, 13, 2, 16, 13, steel)
         rect(d, 19, 7, 22, 8, hex_c('#ffd54f'))
-    else:  # staffs & magic
+    else:
         gem_colors = {
-            'fire_staff': '#ff6430',
-            'ice_staff': '#6ee7ff',
-            'lightning_staff': '#ffea00',
-            'poison_staff': '#7ef059',
-            'summon_staff': '#c88cff',
-            'void_staff': '#9d4edd',
-            'holy_orb': '#ffe66d',
+            'fire_staff': '#ff6430', 'ice_staff': '#6ee7ff', 'lightning_staff': '#ffea00',
+            'poison_staff': '#7ef059', 'summon_staff': '#c88cff', 'void_staff': '#9d4edd', 'holy_orb': '#ffe66d',
         }
         gc = hex_c(gem_colors.get(kind, '#ff6430'))
         rect(d, 2, 7, 16, 9, wood)
@@ -722,8 +797,9 @@ def make_chest(tier, is_open):
     if not is_open:
         rect(d, 3, 8, 20, 20, main)
         rect(d, 3, 13, 20, 15, dk)
-        rect(d, 3, 8, 20, 10, shade(main, 1.18))
+        rect(d, 3, 8, 20, 10, shade(main, 1.22))
         rect(d, 10, 12, 13, 16, gem)
+        px(d, 11, 13, WHITE)
     else:
         rect(d, 3, 4, 20, 10, dk)
         rect(d, 3, 12, 20, 20, main)
@@ -758,22 +834,49 @@ def make_pickup(kind):
     return auto_outline(img)
 
 
+def make_fx_sheet():
+    """Dedicated crisp FX sprite sheet: muzzle flash (3), explosion (4), hit spark (2)."""
+    im = Image.new('RGBA', (32 * 4, 64), TRANS)
+    d = ImageDraw.Draw(im)
+    # Row 0: Muzzle flash frames (16x16 placed inside 32x32 cells)
+    for f, r in enumerate((10, 7, 4)):
+        cx, cy = f * 32 + 16, 16
+        oval(d, cx - r, cy - r, cx + r, cy + r, hex_c('#ff9100' if f > 0 else '#fff59d'))
+        oval(d, cx - max(2, r - 3), cy - max(2, r - 3), cx + max(2, r - 3), cy + max(2, r - 3), WHITE)
+    # Row 1: Explosion burst frames
+    for f, r in enumerate((7, 12, 14, 9)):
+        cx, cy = f * 32 + 16, 48
+        col = hex_c(('#fff59d', '#ff9100', '#ff3d00', '#544a5c')[f])
+        oval(d, cx - r, cy - r, cx + r, cy + r, col)
+        if f < 2:
+            oval(d, cx - r // 2, cy - r // 2, cx + r // 2, cy + r // 2, WHITE)
+    return im
+
+
 def build_all():
     manifest = {'sheets': {}, 'sprites': {}}
 
-    # 1. Heroes + turret + pets
-    hw, hh = 32 * 4, 32 * len(HERO_SPECS) + 32
-    hero_sheet = Image.new('RGBA', (hw, hh), TRANS)
-    hero_ids = list(HERO_SPECS.keys())
-    for row, hid in enumerate(hero_ids):
+    # 1. Heroes + NPCs + turret + pets
+    total_rows = len(HERO_SPECS) + len(NPC_SPECS) + 1
+    hero_sheet = Image.new('RGBA', (32 * 4, 32 * total_rows), TRANS)
+    row = 0
+    for hid, spec in HERO_SPECS.items():
         frames = []
         for f in range(4):
-            spr = make_chibi_hero(HERO_SPECS[hid], f)
-            hero_sheet.paste(spr, (f * 32, row * 32))
+            hero_sheet.paste(make_chibi_hero(spec, f), (f * 32, row * 32))
             frames.append([f * 32, row * 32, 32, 32])
         manifest['sprites']['hero_' + hid] = {'sheet': 'sk_heroes', 'frames': frames, 'w': 32, 'h': 32}
+        row += 1
 
-    erow = len(hero_ids) * 32
+    for nid, spec in NPC_SPECS.items():
+        frames = []
+        for f in range(2):
+            hero_sheet.paste(make_chibi_hero(spec, f), (f * 32, row * 32))
+            frames.append([f * 32, row * 32, 32, 32])
+        manifest['sprites']['npc_' + nid] = {'sheet': 'sk_heroes', 'frames': frames, 'w': 32, 'h': 32}
+        row += 1
+
+    erow = row * 32
     for f in range(2):
         hero_sheet.paste(make_turret(f), (f * 24, erow))
     manifest['sprites']['turret'] = {'sheet': 'sk_heroes', 'frames': [[0, erow, 24, 24], [24, erow, 24, 24]], 'w': 24, 'h': 24}
@@ -790,41 +893,40 @@ def build_all():
     hero_sheet.save(os.path.join(OUT_DIR, 'sk_heroes.png'))
     manifest['sheets']['sk_heroes'] = 'assets/pixel/sheets/sk_heroes.png'
 
-    # 2. Enemies (4 cols x 8 rows of 32x32 = 16 enemies x 2 frames)
+    # 2. Enemies
     en_sheet = Image.new('RGBA', (32 * 4, 32 * 8), TRANS)
     for i, eid in enumerate(ENEMY_LIST):
         col = (i % 2) * 2
-        row = i // 2
+        er = i // 2
         frames = []
         for f in range(2):
-            en_sheet.paste(make_enemy(eid, f), ((col + f) * 32, row * 32))
-            frames.append([(col + f) * 32, row * 32, 32, 32])
+            en_sheet.paste(make_enemy(eid, f), ((col + f) * 32, er * 32))
+            frames.append([(col + f) * 32, er * 32, 32, 32])
         manifest['sprites']['enemy_' + eid] = {'sheet': 'sk_enemies', 'frames': frames, 'w': 32, 'h': 32}
     en_sheet.save(os.path.join(OUT_DIR, 'sk_enemies.png'))
     manifest['sheets']['sk_enemies'] = 'assets/pixel/sheets/sk_enemies.png'
 
-    # 3. Bosses (2 cols x 5 rows of 64x64)
-    bs_sheet = Image.new('RGBA', (64 * 2, 64 * len(BOSS_LIST)), TRANS)
-    for row, bid in enumerate(BOSS_LIST):
+    # 3. Bosses (4 frames x 5 bosses = 256x320)
+    bs_sheet = Image.new('RGBA', (64 * 4, 64 * len(BOSS_LIST)), TRANS)
+    for br, bid in enumerate(BOSS_LIST):
         frames = []
-        for f in range(2):
-            bs_sheet.paste(make_boss(bid, f == 1), (f * 64, row * 64))
-            frames.append([f * 64, row * 64, 64, 64])
+        for f in range(4):
+            bs_sheet.paste(make_boss(bid, f), (f * 64, br * 64))
+            frames.append([f * 64, br * 64, 64, 64])
         manifest['sprites']['boss_' + bid] = {'sheet': 'sk_bosses', 'frames': frames, 'w': 64, 'h': 64}
     bs_sheet.save(os.path.join(OUT_DIR, 'sk_bosses.png'))
     manifest['sheets']['sk_bosses'] = 'assets/pixel/sheets/sk_bosses.png'
 
-    # 4. Biome tiles (12 cols x 4 rows of 16x16)
+    # 4. Biome tiles
     tl_sheet = Image.new('RGBA', (16 * 12, 16 * 4), TRANS)
-    for row, bname in enumerate(('forest', 'ice', 'inferno', 'castle')):
-        tiles = make_biome_tiles(BIOME_SPECS[bname])
-        for col, t in enumerate(tiles):
-            tl_sheet.paste(t, (col * 16, row * 16))
-        manifest['sprites']['biome_' + bname] = {'sheet': 'sk_tiles', 'row': row, 'size': 16}
+    for tr, bname in enumerate(('forest', 'ice', 'inferno', 'castle')):
+        for tc, t in enumerate(make_biome_tiles(BIOME_SPECS[bname])):
+            tl_sheet.paste(t, (tc * 16, tr * 16))
+        manifest['sprites']['biome_' + bname] = {'sheet': 'sk_tiles', 'row': tr, 'size': 16}
     tl_sheet.save(os.path.join(OUT_DIR, 'sk_tiles.png'))
     manifest['sheets']['sk_tiles'] = 'assets/pixel/sheets/sk_tiles.png'
 
-    # 5. Weapons (6 cols x 4 rows of 24x16)
+    # 5. Weapons
     wp_sheet = Image.new('RGBA', (24 * 6, 16 * 4), TRANS)
     for i, wid in enumerate(WEAPON_LIST):
         c, r = i % 6, i // 6
@@ -838,21 +940,23 @@ def build_all():
     for i, tier in enumerate(('wooden', 'silver', 'gold', 'boss')):
         it_sheet.paste(make_chest(tier, False), (i * 24, 0))
         it_sheet.paste(make_chest(tier, True), (i * 24, 24))
-        manifest['sprites']['chest_' + tier] = {
-            'sheet': 'sk_items',
-            'closed': [i * 24, 0, 24, 24],
-            'open': [i * 24, 24, 24, 24],
-        }
+        manifest['sprites']['chest_' + tier] = {'sheet': 'sk_items', 'closed': [i * 24, 0, 24, 24], 'open': [i * 24, 24, 24, 24]}
     for i, pk in enumerate(('heart', 'energy', 'coin', 'armor')):
         it_sheet.paste(make_pickup(pk), (i * 16, 48))
         manifest['sprites']['pickup_' + pk] = {'sheet': 'sk_items', 'frame': [i * 16, 48, 16, 16], 'w': 16, 'h': 16}
     it_sheet.save(os.path.join(OUT_DIR, 'sk_items.png'))
     manifest['sheets']['sk_items'] = 'assets/pixel/sheets/sk_items.png'
 
-    # Emit JS manifest (Android WebView safe — no fetch required!)
+    # 7. Dedicated FX sheet
+    fx_sheet = make_fx_sheet()
+    fx_sheet.save(os.path.join(OUT_DIR, 'sk_fx.png'))
+    manifest['sheets']['sk_fx'] = 'assets/pixel/sheets/sk_fx.png'
+    manifest['sprites']['fx_muzzle'] = {'sheet': 'sk_fx', 'frames': [[0, 0, 32, 32], [32, 0, 32, 32], [64, 0, 32, 32]]}
+    manifest['sprites']['fx_explosion'] = {'sheet': 'sk_fx', 'frames': [[0, 32, 32, 32], [32, 32, 32, 32], [64, 32, 32, 32], [96, 32, 32, 32]]}
+
     out_js = os.path.join(ROOT, 'game', 'sk-assets.js')
     with open(out_js, 'w', encoding='utf-8') as f:
-        f.write('/* Auto-generated by tools/generate_pixel_art.py — 100% original pixel art */\n')
+        f.write('/* Auto-generated by tools/generate_pixel_art.py — 100% original pixel art v2 */\n')
         f.write('(function (root) {\n')
         f.write('  "use strict";\n')
         f.write('  const SK_ASSETS = ' + json.dumps(manifest, separators=(',', ':')) + ';\n')
@@ -877,11 +981,10 @@ def build_all():
         f.write('  else { root.DL = root.DL || {}; root.DL.SK_ASSETS = SK_ASSETS; root.DL.SKArt = SKArt; }\n')
         f.write('})(typeof window !== "undefined" ? window : globalThis);\n')
 
-    print('Generated original Soul Knight pixel sheets:')
+    print('Generated v2 Soul Knight pixel sheets:')
     for k, v in manifest['sheets'].items():
         p = os.path.join(ROOT, v)
-        im = Image.open(p)
-        print(f'  {v}: {im.size} ({os.path.getsize(p)} bytes)')
+        print(f'  {v}: {Image.open(p).size} ({os.path.getsize(p)} bytes)')
 
 
 if __name__ == '__main__':

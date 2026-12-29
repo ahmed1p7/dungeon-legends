@@ -442,6 +442,24 @@
   }
 
   /* ---------------- Minecraft-Style Wi-Fi LAN Discovery ---------------- */
+  const coop = DL.SKCoop ? new DL.SKCoop() : null;
+
+  function startCoopRun(seed) {
+    Audio.unlock();
+    const eng = ensureEngine();
+    showSKScreen('screen-sk-play');
+    resizeCanvas();
+    eng.state.autoAim = Save.data.settings.autoAim;
+    eng.state.shakeEnabled = Save.data.settings.shake;
+    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, 0, activeBonusBuff, seed);
+    activeBonusBuff = null;
+    closeModal('sk-modal-pause');
+    closeModal('sk-modal-end');
+    closeModal('sk-modal-buffs');
+    startLoop();
+    if (coop) coop.startSync(eng, (DL.Save && DL.Save.data && DL.Save.data.name) || Save.data.selectedHero.toUpperCase());
+  }
+
   function fetchLanRooms() {
     const listEl = $('sk-lan-list');
     if (!listEl) return;
@@ -455,20 +473,28 @@
         }
         listEl.innerHTML = '';
         rooms.forEach(function (rm) {
+          const isSK = rm.mode === 'sk';
           const row = document.createElement('div');
           row.className = 'sk-npc-row';
-          row.innerHTML = '<span>🌐 <b>' + rm.hostName + '</b> · ' + rm.code + ' <small>(' + rm.players + '/' + rm.maxPlayers + ')</small></span>';
+          row.innerHTML = '<span>' + (isSK ? '⚔' : '🌐') + ' <b>' + rm.hostName + '</b> · ' + rm.code + ' <small>(' + (isSK ? 'Soul Knight' : 'Classic') + ' · ' + rm.players + '/' + rm.maxPlayers + ')</small></span>';
           const btn = document.createElement('button');
           btn.className = 'sk-btn-sm';
           btn.textContent = 'JOIN';
           btn.onclick = function () {
+            clearInterval(lanTimer);
             closeModal('sk-modal-lan');
-            // Delegate seamlessly to existing Online Co-op screen
-            const codeIn = document.getElementById('join-code');
-            if (codeIn) codeIn.value = rm.code;
-            const joinBtn = document.getElementById('btn-join-room');
-            showSKScreen('screen-online');
-            if (joinBtn) joinBtn.click();
+            if (isSK && coop) {
+              const pname = (DL.Save && DL.Save.data && DL.Save.data.name) || 'Player';
+              coop.join(rm.code, pname, Save.data.selectedHero, function (info) {
+                startCoopRun(info.seed);
+              });
+            } else {
+              const codeIn = document.getElementById('join-code');
+              if (codeIn) codeIn.value = rm.code;
+              const joinBtn = document.getElementById('btn-join-room');
+              showSKScreen('screen-online');
+              if (joinBtn) joinBtn.click();
+            }
           };
           row.appendChild(btn);
           listEl.appendChild(row);
@@ -697,7 +723,19 @@
     on('sk-btn-close-npc', () => closeModal('sk-modal-npc'));
     on('sk-btn-close-credits', () => closeModal('sk-modal-credits'));
     on('sk-btn-close-lan', () => { clearInterval(lanTimer); closeModal('sk-modal-lan'); });
-    on('sk-btn-lan-host', () => { clearInterval(lanTimer); closeModal('sk-modal-lan'); showSKScreen('screen-online'); });
+    on('sk-btn-lan-host', () => {
+      clearInterval(lanTimer);
+      closeModal('sk-modal-lan');
+      if (coop && location.protocol.startsWith('http')) {
+        const pname = (DL.Save && DL.Save.data && DL.Save.data.name) || 'Host';
+        const seed = Math.floor(Math.random() * 999999);
+        coop.host(pname, Save.data.selectedHero, seed, function (info) {
+          startCoopRun(info.seed);
+        });
+      } else {
+        showSKScreen('screen-online');
+      }
+    });
 
     // Dual weapon slot tap
     on('sk-slot-0', () => Input.triggerEdge('slot0'));

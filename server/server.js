@@ -53,6 +53,7 @@ const server = http.createServer((req, res) => {
       const host = r.players.get(r.hostId);
       list.push({
         code: r.code,
+        mode: r.mode || 'classic',
         hostName: host ? host.name : 'Host',
         status: r.status,
         players: r.players.size,
@@ -410,6 +411,47 @@ wss.on('connection', (ws) => {
         case 'start': return handleStart(ws);
         case 'leave': return handleLeave(ws);
         case 'list_rooms': return send(ws, { t: 'rooms_update', rooms: getPublicRooms() });
+        case 'sk_create': {
+          const room = createRoom();
+          room.mode = 'sk';
+          room.seed = Number(msg.seed) || Math.floor(Math.random() * 999999);
+          room.status = 'playing';
+          const p = addPlayer(room, ws, { name: msg.name || 'Host', classId: msg.heroId || 'knight', weaponId: 0 });
+          p.heroId = msg.heroId || 'knight';
+          ws.meta.isSK = true;
+          send(ws, { t: 'sk_welcome', code: room.code, playerId: p.id, seed: room.seed });
+          return;
+        }
+        case 'sk_join': {
+          const code = String(msg.code || '').toUpperCase().trim();
+          const room = rooms.get(code);
+          if (!room || room.mode !== 'sk') return sendError(ws, 'Room not found');
+          if (room.players.size >= MAX_PLAYERS) return sendError(ws, 'Room full');
+          const p = addPlayer(room, ws, { name: msg.name || 'Player', classId: msg.heroId || 'knight', weaponId: 0 });
+          p.heroId = msg.heroId || 'knight';
+          ws.meta.isSK = true;
+          send(ws, { t: 'sk_welcome', code: room.code, playerId: p.id, seed: room.seed });
+          return;
+        }
+        case 'sk_state': {
+          const meta = ws.meta;
+          if (!meta || !meta.room || meta.room.mode !== 'sk') return;
+          const payload = JSON.stringify({
+            t: 'sk_peer_state',
+            playerId: meta.playerId,
+            name: cleanName(msg.name) || 'Ally',
+            heroId: msg.heroId || 'knight',
+            x: Number(msg.x) || 400,
+            y: Number(msg.y) || 260,
+            aim: Number(msg.aim) || 0,
+            roomId: Number(msg.roomId),
+            biomeIdx: Number(msg.biomeIdx) || 0
+          });
+          for (const pl of meta.room.players.values()) {
+            if (pl.id !== meta.playerId && pl.connected) rawSend(pl.ws, payload);
+          }
+          return;
+        }
         case 'ping': return send(ws, { t: 'pong', ts: msg.ts });
         default: return;
       }
@@ -418,7 +460,16 @@ wss.on('connection', (ws) => {
     }
   });
 
-  ws.on('close', () => onDisconnect(ws));
+  ws.on('close', () => {
+    if (ws.meta && ws.meta.isSK && ws.meta.room) {
+      const r = ws.meta.room;
+      const pid = ws.meta.playerId;
+      for (const pl of r.players.values()) {
+        if (pl.id !== pid && pl.connected) send(pl.ws, { t: 'sk_peer_left', playerId: pid });
+      }
+    }
+    onDisconnect(ws);
+  });
   ws.on('error', () => { /* تجاهل */ });
 });
 
@@ -438,6 +489,7 @@ function getPublicRooms() {
     const host = r.players.get(r.hostId);
     list.push({
       code: r.code,
+      mode: r.mode || 'classic',
       hostName: host ? host.name : 'Host',
       status: r.status,
       players: r.players.size,

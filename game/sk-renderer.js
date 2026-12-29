@@ -102,20 +102,20 @@
       ctx.textAlign = 'center';
       ctx.fillText(lang === 'ar' ? 'بوابة الدنجن' : 'DUNGEON PORTAL', ROOM_W / 2, 64);
 
-      // NPC stations
+      // NPC stations (real animated chibi pixel art!)
       engine.hubNPCs.forEach(function (n) {
         ctx.fillStyle = 'rgba(0,0,0,0.35)';
         ctx.beginPath();
         ctx.ellipse(n.x, n.y + 18, 22, 8, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = n.color;
-        ctx.fillRect(n.x - 14, n.y - 14, 28, 28);
-        ctx.strokeStyle = '#181020';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(n.x - 14, n.y - 14, 28, 28);
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(n.x - 7, n.y - 7, 4, 5);
-        ctx.fillRect(n.x + 3, n.y - 7, 4, 5);
+        const nm = Art && Art.sprite('npc_' + n.id);
+        if (heroImg && nm) {
+          const fr = nm.frames[Math.floor(st.tick / 18) % nm.frames.length];
+          ctx.drawImage(heroImg, fr[0], fr[1], fr[2], fr[3], n.x - 24, n.y - 28, 48, 48);
+        } else {
+          ctx.fillStyle = n.color;
+          ctx.fillRect(n.x - 14, n.y - 14, 28, 28);
+        }
         ctx.fillStyle = '#fff59d';
         ctx.font = 'bold 12px monospace';
         ctx.textAlign = 'center';
@@ -249,11 +249,12 @@
         if (e.isBoss) {
           const bm = Art && Art.sprite('boss_' + e.type);
           if (e.phase === 2) {
-            ctx.fillStyle = 'rgba(255, 61, 90, 0.25)';
-            ctx.beginPath(); ctx.arc(e.x, e.y, 52 + Math.sin(st.tick * 0.25) * 4, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = 'rgba(255, 61, 90, 0.28)';
+            ctx.beginPath(); ctx.arc(e.x, e.y, 54 + Math.sin(st.tick * 0.25) * 5, 0, Math.PI * 2); ctx.fill();
           }
           if (bossImg && bm) {
-            const fr = bm.frames[e.phase === 2 ? 1 : 0];
+            const baseF = e.phase === 2 ? 2 : 0;
+            const fr = bm.frames[baseF + (Math.floor(st.tick / 12) % 2)];
             ctx.drawImage(bossImg, fr[0], fr[1], fr[2], fr[3], e.x - 48, e.y - 50, 96, 96);
           }
         } else {
@@ -290,7 +291,24 @@
       });
     }
 
-    // 9. Player Hero + Weapon in hand
+    // 8b. Remote Co-op Players (Wi-Fi LAN)
+    if (st.remotePlayers && st.remotePlayers.length > 0) {
+      st.remotePlayers.forEach(function (rp) {
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+        ctx.beginPath(); ctx.ellipse(rp.x, rp.y + 18, 16, 6, 0, 0, Math.PI * 2); ctx.fill();
+        const rhm = Art && Art.sprite('hero_' + (rp.heroId || 'knight'));
+        if (heroImg && rhm) {
+          const fr = rhm.frames[Math.floor(st.tick / 14) % 2];
+          ctx.drawImage(heroImg, fr[0], fr[1], fr[2], fr[3], rp.x - 24, rp.y - 28, 48, 48);
+        }
+        ctx.fillStyle = '#5ce1ff';
+        ctx.font = 'bold 11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(rp.name || 'ALLY', rp.x, rp.y - 30);
+      });
+    }
+
+    // 9. Player Hero + Weapon in hand (with recoil & swing arc rotation!)
     const p = st.player;
     if (p) {
       ctx.fillStyle = 'rgba(0,0,0,0.4)';
@@ -318,15 +336,16 @@
       }
       ctx.restore();
 
-      // In-hand weapon rotated toward aim
+      // In-hand weapon rotated toward aim + recoil kickback + melee swing!
       const w = Data.getWeapon(p.weapons[p.activeSlot]);
       const wm = Art && Art.sprite('wpn_' + w.sprite);
       if (wpnImg && wm) {
         ctx.save();
         ctx.translate(p.x, p.y + 4);
-        ctx.rotate(p.aim);
+        const swingOff = p.swingTimer > 0 ? ((p.swingTimer / 9) - 0.5) * 2.2 * (p.swingDir || 1) : 0;
+        ctx.rotate(p.aim + swingOff);
         if (Math.cos(p.aim) < 0) ctx.scale(1, -1);
-        ctx.drawImage(wpnImg, wm.frame[0], wm.frame[1], wm.frame[2], wm.frame[3], 4, -12, 36, 24);
+        ctx.drawImage(wpnImg, wm.frame[0], wm.frame[1], wm.frame[2], wm.frame[3], 4 - (p.recoil || 0), -12, 36, 24);
         ctx.restore();
       }
     }
@@ -342,6 +361,19 @@
       ctx.stroke();
       ctx.restore();
     });
+
+    // 10b. Animated Sprite FX (muzzle flash & explosions from sk_fx.png!)
+    const fxImg = Art && Art.images.sk_fx;
+    if (fxImg && st.fxAnims && st.fxAnims.length > 0) {
+      st.fxAnims.forEach(function (fx) {
+        const meta = Art.sprite(fx.kind === 'explosion' ? 'fx_explosion' : 'fx_muzzle');
+        if (!meta) return;
+        const prog = 1 - (fx.life / fx.maxLife);
+        const idx = Math.min(meta.frames.length - 1, Math.floor(prog * meta.frames.length));
+        const fr = meta.frames[idx];
+        ctx.drawImage(fxImg, fr[0], fr[1], fr[2], fr[3], fx.x - fx.size / 2, fx.y - fx.size / 2, fx.size, fx.size);
+      });
+    }
 
     // 11. Bullets (pooled)
     engine.bulletPool.active.forEach(function (b) {
