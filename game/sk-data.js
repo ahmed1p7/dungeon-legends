@@ -218,7 +218,37 @@
     ember_caster:   { id: 'ember_caster',   biome: 'volcano', ai: 'shooter',  sprite: 'ember_caster',     hp: 28, dmg: 2, speed: 1.10, radius: 14, coins: 5, color: '#ff8a50', bulletColor: '#ff7043' },
     ash_hound:      { id: 'ash_hound',      biome: 'volcano', ai: 'charger',  sprite: 'hellhound',        hp: 44, dmg: 2, speed: 1.35, radius: 15, coins: 6, color: '#ff5722' },
     magma_bomber:   { id: 'magma_bomber',   biome: 'volcano', ai: 'bomber',   sprite: 'bomber_volcano',   hp: 22, dmg: 3, speed: 1.70, radius: 12, coins: 6, blast: 92, color: '#ff6430' },
-    flame_cultist:  { id: 'flame_cultist',  biome: 'volcano', ai: 'summoner', sprite: 'summoner_volcano', hp: 40, dmg: 2, speed: 1.05, radius: 14, coins: 8, minion: 'cinder_imp',    color: '#ffab40', bulletColor: '#ff9100' }
+    flame_cultist:  { id: 'flame_cultist',  biome: 'volcano', ai: 'summoner', sprite: 'summoner_volcano', hp: 40, dmg: 2, speed: 1.05, radius: 14, coins: 8, minion: 'cinder_imp',    color: '#ffab40', bulletColor: '#ff9100' },
+    // ===== Ice world =====
+    ice_slime:      { id: 'ice_slime',      biome: 'ice',     ai: 'rusher',   sprite: 'ice_slime',        hp: 24, dmg: 1, speed: 1.10, radius: 13, coins: 3, slowHit: true, color: '#6ee7ff' },
+    penguin_knight: { id: 'penguin_knight', biome: 'ice',     ai: 'rusher',   sprite: 'penguin_knight',   hp: 36, dmg: 2, speed: 1.45, radius: 14, coins: 4, shield: 12, color: '#5ce1ff' },
+    snow_mage:      { id: 'snow_mage',      biome: 'ice',     ai: 'shooter',  sprite: 'snow_mage',        hp: 26, dmg: 1, speed: 1.00, radius: 13, coins: 4, freezeHit: true, color: '#80deea', bulletColor: '#6ee7ff' },
+    polar_bear:     { id: 'polar_bear',     biome: 'ice',     ai: 'charger',  sprite: 'polar_bear',       hp: 52, dmg: 2, speed: 1.20, radius: 18, coins: 6, color: '#edf7ff' },
+    frost_bomber:   { id: 'frost_bomber',   biome: 'ice',     ai: 'bomber',   sprite: 'bomber_forest',    hp: 18, dmg: 2, speed: 1.55, radius: 12, coins: 4, blast: 80, color: '#9be7ff' },
+    // ===== Desert world =====
+    sand_stalker:   { id: 'sand_stalker',   biome: 'desert',  ai: 'rusher',   sprite: 'goblin',           hp: 30, dmg: 2, speed: 1.60, radius: 13, coins: 4, color: '#c2a35e' },
+    cobra_spitter:  { id: 'cobra_spitter',  biome: 'desert',  ai: 'shooter',  sprite: 'archer',           hp: 26, dmg: 2, speed: 1.05, radius: 13, coins: 4, color: '#d0b06a', bulletColor: '#ffe082' },
+    dune_runner:    { id: 'dune_runner',    biome: 'desert',  ai: 'charger',  sprite: 'boar',             hp: 46, dmg: 2, speed: 1.30, radius: 15, coins: 5, color: '#b8985a' },
+    scarab_bomber:  { id: 'scarab_bomber',  biome: 'desert',  ai: 'bomber',   sprite: 'bomber_forest',    hp: 20, dmg: 2, speed: 1.65, radius: 12, coins: 5, blast: 86, color: '#e0b050' },
+    mirage_shaman:  { id: 'mirage_shaman',  biome: 'desert',  ai: 'summoner', sprite: 'summoner_forest',  hp: 34, dmg: 2, speed: 1.00, radius: 14, coins: 6, minion: 'sand_stalker', color: '#ffe082', bulletColor: '#ffcf5e' },
+    // ===== Underwater world =====
+    bubble_fish:    { id: 'bubble_fish',    biome: 'underwater', ai: 'rusher',   sprite: 'slime',          hp: 28, dmg: 2, speed: 1.35, radius: 13, coins: 4, color: '#4fc3f7' },
+    trident_guard:  { id: 'trident_guard',  biome: 'underwater', ai: 'rusher',   sprite: 'armored_knight', hp: 44, dmg: 2, speed: 1.35, radius: 15, coins: 5, shield: 12, color: '#26a69a' },
+    jelly_zapper:   { id: 'jelly_zapper',   biome: 'underwater', ai: 'shooter',  sprite: 'snow_mage',      hp: 28, dmg: 2, speed: 1.00, radius: 13, coins: 4, slowHit: true, color: '#80deea', bulletColor: '#4fc3f7' },
+    eel_dasher:     { id: 'eel_dasher',     biome: 'underwater', ai: 'charger',  sprite: 'hellhound',      hp: 46, dmg: 2, speed: 1.30, radius: 15, coins: 5, color: '#00897b' },
+    abyss_cultist:  { id: 'abyss_cultist',  biome: 'underwater', ai: 'summoner', sprite: 'summoner_volcano', hp: 36, dmg: 2, speed: 1.05, radius: 14, coins: 6, minion: 'bubble_fish', color: '#26c6da', bulletColor: '#4fc3f7' },
+    // ===== Space world =====
+    drone_rusher:   { id: 'drone_rusher',   biome: 'space',   ai: 'rusher',   sprite: 'slime',            hp: 30, dmg: 2, speed: 1.55, radius: 13, coins: 5, color: '#9c6eff' },
+    alien_gunner:   { id: 'alien_gunner',   biome: 'space',   ai: 'shooter',  sprite: 'archer',           hp: 30, dmg: 2, speed: 1.10, radius: 13, coins: 5, color: '#7ef0d0', bulletColor: '#42f5ff' },
+    meteor_bomber:  { id: 'meteor_bomber',  biome: 'space',   ai: 'bomber',   sprite: 'bomber_castle',    hp: 22, dmg: 3, speed: 1.70, radius: 12, coins: 6, blast: 92, color: '#ff8a50' },
+    rover_charger:  { id: 'rover_charger',  biome: 'space',   ai: 'charger',  sprite: 'boar',             hp: 50, dmg: 3, speed: 1.30, radius: 16, coins: 6, color: '#b0bec5' },
+    void_summoner:  { id: 'void_summoner',  biome: 'space',   ai: 'summoner', sprite: 'summoner_castle',  hp: 38, dmg: 2, speed: 1.05, radius: 14, coins: 7, minion: 'drone_rusher', color: '#ce93d8', bulletColor: '#9c6eff' },
+    // ===== Haunted palace =====
+    ghost_wisp:     { id: 'ghost_wisp',     biome: 'haunted', ai: 'rusher',   sprite: 'slime',            hp: 26, dmg: 2, speed: 1.45, radius: 13, coins: 5, color: '#c06eff' },
+    cursed_squire:  { id: 'cursed_squire',  biome: 'haunted', ai: 'rusher',   sprite: 'armored_knight',   hp: 42, dmg: 2, speed: 1.35, radius: 15, coins: 5, shield: 10, color: '#8a92c8' },
+    banshee:        { id: 'banshee',        biome: 'haunted', ai: 'shooter',  sprite: 'castle_wizard',    hp: 30, dmg: 2, speed: 1.10, radius: 14, coins: 5, teleport: true, color: '#ce93d8', bulletColor: '#c06eff' },
+    phantom_hound:  { id: 'phantom_hound',  biome: 'haunted', ai: 'charger',  sprite: 'hellhound',        hp: 48, dmg: 3, speed: 1.35, radius: 15, coins: 6, color: '#7986cb' },
+    cult_priest:    { id: 'cult_priest',    biome: 'haunted', ai: 'summoner', sprite: 'summoner_forest',  hp: 38, dmg: 2, speed: 1.05, radius: 14, coins: 7, minion: 'ghost_wisp', color: '#e040fb', bulletColor: '#c06eff' }
   };
 
   /* Bosses — one guardian per world (3 patterns each + enrage phase under 50% HP).
@@ -237,7 +267,12 @@
   const SK_BIOMES = [
     { id: 'forest',  index: 0, tileRow: 0, stages: 5, name: 'Whispering Woods', nameAr: 'الغابة الهامسة', bossId: 'forest_warden', enemies: ['mossling', 'vine_archer', 'tusk_boar', 'spore_bomber', 'moss_shaman'], bg: '#16291e', accent: '#7ef08a', music: 'forest', trapKinds: ['spike', 'poison'] },
     { id: 'castle',  index: 1, tileRow: 3, stages: 5, name: 'Stormhold Castle', nameAr: 'قلعة العاصفة',   bossId: 'armored_king',  enemies: ['iron_squire', 'hex_mage', 'gargoyle', 'keg_gremlin', 'grave_summoner', 'grave_healer', 'shieldbearer', 'coin_thief', 'split_squire'], bg: '#1c1d29', accent: '#ffd54f', music: 'castle', trapKinds: ['spike', 'poison'] },
-    { id: 'volcano', index: 2, tileRow: 2, stages: 5, name: 'Molten Hollow',    nameAr: 'جوف الحمم',      bossId: 'demon_lord',    enemies: ['cinder_imp', 'ember_caster', 'ash_hound', 'magma_bomber', 'flame_cultist', 'coin_thief', 'cinder_split'], bg: '#2b1212', accent: '#ff7043', music: 'inferno', trapKinds: ['lava', 'spike'], bonusBoss: 'ancient_dragon' }
+    { id: 'volcano', index: 2, tileRow: 2, stages: 5, name: 'Molten Hollow',    nameAr: 'جوف الحمم',      bossId: 'demon_lord',      enemies: ['cinder_imp', 'ember_caster', 'ash_hound', 'magma_bomber', 'flame_cultist', 'coin_thief', 'cinder_split'], bg: '#2b1212', accent: '#ff7043', music: 'inferno', trapKinds: ['lava', 'spike'], bonusBoss: 'ancient_dragon' },
+    { id: 'ice',        index: 3, tileRow: 1, stages: 5, name: 'Frozen Depths',   nameAr: 'الأعماق الجليدية', bossId: 'frozen_colossus', enemies: ['ice_slime', 'penguin_knight', 'snow_mage', 'polar_bear', 'frost_bomber'], bg: '#122633', accent: '#80eaff', music: 'ice', trapKinds: ['spike'], slippery: true },
+    { id: 'desert',     index: 4, tileRow: 4, stages: 5, name: 'Sunscorch Dunes', nameAr: 'كثبان الحرق',      bossId: 'armored_king',    enemies: ['sand_stalker', 'cobra_spitter', 'dune_runner', 'scarab_bomber', 'mirage_shaman'], bg: '#5e4a20', accent: '#ffe082', music: 'inferno', trapKinds: ['spike', 'lava'] },
+    { id: 'underwater', index: 5, tileRow: 5, stages: 5, name: 'Abyss Trench',    nameAr: 'خندق الهاوية',     bossId: 'frozen_colossus', enemies: ['bubble_fish', 'trident_guard', 'jelly_zapper', 'eel_dasher', 'abyss_cultist'], bg: '#0e2a38', accent: '#4fc3f7', music: 'ice', trapKinds: ['poison'], slippery: true },
+    { id: 'space',      index: 6, tileRow: 6, stages: 5, name: 'Void Sector',     nameAr: 'قطاع الفراغ',      bossId: 'mirror_lord',     enemies: ['drone_rusher', 'alien_gunner', 'meteor_bomber', 'rover_charger', 'void_summoner'], bg: '#141024', accent: '#9c6eff', music: 'castle', trapKinds: ['lava', 'spike'] },
+    { id: 'haunted',    index: 7, tileRow: 7, stages: 5, name: 'Haunted Palace',  nameAr: 'القصر المسكون',    bossId: 'demon_lord',      enemies: ['ghost_wisp', 'cursed_squire', 'banshee', 'phantom_hound', 'cult_priest'], bg: '#1a1626', accent: '#c06eff', music: 'inferno', trapKinds: ['poison', 'spike'], darkChance: 0.5, bonusBoss: 'secret_watcher' }
   ];
 
   /* 12 Run Buffs (Pick 1 of 3 after each boss) */

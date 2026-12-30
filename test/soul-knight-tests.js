@@ -71,10 +71,10 @@ ok('40+ weapons across melee, ranged, magic & 4 rarities', () => {
   assert.ok(rars.has('common') && rars.has('rare') && rars.has('epic') && rars.has('legendary'));
 });
 
-ok('Run data: 3 worlds × 5 stages, 15 enemies (5 archetypes), bosses, 12 buffs', () => {
-  assert.strictEqual(Data.BIOMES.length, 3, 'Expected 3 worlds');
+ok('Run data: 8 worlds × 5 stages, 45 enemies (5 archetypes), bosses, 12 buffs', () => {
+  assert.strictEqual(Data.BIOMES.length, 8, 'Expected 8 worlds');
   const worldIds = Data.BIOMES.map((b) => b.id);
-  ['forest', 'castle', 'volcano'].forEach((id) => assert.ok(worldIds.includes(id), 'Missing world: ' + id));
+  ['forest', 'castle', 'volcano', 'ice', 'desert', 'underwater', 'space', 'haunted'].forEach((id) => assert.ok(worldIds.includes(id), 'Missing world: ' + id));
   Data.BIOMES.forEach((b) => {
     assert.strictEqual(b.stages, 5, 'Each world must have 5 stages');
     assert.ok(b.enemies.length >= 5, 'Each world needs 5+ enemy kinds');
@@ -242,10 +242,10 @@ ok('Boss stage: two-phase enrage under 50%, reward chest + portal, portal leads 
   assert.strictEqual(eng.state.stageNum, 1);
 });
 
-ok('Full run to victory: 3-5 boss portal ends the run', () => {
+ok('Full run to victory: final boss portal ends the run', () => {
   const eng = createSKEngine({ seed: 31 });
   eng.startRun('knight', {}, 'cat', 0, 0, null);
-  eng.enterStage(2, 5);
+  eng.enterStage(7, 5);
   const bossRoom = eng.state.dungeon.rooms[eng.state.dungeon.bossId];
   eng.loadRoom(bossRoom.id, null);
   const boss = bossRoom.enemies.find((e) => e.isBoss);
@@ -254,7 +254,9 @@ ok('Full run to victory: 3-5 boss portal ends the run', () => {
   eng.state.player.x = bossRoom.w / 2;
   eng.state.player.y = 130;
   for (let i = 0; i < 10; i++) eng.step(Object.assign({}, idle, { interact: true }), 0, 0);
-  assert.strictEqual(eng.state.scene, 'victory', 'Clearing 3-5 wins the run');
+  // stage 40 is even → the gate offers a final buff before victory
+  if (eng.state.buffChoices) eng.pickBuff(eng.state.buffChoices[0].id);
+  assert.strictEqual(eng.state.scene, 'victory', 'Clearing the last stage wins the run');
 });
 
 ok('Bomber enemies fuse and explode; elites are bigger and stronger', () => {
@@ -1041,4 +1043,86 @@ ok('Secret boss ambushes challenge rooms and rewards gems', () => {
     assert.strictEqual(eng.state.runGems - gems0, 25, 'secret boss pays 25 gems');
     assert.strictEqual(ch.locked, false, 'room unlocked after secret boss dies');
   }
+});
+
+/* ================= v2.6 Batch F: worlds ================= */
+
+ok('8 worlds in progression with unique tiles & rosters', () => {
+  assert.strictEqual(Data.BIOMES.length, 8);
+  const ids = Data.BIOMES.map((b) => b.id);
+  ['forest', 'castle', 'volcano', 'ice', 'desert', 'underwater', 'space', 'haunted'].forEach((id) => {
+    assert.ok(ids.includes(id), 'missing world ' + id);
+    const b = Data.BIOMES[ids.indexOf(id)];
+    assert.ok(b.tileRow !== undefined && b.enemies.length >= 5, 'world needs tiles + roster: ' + id);
+    assert.ok(SK_ASSETS.sprites['biome_' + b.id], 'missing tile row for ' + b.id);
+    b.enemies.forEach((eid) => assert.ok(Data.ENEMIES[eid], 'missing def ' + eid));
+    assert.ok(Data.BOSSES[b.bossId], 'missing boss for ' + b.id);
+  });
+  assert.strictEqual(Data.BIOMES[3].slippery, true, 'ice is slippery');
+  assert.strictEqual(Data.BIOMES[7].darkChance, 0.5, 'haunted has dark rooms');
+});
+
+ok('Slippery rooms drift the player', () => {
+  const eng = createSKEngine({ seed: 107 });
+  eng.startRun('knight', {}, 'cat', 3, 0, null, 3030); // ice world
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  assert.strictEqual(room.slippery, true, 'ice rooms are slippery');
+  const p = eng.state.player;
+  for (let i = 0; i < 10; i++) eng.step(Object.assign({}, idle, { moveX: 1 }), 0, 0);
+  const speed = Math.hypot(p.vx, p.vy);
+  eng.step(idle, 0, 0); // release: icy drift keeps momentum
+  assert.ok(speed > 1, 'player built speed on ice: ' + speed);
+  assert.ok(Math.hypot(p.vx, p.vy) > speed * 0.7, 'player keeps sliding after releasing input');
+});
+
+ok('Gated portals: later worlds require clearing every combat room', () => {
+  const eng = createSKEngine({ seed: 109 });
+  eng.startRun('knight', {}, 'cat', 4, 0, null, 3131); // desert (gated)
+  const d = eng.state.dungeon;
+  const portal = d.rooms.find((r) => r.type === 'portal');
+  assert.ok(portal.gate, 'desert portal is gated');
+  assert.strictEqual(portal.portalActive, false, 'gate starts closed');
+  // clear all combat rooms
+  d.rooms.filter((r) => r.type === 'combat').forEach((r) => { r.cleared = true; r.locked = false; });
+  eng.checkGate(null);
+  assert.strictEqual(portal.portalActive, true, 'gate opened after clearing all rooms');
+});
+
+ok('Secret rooms: hidden from the minimap until entered, hold gold loot', () => {
+  const eng = createSKEngine({ seed: 111 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 3232);
+  let secret = null;
+  for (let i = 0; i < 40 && !secret; i++) {
+    eng.startRun('knight', {}, 'cat', 0, 0, null, 3300 + i);
+    secret = eng.state.dungeon.rooms.find((r) => r.type === 'secret');
+  }
+  assert.ok(secret, 'secret room found in some seeded dungeon');
+  assert.strictEqual(secret.seen, false, 'secret room hidden on the minimap');
+  eng.loadRoom(secret.id, null);
+  assert.strictEqual(secret.visited, true);
+  assert.ok(secret.chests.length === 1 && secret.chests[0].tier === 'gold', 'secret room holds a gold chest');
+});
+
+ok('Dark rooms: haunted dungeons roll foggy rooms', () => {
+  const eng = createSKEngine({ seed: 113 });
+  eng.startRun('knight', {}, 'cat', 7, 0, null, 3333);
+  const d = eng.state.dungeon;
+  assert.ok(d.rooms.some((r) => r.dark), 'haunted palace rolled dark rooms');
+});
+
+ok('Random events fire in eligible rooms', () => {
+  const eng = createSKEngine({ seed: 115 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 3434);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  room.type = 'combat';
+  let eventFired = false;
+  const names = ['COIN RAIN!', 'BLESSING!', 'CURSE!', 'AMBUSH!', 'MYSTERY!'];
+  for (let i = 0; i < 60 && !eventFired; i++) {
+    const coins0 = eng.state.runCoins;
+    const gems0 = eng.state.runGems;
+    eng.rollRoomEvent(room);
+    if (names.indexOf(eng.state.bannerText) >= 0) eventFired = true;
+    if (room.curse || eng.state.runGems > gems0 || eng.state.runCoins > coins0) eventFired = true;
+  }
+  assert.ok(eventFired, 'a random event fired within 60 rolls');
 });

@@ -889,6 +889,10 @@ BIOME_SPECS = {
     'ice':     dict(f1='#4a7c99', f2='#42708a', f3='#5c93b0', wt='#1f3e52', wf='#325970', ac='#a8f0ff'),
     'inferno': dict(f1='#5e2a24', f2='#52241f', f3='#733322', wt='#2e1414', wf='#451d1a', ac='#ff8b2e'),
     'castle':  dict(f1='#4a4e5e', f2='#424654', f3='#5c566b', wt='#252733', wf='#373b4a', ac='#ffd54f'),
+    'desert':  dict(f1='#c2a35e', f2='#b8985a', f3='#d0b06a', wt='#6e5322', wf='#8a6a30', ac='#ffe082'),
+    'underwater': dict(f1='#1e5e70', f2='#1a5464', f3='#26708a', wt='#0e3040', wf='#143d4d', ac='#4fc3f7'),
+    'space':   dict(f1='#2a2444', f2='#241f3c', f3='#342e54', wt='#141024', wf='#1c1830', ac='#9c6eff'),
+    'haunted': dict(f1='#3a3450', f2='#332e48', f3='#443e5e', wt='#1a1626', wf='#251f36', ac='#c06eff'),
 }
 
 
@@ -1273,11 +1277,15 @@ def build_all():
     manifest['sheets']['sk_bosses'] = 'assets/pixel/sheets/sk_bosses.png'
 
     # 4. Biome tiles + shared prop row
-    tl_sheet = Image.new('RGBA', (16 * 12, 16 * 5), TRANS)
-    for tr, bname in enumerate(('forest', 'ice', 'inferno', 'castle')):
-        for tc, t in enumerate(make_biome_tiles(BIOME_SPECS[bname])):
+    BIOME_ROW_ORDER = ('forest', 'ice', 'volcano', 'castle', 'desert', 'underwater', 'space', 'haunted')
+    ROW_PALETTE = {'volcano': 'inferno'}
+    tl_sheet = Image.new('RGBA', (16 * 12, 16 * (len(BIOME_ROW_ORDER) + 1)), TRANS)
+    for tr, bname in enumerate(BIOME_ROW_ORDER):
+        pal = BIOME_SPECS[ROW_PALETTE.get(bname, bname)]
+        for tc, t in enumerate(make_biome_tiles(pal)):
             tl_sheet.paste(t, (tc * 16, tr * 16))
         manifest['sprites']['biome_' + bname] = {'sheet': 'sk_tiles', 'row': tr, 'size': 16}
+    manifest['sprites']['biome_inferno'] = {'sheet': 'sk_tiles', 'row': 2, 'size': 16}  # legacy alias
     for tc, (t, pname) in enumerate(zip(make_prop_tiles(), PROP_LIST)):
         tl_sheet.paste(t, (tc * 16, 4 * 16))
         manifest['sprites']['prop_' + pname] = {'sheet': 'sk_tiles', 'row': 4, 'col': tc, 'size': 16}

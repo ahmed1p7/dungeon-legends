@@ -42,6 +42,9 @@
     const biomeIdx = opts.biomeIdx || 0;
     const stageNum = opts.stageNum || 1;
     const trapKinds = opts.trapKinds || ['spike', 'poison'];
+    const slippery = !!opts.slippery;
+    const darkChance = opts.darkChance || 0;
+    const gatedPortal = !!opts.gatedPortal;
     const isBossStage = stageNum >= 5;
     const targetRooms = opts.roomCount || rng.int(6, 9);
 
@@ -74,6 +77,10 @@
         waveIdx: 0,
         waveDelay: 0,
         spawnQueue: [],
+        slippery: slippery,
+        dark: false,
+        gate: false,
+        secret: false,
         portalActive: false,
         eventDone: false,
         spawned: false
@@ -154,6 +161,7 @@
 
     /* --- 5. Room sizes & shapes --- */
     for (const r of list) {
+      if (r.type !== 'start' && darkChance > 0 && rng.chance(darkChance)) r.dark = true;
       let pick;
       if (r.type === 'start' || r.type === 'portal') pick = ROOM_SHAPES[3]; // medium square
       else if (r.type === 'boss') pick = ROOM_SHAPES[6]; // large square
@@ -260,6 +268,43 @@
         r.waves = waves;
       }
     }
+
+    /* --- 8b. Secret room: 15% chance, attached to a random combat room --- */
+    if (rng.chance(0.15)) {
+      const hosts = list.filter(function (r) { return r.type === 'combat'; });
+      const hostRoom = hosts.length > 0 ? hosts[rng.int(0, hosts.length - 1)] : start;
+      const freeDirs = DIRS.filter(function (d) {
+        const nx = hostRoom.gx + d.dx;
+        const ny = hostRoom.gy + d.dy;
+        return nx >= 0 && nx <= 4 && ny >= 0 && ny <= 4 && !grid.has(key(nx, ny));
+      });
+      if (freeDirs.length > 0) {
+        const dir = freeDirs[rng.int(0, freeDirs.length - 1)];
+        const secret = createRoom(hostRoom.gx + dir.dx, hostRoom.gy + dir.dy);
+        secret.type = 'secret';
+        secret.cleared = true;
+        secret.seen = false; // stays hidden until physically entered
+        secret.size = 'small';
+        secret.shape = 'square';
+        secret.cols = ROOM_SHAPES[0].cols;
+        secret.rows = ROOM_SHAPES[0].rows;
+        secret.w = secret.cols * TILE;
+        secret.h = secret.rows * TILE;
+        hostRoom.doors[dir.name] = true;
+        hostRoom.neighbors[dir.name] = secret.id;
+        secret.doors[dir.opp] = true;
+        secret.neighbors[dir.opp] = hostRoom.id;
+        secret.hiddenEntry = true;
+        list.push(secret);
+        grid.set(key(secret.gx, secret.gy), secret);
+        // note: createRoom already pushed into list; fix double push
+        if (list[list.length - 1] === secret && list[list.length - 2] === secret) list.pop();
+      }
+    }
+
+    /* --- 8c. Gate portal: later worlds require clearing all combat rooms --- */
+    const portalRoom = list.find(function (r) { return r.type === 'portal'; });
+    if (portalRoom && gatedPortal) portalRoom.gate = true;
 
     /* --- 9. Reveal neighbors of start room on the minimap --- */
     for (const dir of DIRS) {

@@ -87,6 +87,32 @@
       }
     }
 
+    // 1b. Secret doors: cracked wall look until the secret room is entered
+    if (!isHub && room) {
+      for (const dirName of ['N', 'S', 'E', 'W']) {
+        const nid = room.neighbors[dirName];
+        if (nid === undefined) continue;
+        const nb = engine.state.dungeon.rooms[nid];
+        if (!nb || nb.type !== 'secret' || nb.visited) continue;
+        const crackTile = function (px, py) {
+          drawTile(ctx, tilesImg, tileRow, 4, px, py, TILE);
+          ctx.strokeStyle = 'rgba(10, 8, 16, 0.9)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(px + 8, py + 6);
+          ctx.lineTo(px + 18, py + 18);
+          ctx.lineTo(px + 12, py + 32);
+          ctx.moveTo(px + 18, py + 18);
+          ctx.lineTo(px + 30, py + 24);
+          ctx.stroke();
+        };
+        if (dirName === 'N') { crackTile((cMid - 1) * TILE, 0); crackTile(cMid * TILE, 0); }
+        if (dirName === 'S') { crackTile((cMid - 1) * TILE, (ROWS - 1) * TILE); crackTile(cMid * TILE, (ROWS - 1) * TILE); }
+        if (dirName === 'W') { crackTile(0, (rMid - 1) * TILE); crackTile(0, rMid * TILE); }
+        if (dirName === 'E') { crackTile((COLS - 1) * TILE, (rMid - 1) * TILE); crackTile((COLS - 1) * TILE, rMid * TILE); }
+      }
+    }
+
     // 2. Hub Decorations & NPCs
     if (isHub) {
       ctx.fillStyle = 'rgba(184, 52, 62, 0.42)';
@@ -183,6 +209,20 @@
           ctx.textAlign = 'center';
           ctx.fillText(lang === 'ar' ? 'نافورة الشفاء' : 'HEALING FOUNTAIN', f.x, f.y - 38);
         }
+      }
+
+      // Gate bars over a locked gated portal
+      if (room.type === 'portal' && room.gate && !room.portalActive) {
+        ctx.fillStyle = 'rgba(90, 110, 130, 0.9)';
+        const bx = room.w / 2 - 30;
+        for (let i = 0; i < 4; i++) ctx.fillRect(bx + i * 18, 78, 8, 66);
+        ctx.fillStyle = 'rgba(40, 52, 66, 1)';
+        ctx.fillRect(bx - 6, 74, 72, 8);
+        ctx.fillRect(bx - 6, 136, 72, 8);
+        ctx.fillStyle = '#ff8a80';
+        ctx.font = 'bold 12px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(lang === 'ar' ? 'امسح كل الغرف!' : 'CLEAR ALL ROOMS!', room.w / 2, 160);
       }
 
       // Stage portal (portal rooms) or victory portal after boss death
@@ -617,6 +657,19 @@
       ctx.fillText(t.text, t.x, t.y);
     });
     ctx.globalAlpha = 1;
+
+    // 13b. Dark rooms: fog of war around the player
+    if (!isHub && room && room.dark) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, RW, RH);
+      const grad = ctx.createRadialGradient(p ? p.x : RW / 2, p ? p.y : RH / 2, 60, p ? p.x : RW / 2, p ? p.y : RH / 2, 190);
+      grad.addColorStop(0, 'rgba(4, 4, 12, 0)');
+      grad.addColorStop(1, 'rgba(4, 4, 12, 0.93)');
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.restore();
+    }
 
     // 14. Banner (stage title / wave warnings / boss enrage)
     if (st.bannerTimer > 0) {

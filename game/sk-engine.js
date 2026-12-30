@@ -324,7 +324,10 @@
         seed: state.seed + state.worldIdx * 1013 + state.stageNum * 977,
         biomeIdx: state.worldIdx,
         stageNum: state.stageNum,
-        trapKinds: b.trapKinds
+        trapKinds: b.trapKinds,
+        slippery: !!b.slippery,
+        darkChance: b.darkChance || 0,
+        gatedPortal: state.worldIdx >= 3
       });
       state.scene = 'dungeon';
       state.paused = false;
@@ -516,7 +519,10 @@
       } else if (room.type === 'fountain') {
         room.fountain = { x: room.w / 2, y: room.h / 2, used: false };
       } else if (room.type === 'portal') {
-        room.portalActive = true;
+        room.portalActive = !room.gate; // gated portals open later
+      } else if (room.type === 'secret') {
+        room.chests.push({ x: room.w / 2, y: room.h / 2, tier: 'gold', opened: false });
+        room.statue = { x: room.w / 2 + 60, y: room.h / 2, used: false, cost: 20 }; // discounted statue
       }
     }
 
@@ -539,7 +545,7 @@
       room.seen = true;
       Object.keys(room.neighbors).forEach(function (d) {
         const nid = room.neighbors[d];
-        if (nid !== undefined) state.dungeon.rooms[nid].seen = true;
+        if (nid !== undefined && state.dungeon.rooms[nid].type !== 'secret') state.dungeon.rooms[nid].seen = true;
       });
 
       const p = state.player;
@@ -554,6 +560,7 @@
       if (state.pet) { state.pet.x = p.x - 28; state.pet.y = p.y + 8; }
 
       populateRoom(room);
+      rollRoomEvent(room);
       bus.emit('roomEnter', room);
     }
 
@@ -1300,6 +1307,7 @@
       let slowMul = e.slow > 0 ? 0.5 : 1.0;
       if (e.slow > 0) e.slow--;
       if (state.timeField > 0) slowMul *= 0.4;
+      if (room.curse) slowMul *= 1.25;
       if (p.vanishTimer > 0) {
         e.x += Math.cos(e.anim * 1.7) * e.speed * 0.5;
         e.y += Math.sin(e.anim * 1.3) * e.speed * 0.5;
@@ -1600,6 +1608,7 @@
           if (state.player) state.player.celebrateTimer = 44;
           bus.emit('sfx', 'door_open');
           bus.emit('roomCleared', room);
+          checkGate(room);
           dropRewardBurst(room, room.type === 'challenge');
           if (room.type === 'challenge') {
             room.chests.push({ x: room.w / 2, y: room.h / 2, tier: 'gold', opened: false });
@@ -1779,6 +1788,67 @@
       }
     }
 
+    /* Gate portal: opens when every combat room is cleared */
+    function checkGate(clearedRoom) {
+      const d = state.dungeon;
+      if (!d) return;
+      const portal = d.rooms.find((r) => r.type === 'portal' && r.gate && !r.portalActive);
+      if (!portal) return;
+      const combat = d.rooms.filter((r) => r.type === 'combat' || r.type === 'challenge');
+      const allClear = combat.every((r) => r.cleared);
+      if (allClear) {
+        portal.portalActive = true;
+        bus.emit('sfx', 'door_open');
+        showBanner('GATE OPEN!', 'البوابة فُتحت!', 70);
+      }
+    }
+
+    /* Random room events (أحداث عشوائية) */
+    function rollRoomEvent(room) {
+      if (state.scene !== 'dungeon') return;
+      if (room.type !== 'combat' && room.type !== 'treasure' && room.type !== 'secret') return;
+      if (!rng.chance(0.12)) return;
+      const roll = rng.int(0, 4);
+      const p = state.player;
+      if (roll === 0) {
+        // Coin rain
+        showBanner('COIN RAIN!', 'مطر العملات!', 70);
+        for (let i = 0; i < 14; i++) {
+          const ang = rng.range(0, Math.PI * 2);
+          const dd = 30 + rng.range(0, 70);
+          state.orbs.push({ kind: 'coin', x: p.x + Math.cos(ang) * dd, y: p.y + Math.sin(ang) * dd, val: 2, life: 700 });
+        }
+      } else if (roll === 1) {
+        // Blessing
+        showBanner('BLESSING!', 'بركة!', 70);
+        p.armor = p.maxArmor;
+        state.runGems += 1;
+        spawnParticles(p.x, p.y, '#ffe082', 24, 4.5, 5);
+        bus.emit('sfx', 'buff');
+      } else if (roll === 2) {
+        // Curse: enemies in this room move faster
+        room.curse = true;
+        showBanner('CURSE!', 'لعنة — أعداء أسرع!', 70);
+        bus.emit('sfx', 'phase2');
+      } else if (roll === 3) {
+        // Ambush: immediate extra wave
+        showBanner('AMBUSH!', 'كمين!', 70);
+        const b = Data.getBiome(state.biomeIdx);
+        room.locked = true;
+        room.waves.push([{ elite: false }, { elite: false }, { elite: false }]);
+        room.waveIdx = room.waves.length - 1;
+        room.spawnQueue = [];
+        startWave(room);
+      } else {
+        // Mystery: small heal + coins
+        showBanner('MYSTERY!', 'لغز!', 70);
+        p.hp = Math.min(p.maxHp, p.hp + 2);
+        state.runCoins += 15;
+        spawnParticles(p.x, p.y, '#c06eff', 20, 4, 4);
+        bus.emit('sfx', 'heal');
+      }
+    }
+
     function checkDoors() {
       const room = currentRoom();
       const p = state.player;
@@ -1871,8 +1941,9 @@
       } else {
         const tx = input.moveX * p.baseSpeed * spdMul * 1.45;
         const ty = input.moveY * p.baseSpeed * spdMul * 1.45;
-        p.vx += (tx - p.vx) * 0.35;
-        p.vy += (ty - p.vy) * 0.35;
+        const accel = room && room.slippery ? 0.07 : 0.35; // ice: slow drift
+        p.vx += (tx - p.vx) * accel;
+        p.vy += (ty - p.vy) * accel;
         p.x += p.vx;
         p.y += p.vy;
         if (Math.hypot(input.moveX, input.moveY) > 0.2) {
@@ -2233,7 +2304,7 @@
       bulletPool, particlePool, textPool,
       currentRoom, enterHub, startRun, enterStage, enterBiome, advanceStage, goToNextStage, loadRoom,
       step, pickBuff, doInteract, damagePlayer, damageEnemy,
-      startWave, dropRewardBurst, hitObstacle, explodeBomber, updateWaves, hasLineOfSight, acquireTarget, tapAim
+      startWave, dropRewardBurst, hitObstacle, explodeBomber, updateWaves, hasLineOfSight, acquireTarget, tapAim, checkGate, rollRoomEvent
     };
   }
 
