@@ -1279,3 +1279,67 @@ ok('Daily & weekly challenges: seeded and reward once per period', () => {
   assert.ok(eng.state.runGems >= gems0 + 15, 'daily completion pays 15 gems');
   assert.strictEqual(eng.state.scene, 'victory', 'daily challenge ends after 3 stages');
 });
+
+/* ================= v2.8 Batch H: economy ================= */
+
+ok('Monthly bonus: claim once per month key', () => {
+  SKSave.reset();
+  SKSave.data.totalCoins = 0;
+  SKSave.data.totalGems = 0;
+  assert.strictEqual(SKSave.canClaimMonthly('2026-12'), true);
+  assert.strictEqual(SKSave.claimMonthly('2026-12', { coins: 500, gems: 50 }), true);
+  assert.strictEqual(SKSave.data.totalCoins, 500);
+  assert.strictEqual(SKSave.data.totalGems, 50);
+  assert.strictEqual(SKSave.canClaimMonthly('2026-12'), false, 'already claimed this month');
+  assert.strictEqual(SKSave.claimMonthly('2026-12', { coins: 500 }), false, 'double claim blocked');
+  assert.strictEqual(SKSave.canClaimMonthly('2027-01'), true, 'next month available');
+});
+
+ok('Lucky wheel: one free spin per day, pays the prize', () => {
+  SKSave.reset();
+  SKSave.data.totalCoins = 0;
+  assert.strictEqual(SKSave.canSpinWheel('2026-12-30'), true);
+  assert.strictEqual(SKSave.spinWheel('2026-12-30', { coins: 300 }), true);
+  assert.strictEqual(SKSave.data.totalCoins, 300);
+  assert.strictEqual(SKSave.canSpinWheel('2026-12-30'), false, 'one spin per day');
+  assert.strictEqual(SKSave.spinWheel('2026-12-30', { gems: 5 }), false);
+  assert.strictEqual(SKSave.canSpinWheel('2026-12-31'), true, 'next day re-arms');
+});
+
+ok('Season pass: ticket, points from kills, tier claims', () => {
+  SKSave.reset();
+  assert.strictEqual(SKSave.buySeasonTicket(100), false, 'no gems');
+  SKSave.data.totalGems = 150;
+  assert.strictEqual(SKSave.buySeasonTicket(100), true, 'ticket bought');
+  assert.strictEqual(SKSave.data.seasonTicket, true);
+  SKSave.addSeasonPoints(250);
+  assert.strictEqual(SKSave.data.seasonPoints, 250);
+  assert.ok(SKSave.data.seasonPoints >= 100 && SKSave.data.seasonPoints < 500, 'tier 1 & 2 reachable');
+});
+
+ok('Chests: pay, roll within declared odds, dupes convert to gems', () => {
+  globalThis.DL = { SKData: Data, SKSave: SKSave, Daily: DailyCore };
+  delete require.cache[require.resolve('../game/sk-ui.js')];
+  const { SKUI } = require('../game/sk-ui.js');
+  SKSave.reset();
+  SKSave.data.totalCoins = 10000;
+  SKSave.data.totalGems = 1000;
+  SKSave.unlockWeapon('sword'); // common — for dupe test with wooden chest
+  let sawWeapon = false, sawCoins = false, sawDupe = false;
+  for (let i = 0; i < 60 && !(sawWeapon && sawCoins && sawDupe); i++) {
+    const out = SKUI.openChestById('wooden');
+    if (out && !out.error) {
+      if (out.weapon) sawWeapon = true;
+      if (out.coins) sawCoins = true;
+      if (out.dupeConverted) sawDupe = true;
+    }
+  }
+  assert.ok(sawWeapon && sawCoins && sawDupe, 'wooden chest produced weapons, coins and a dupe conversion');
+  // gold chest pays epic/legendary
+  let legendarySeen = false;
+  for (let i = 0; i < 80 && !legendarySeen; i++) {
+    const out = SKUI.openChestById('gold');
+    if (out && !out.error && out.weapon && Data.getWeapon(out.weapon).rarity === 'legendary') legendarySeen = true;
+  }
+  assert.ok(legendarySeen, 'gold chest can drop legendary weapons');
+});

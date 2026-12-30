@@ -128,6 +128,7 @@
       <button class="sk-shop-tab" data-tab="skins" type="button" data-i18n="tabSkins">السكنات</button>
       <button class="sk-shop-tab" data-tab="heroes" type="button" data-i18n="tabHeroes">الأبطال</button>
       <button class="sk-shop-tab" data-tab="daily" type="button" data-i18n="tabDaily">اليومي</button>
+      <button class="sk-shop-tab" data-tab="deals" type="button" data-i18n="tabDeals">العروض</button>
     </div>
 
     <div id="sk-shop-weapons" class="sk-shop-pane active">
@@ -141,6 +142,7 @@
     <div id="sk-shop-heroes" class="sk-shop-pane">
       <div class="sk-skin-grid"></div>
     </div>
+    <div id="sk-shop-deals" class="sk-shop-pane"></div>
     <div id="sk-shop-daily" class="sk-shop-pane">
       <h3 class="sk-shop-sub" data-i18n="dailyStreak">التسجيل اليومي — سلسلة 7 أيام</h3>
       <div id="sk-shop-daily-track" class="sk-day-track"></div>
@@ -225,6 +227,19 @@
 </div>
 
 <div id="sk-toast" class="sk-toast hidden"></div>
+
+<!-- ================= OPTIONAL REWARDED AD (mock — اختياري) ================= -->
+<div id="sk-modal-ad" class="sk-modal hidden">
+  <div class="sk-panel">
+    <h2>إعلان اختياري — Mock</h2>
+    <p class="sk-hint">شاشة تجريبية: 5 ثوانٍ ثم الإغلاق يمنح مضاعفة المكافأة. لن يظهر أي إعلان حقيقي.</p>
+    <div style="text-align:center;font-size:42px;margin:12px 0;">▶</div>
+    <p style="text-align:center;"><b id="sk-ad-countdown">5</b></p>
+    <div class="sk-modal-actions">
+      <button id="sk-btn-ad-close" class="sk-btn-gold" type="button" disabled>يمكنك الإغلاق بعد 5 ثوانٍ</button>
+    </div>
+  </div>
+</div>
 
 <!-- ================= SOUL KNIGHT MODALS ================= -->
 <div id="sk-modal-pause" class="sk-modal hidden">

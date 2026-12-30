@@ -30,6 +30,11 @@
       quests: { day: null, list: [] },
       achievements: [],            // claimed achievement ids
       daily: { lastClaim: null, streak: 0, freeBox: { lastOpen: 0 } },
+      monthlyBonus: { lastMonth: null },
+      wheel: { lastSpin: null },
+      seasonTicket: false,
+      seasonPoints: 0,
+      dupesConverted: 0,
       time: { lastSeen: 0 },
       skillUpgrades: {},
       heroXp: {},
@@ -79,6 +84,8 @@
         loadout: Object.assign({}, base.loadout, parsed.loadout || {}),
         time: Object.assign({}, base.time, parsed.time || {}),
         daily: Object.assign({}, base.daily, parsed.daily || {}),
+        monthlyBonus: Object.assign({}, base.monthlyBonus, parsed.monthlyBonus || {}),
+        wheel: Object.assign({}, base.wheel, parsed.wheel || {}),
         quests: Object.assign({}, base.quests, parsed.quests || {}),
         heroXp: Object.assign({}, base.heroXp, parsed.heroXp || {}),
         skillUpgrades: Object.assign({}, base.skillUpgrades, parsed.skillUpgrades || {}),
@@ -232,6 +239,46 @@
     setSecondSkill: function (heroId, id) {
       if (!this.data.skillUpgrades[heroId]) this.data.skillUpgrades[heroId] = { dmg: 0, cd: 0, stat: 0, second: null };
       this.data.skillUpgrades[heroId].second = id;
+      this.save();
+    },
+    canClaimMonthly: function (monthKey) {
+      return this.data.monthlyBonus.lastMonth !== monthKey;
+    },
+    claimMonthly: function (monthKey, reward) {
+      if (!this.canClaimMonthly(monthKey)) return false;
+      this.data.monthlyBonus.lastMonth = monthKey;
+      if (reward.coins) this.addCoins(reward.coins);
+      if (reward.gems) this.addGems(reward.gems);
+      this.save();
+      return true;
+    },
+    canSpinWheel: function (dayKey) {
+      return this.data.wheel.lastSpin !== dayKey;
+    },
+    spinWheel: function (dayKey, prize) {
+      if (!this.canSpinWheel(dayKey)) return false;
+      this.data.wheel.lastSpin = dayKey;
+      if (prize.coins) this.addCoins(prize.coins);
+      if (prize.gems) this.addGems(prize.gems);
+      this.save();
+      return true;
+    },
+    buySeasonTicket: function (price) {
+      if (this.data.seasonTicket) return true;
+      if (!this.spendGems(price)) return false;
+      this.data.seasonTicket = true;
+      this.save();
+      return true;
+    },
+    addSeasonPoints: function (n) {
+      if (n <= 0) return;
+      this.data.seasonPoints += n;
+      this.save();
+    },
+    convertDuplicate: function (kind) {
+      // Duplicate purchases auto-convert to gems — handled by shop logic
+      this.data.dupesConverted++;
+      this.addGems(10);
       this.save();
     },
     markTutorialDone: function () {

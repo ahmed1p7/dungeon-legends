@@ -106,12 +106,30 @@
       picked.push(Object.assign({}, pool.splice(idx, 1)[0], { progress: 0, claimed: false }));
     }
     Save.data.quests = { day: today, list: picked };
+    ensureWeekly(today);
     Save.save();
     return Save.data.quests;
   }
 
+  /* Weekly quests — deterministic 3 per ISO week, bigger goals & rewards */
+  const WEEKLY_POOL = [
+    { id: 'kills',  icon: '⚔', goal: 150, reward: { gems: 12 },  nameAr: 'اسقط 150 عدواً هذا الأسبوع',   nameEn: 'Slay 150 enemies this week' },
+    { id: 'boss',   icon: '👑', goal: 3,   reward: { gems: 15 },  nameAr: 'اقتل 3 زعماء هذا الأسبوع',     nameEn: 'Defeat 3 bosses this week' },
+    { id: 'stages', icon: '🗺', goal: 10,  reward: { gems: 10 },  nameAr: 'أكمل 10 مراحل هذا الأسبوع',    nameEn: 'Finish 10 stages this week' }
+  ];
+
+  function ensureWeekly(week) {
+    const w = Save.data.quests;
+    if (w.weekly && w.weekly.week === week) return;
+    w.weekly = {
+      week: week,
+      list: WEEKLY_POOL.map(function (q) { return Object.assign({}, q, { progress: 0, claimed: false }); })
+    };
+  }
+
   function questProgress(type, amount) {
     if (!Save) return;
+    if (type === 'kills' && Save.data.seasonTicket) Save.addSeasonPoints(amount);
     const q = ensureQuests();
     if (!q || !q.list) return;
     let changed = false;
@@ -121,6 +139,14 @@
         changed = true;
       }
     });
+    if (q.weekly) {
+      q.weekly.list.forEach(function (item) {
+        if (item.id === type && !item.claimed && item.progress < item.goal) {
+          item.progress = Math.min(item.goal, item.progress + amount);
+          changed = true;
+        }
+      });
+    }
     if (changed) Save.save();
   }
 
@@ -161,6 +187,38 @@
         openQuests();
       });
     });
+    // Weekly quests section
+    ensureQuests();
+    const weekly = Save.data.quests.weekly;
+    if (weekly && weekly.list.length) {
+      const wk = document.createElement('div');
+      wk.innerHTML = '<h3 class="sk-shop-sub">' + tr('مهام الأسبوع', 'Weekly quests') + '</h3>';
+      weekly.list.forEach(function (item, i) {
+        const def = WEEKLY_POOL.find(function (d) { return d.id === item.id; }) || item;
+        const done = item.progress >= item.goal;
+        const pct = Math.min(100, Math.round((item.progress / item.goal) * 100));
+        const row = document.createElement('div');
+        row.className = 'sk-quest-row' + (done && !item.claimed ? ' ready' : '');
+        row.innerHTML = '<span class="sk-quest-ico">' + def.icon + '</span>' +
+          '<div class="sk-quest-info"><b>' + esc(isAr() ? def.nameAr : def.nameEn) + '</b>' +
+          '<div class="sk-quest-bar"><i style="width:' + pct + '%"></i></div></div>' +
+          '<span class="sk-quest-reward">' + rewardText(def.reward) + '</span>';
+        const btn = document.createElement('button');
+        btn.className = 'sk-btn-sm';
+        btn.textContent = item.claimed ? tr('مُستلم', 'Claimed') : done ? tr('استلم', 'Claim') : item.progress + '/' + item.goal;
+        btn.disabled = item.claimed || !done;
+        if (done && !item.claimed) btn.addEventListener('click', function () {
+          item.claimed = true;
+          grantReward(item.reward);
+          Save.save();
+          toast(tr('مهمة أسبوعية!', 'Weekly quest! ') + rewardText(item.reward));
+          openQuests();
+        });
+        row.appendChild(btn);
+        wk.appendChild(row);
+      });
+      body.appendChild(wk);
+    }
     openModal('sk-modal-quests');
   }
 
@@ -173,6 +231,287 @@
     Save.save();
     toast(tr('مهمة مكتملة! ', 'Quest claimed! ') + rewardText(item.reward));
     return true;
+  }
+
+  /* ---------------- Economy: deals / wheel / season / chests / ads ---------------- */
+
+  const WHEEL_SEGMENTS = [
+    { coins: 50 }, { coins: 100 }, { gems: 5 }, { coins: 200 },
+    { gems: 10 }, { coins: 300 }, { gems: 2 }, { coins: 500 }
+  ];
+
+  function randomWeaponByTier(tier) {
+    const pool = Data.WEAPONS.filter(function (w) {
+      if (tier === 'wooden') return w.rarity === 'common' || w.rarity === 'rare';
+      if (tier === 'silver') return w.rarity === 'rare' || w.rarity === 'epic';
+      return w.rarity === 'epic' || w.rarity === 'legendary';
+    });
+    return pool[Math.floor(Math.random() * pool.length)] || Data.WEAPONS[0];
+  }
+
+  const CHESTS = [
+    { id: 'wooden', nameAr: 'صندوق خشبي', nameEn: 'Wooden Chest', priceCoins: 40, odds: [
+      { ar: '60% عملات (50–120)', en: '60% coins (50–120)' },
+      { ar: '30% سلاح عادي/نادر', en: '30% common/rare weapon' },
+      { ar: '10% سلاح ملحمي', en: '10% epic weapon' }
+    ]},
+    { id: 'silver', nameAr: 'صندوق فضي', nameEn: 'Silver Chest', priceGems: 15, odds: [
+      { ar: '40% عملات (150–300)', en: '40% coins (150–300)' },
+      { ar: '40% سلاح نادر', en: '40% rare weapon' },
+      { ar: '20% سلاح ملحمي', en: '20% epic weapon' }
+    ]},
+    { id: 'gold', nameAr: 'صندوق ذهبي', nameEn: 'Gold Chest', priceGems: 40, odds: [
+      { ar: '45% عملات كثيرة (300–600)', en: '45% big coins (300–600)' },
+      { ar: '40% سلاح ملحمي', en: '40% epic weapon' },
+      { ar: '15% سلاح أسطوري', en: '15% legendary weapon' }
+    ]}
+  ];
+
+  const SEASON_TIERS = [
+    { at: 100,  reward: { coins: 200 },  nameAr: 'المستوى 1', nameEn: 'Tier 1' },
+    { at: 250,  reward: { gems: 20 },    nameAr: 'المستوى 2', nameEn: 'Tier 2' },
+    { at: 500,  reward: { coins: 600 },  nameAr: 'المستوى 3', nameEn: 'Tier 3' },
+    { at: 800,  reward: { gems: 35 },    nameAr: 'المستوى 4', nameEn: 'Tier 4' },
+    { at: 1200, reward: { gems: 60 },    nameAr: 'المستوى 5', nameEn: 'Tier 5' }
+  ];
+
+  let lastReward = null;
+
+  function rewardEq(a, b) {
+    return (!a && !b) || (a.coins === b.coins && a.gems === b.gems);
+  }
+
+  function openChestById(chestId) {
+    const chest = CHESTS.find(function (c) { return c.id === chestId; });
+    if (!chest) return null;
+    const roll = Math.random();
+    let result = null;
+    if (chest.id === 'wooden') {
+      if (roll < 0.60) result = { coins: 50 + Math.floor(Math.random() * 71) };
+      else if (roll < 0.90) result = { weapon: randomWeaponByTier('wooden').id };
+      else result = { weapon: randomWeaponByTier('silver').id };
+    } else if (chest.id === 'silver') {
+      if (roll < 0.40) result = { coins: 150 + Math.floor(Math.random() * 151) };
+      else if (roll < 0.80) result = { weapon: randomWeaponByTier('silver').id };
+      else result = { weapon: randomWeaponByTier('gold').id };
+    } else {
+      if (roll < 0.45) result = { coins: 300 + Math.floor(Math.random() * 301) };
+      else if (roll < 0.85) result = { weapon: randomWeaponByTier('gold').id };
+      else result = { weapon: randomWeaponByTier('gold').id };
+    }
+    // pay & apply
+    if (chest.priceCoins) { if (!Save.spendCoins(chest.priceCoins)) return { error: 'coins' }; }
+    else { if (!Save.spendGems(chest.priceGems)) return { error: 'gems' }; }
+    if (result.coins) Save.addCoins(result.coins);
+    if (result.weapon) {
+      if (Save.data.unlockedWeapons.indexOf(result.weapon) >= 0) {
+        // duplicate → converts to gems automatically
+        Save.convertDuplicate(chest.id);
+        result.dupeConverted = 10;
+      } else {
+        Save.unlockWeapon(result.weapon);
+      }
+    }
+    refreshCurrencies();
+    return result;
+  }
+
+  function watchAd(cb) {
+    const modal = $('sk-modal-ad');
+    if (!modal) { cb(); return; }
+    let left = 5;
+    const num = $('sk-ad-countdown');
+    const btn = $('sk-btn-ad-close');
+    num.textContent = left;
+    btn.disabled = true;
+    btn.textContent = tr('يمكنك الإغلاق بعد 5 ثوانٍ', 'You can close after 5s');
+    openModal('sk-modal-ad');
+    const timer = setInterval(function () {
+      left--;
+      if (left <= 0) {
+        clearInterval(timer);
+        btn.disabled = false;
+        btn.textContent = tr('أغلق واستلم ×2!', 'Close & claim ×2!');
+        btn.onclick = function () {
+          closeModal('sk-modal-ad');
+          cb();
+        };
+      } else {
+        num.textContent = left;
+      }
+    }, 1000);
+  }
+
+  function grantLastDouble() {
+    if (!lastReward) return;
+    if (lastReward.coins) Save.addCoins(lastReward.coins);
+    if (lastReward.gems) Save.addGems(lastReward.gems);
+    toast(tr('مضاعفة! ', 'Doubled! ') + rewardText(lastReward));
+    lastReward = null;
+    refreshCurrencies();
+  }
+
+  function renderShopDeals() {
+    const pane = $('sk-shop-deals');
+    if (!pane) return;
+    const now = Date.now();
+    const monthKey = (new Date(now).getFullYear()) + '-' + (new Date(now).getMonth() + 1);
+    const dayKey = Daily.dayKey();
+    const week = Daily.weekKey();
+
+    // --- Monthly bonus ---
+    const monthlyReady = Save.canClaimMonthly(monthKey);
+    let html = '<h3 class="sk-shop-sub">' + tr('المكافأة الشهرية', 'Monthly bonus') + '</h3>';
+    html += '<div class="sk-quest-row' + (monthlyReady ? ' ready' : '') + '">' +
+      '<span class="sk-quest-ico">🎁</span>' +
+      '<div class="sk-quest-info"><b>' + tr('هدية الشهر: 500◈ + 50◆', 'Monthly gift: 500 coins + 50 gems') + '</b></div>' +
+      '<button id="sk-btn-monthly" class="sk-btn-sm"' + (monthlyReady ? '' : ' disabled') + '>' + (monthlyReady ? tr('استلم', 'Claim') : tr('مُستلم', 'Claimed')) + '</button></div>';
+
+    // --- Daily deals (3 rotating discounted items) ---
+    html += '<h3 class="sk-shop-sub">' + tr('عروض اليوم — خصم 30%', 'Daily deals — 30% off') + '</h3>';
+    const dealPool = Data.WEAPONS.filter(function (w) { return w.rarity !== 'common'; });
+    const deals = [];
+    for (let i = 0; i < 3; i++) {
+      const pick = dealPool[(hashStr(dayKey + '-deal' + i)) % dealPool.length];
+      const price = Data.WEAPON_PRICES[pick.rarity];
+      const finalPrice = {
+        coins: price.coins ? Math.round(price.coins * 0.7) : 0,
+        gems: price.gems ? Math.max(1, Math.round(price.gems * 0.7)) : 0
+      };
+      deals.push({ weapon: pick, price: finalPrice });
+    }
+    deals.forEach(function (deal, i) {
+      const owned = Save.data.unlockedWeapons.indexOf(deal.weapon.id) >= 0;
+      html += '<div class="sk-quest-row"><span class="sk-quest-ico">🔥</span>' +
+        '<div class="sk-quest-info"><b>' + esc(tr(deal.weapon.nameAr, deal.weapon.name)) + '</b>' +
+        '<small>' + tr(Data.RARITIES[deal.weapon.rarity].nameAr, Data.RARITIES[deal.weapon.rarity].name) + '</small></div>' +
+        (owned
+          ? '<button class="sk-btn-sm" disabled>' + tr('مملوك', 'Owned') + '</button>'
+          : '<button class="sk-btn-sm" data-deal="' + i + '">' + (deal.price.coins ? deal.price.coins + ' ◈' : deal.price.gems + ' ◆') + '</button>') +
+        '</div>';
+    });
+
+    // --- Lucky wheel ---
+    html += '<h3 class="sk-shop-sub">' + tr('عجلة الحظ — دورة مجانية يومياً', 'Lucky wheel — free daily spin') + '</h3>';
+    html += '<div class="sk-wheel-wrap"><div id="sk-wheel" class="sk-wheel"><div class="sk-wheel-pointer">▼</div></div>' +
+      '<button id="sk-btn-spin" class="sk-btn-gold"' + (Save.canSpinWheel(dayKey) ? '' : ' disabled') + '>' + (Save.canSpinWheel(dayKey) ? tr('أدر العجلة!', 'SPIN!') : tr('عد غداً', 'Come tomorrow')) + '</button></div>' +
+      '<p id="sk-wheel-result" class="sk-hint"></p>';
+
+    // --- Season pass ---
+    html += '<h3 class="sk-shop-sub">' + tr('تذكرة الموسم — اجمع النقاط من القتال', 'Season pass — earn points from combat') + '</h3>';
+    html += '<div class="sk-quest-row"><span class="sk-quest-ico">🎟</span>' +
+      '<div class="sk-quest-info"><b>' + tr('نقاط الموسم: ', 'Season points: ') + Save.data.seasonPoints + '</b>' +
+      '<div class="sk-quest-bar"><i style="width:' + Math.min(100, Math.round(Save.data.seasonPoints / 1200 * 100)) + '%"></i></div></div>' +
+      (Save.data.seasonTicket
+        ? '<button class="sk-btn-sm equipped" disabled>' + tr('مفعّلة', 'Active') + '</button>'
+        : '<button id="sk-btn-ticket" class="sk-btn-sm">100 ◆</button>') +
+      '</div>';
+    SEASON_TIERS.forEach(function (tier, i) {
+      const reached = Save.data.seasonPoints >= tier.at;
+      const claimed = (Save.data.seasonClaimed || []).indexOf(tier.at) >= 0;
+      html += '<div class="sk-quest-row' + (reached && !claimed ? ' ready' : '') + '">' +
+        '<span class="sk-quest-ico">' + (Save.data.seasonTicket ? '🎟' : '🔒') + '</span>' +
+        '<div class="sk-quest-info"><b>' + tr(tier.nameAr, tier.nameEn) + ' — ' + tier.at + ' pts</b></div>' +
+        '<span class="sk-quest-reward">' + rewardText(tier.reward) + '</span>' +
+        '<button class="sk-btn-sm" data-season="' + i + '"' + (reached && Save.data.seasonTicket && !claimed ? '' : ' disabled') + '>' + (claimed ? tr('مُستلم', 'Claimed') : tr('استلم', 'Claim')) + '</button></div>';
+    });
+
+    // --- Chests with visible odds ---
+    html += '<h3 class="sk-shop-sub">' + tr('الصناديق — بالنِّسب الظاهرة', 'Chests — with visible odds') + '</h3>';
+    CHESTS.forEach(function (chest, i) {
+      html += '<div class="sk-quest-row"><span class="sk-quest-ico">📦</span>' +
+        '<div class="sk-quest-info"><b>' + esc(tr(chest.nameAr, chest.nameEn)) + '</b>' +
+        '<small>' + chest.odds.map(function (o) { return esc(tr(o.ar, o.en)); }).join('<br>') + '</small></div>' +
+        '<button class="sk-btn-sm" data-chest="' + i + '">' + (chest.priceCoins ? chest.priceCoins + ' ◈' : chest.priceGems + ' ◆') + '</button></div>';
+    });
+
+    pane.innerHTML = html;
+
+    // bindings
+    const mBtn = $('sk-btn-monthly');
+    if (mBtn && monthlyReady) mBtn.addEventListener('click', function () {
+      lastReward = { coins: 500, gems: 50 };
+      Save.claimMonthly(monthKey, lastReward);
+      toast(tr('مكافأة الشهر: ', 'Monthly: ') + rewardText(lastReward));
+      refreshCurrencies();
+      renderShopDeals();
+      // offer optional ad double
+      watchAd(grantLastDouble);
+    });
+
+    pane.querySelectorAll('[data-deal]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const deal = deals[Number(btn.getAttribute('data-deal'))];
+        const owned = Save.data.unlockedWeapons.indexOf(deal.weapon.id) >= 0;
+        if (owned) return;
+        const ok = deal.price.coins ? Save.spendCoins(deal.price.coins) : Save.spendGems(deal.price.gems);
+        if (!ok) { toast(tr('الرصيد غير كافٍ', 'Not enough balance')); return; }
+        Save.unlockWeapon(deal.weapon.id);
+        toast(tr('عرض اليوم: ', 'Deal: ') + tr(deal.weapon.nameAr, deal.weapon.name));
+        refreshCurrencies();
+        renderShopDeals();
+      });
+    });
+
+    const spinBtn = $('sk-btn-spin');
+    if (spinBtn && Save.canSpinWheel(dayKey)) {
+      spinBtn.addEventListener('click', function () {
+        const seg = WHEEL_SEGMENTS[Math.floor(Math.random() * WHEEL_SEGMENTS.length)];
+        if (!Save.spinWheel(dayKey, seg)) return;
+        lastReward = seg;
+        const wheel = $('sk-wheel');
+        wheel.style.transition = 'transform 1.6s cubic-bezier(0.2, 0.8, 0.2, 1)';
+        wheel.style.transform = 'rotate(' + (720 + Math.random() * 360) + 'deg)';
+        setTimeout(function () {
+          $('sk-wheel-result').textContent = tr('ربحت: ', 'You won: ') + rewardText(seg) + '!';
+          toast(tr('العجلة: ', 'Wheel: ') + rewardText(seg));
+          refreshCurrencies();
+          spinBtn.disabled = true;
+          spinBtn.textContent = tr('عد غداً', 'Come tomorrow');
+          watchAd(grantLastDouble);
+        }, 1700);
+      });
+    }
+
+    const ticketBtn = $('sk-btn-ticket');
+    if (ticketBtn) ticketBtn.addEventListener('click', function () {
+      if (!Save.buySeasonTicket(100)) { toast(tr('الجواهر غير كافية', 'Not enough gems')); return; }
+      toast(tr('تذكرة الموسم مفعّلة!', 'Season ticket active!'));
+      refreshCurrencies();
+      renderShopDeals();
+    });
+
+    pane.querySelectorAll('[data-season]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const tier = SEASON_TIERS[Number(btn.getAttribute('data-season'))];
+        if (!Save.data.seasonClaimed) Save.data.seasonClaimed = [];
+        if (Save.data.seasonClaimed.indexOf(tier.at) >= 0) return;
+        if (Save.data.seasonPoints < tier.at) return;
+        Save.data.seasonClaimed.push(tier.at);
+        grantReward(tier.reward);
+        Save.save();
+        renderShopDeals();
+      });
+    });
+
+    pane.querySelectorAll('[data-chest]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const result = openChestById(CHESTS[Number(btn.getAttribute('data-chest'))].id);
+        if (!result || result.error) {
+          toast(result && result.error === 'gems' ? tr('الجواهر غير كافية', 'Not enough gems') : tr('العملات غير كافية', 'Not enough coins'));
+          return;
+        }
+        if (result.weapon) {
+          const w = Data.getWeapon(result.weapon);
+          toast(result.dupeConverted
+            ? tr('سلاح مكرر → تحول إلى ', 'Duplicate → converted to ') + result.dupeConverted + ' ◆'
+            : tr('فتحت: ', 'Opened: ') + tr(w.nameAr, w.name) + '!');
+        } else {
+          toast(tr('فتحت: ', 'Opened: ') + '+' + result.coins + ' ◈!');
+        }
+        renderShopDeals();
+      });
+    });
   }
 
   /* ---------------- Weapon fusion (دمج سلاحين) ---------------- */
@@ -451,6 +790,7 @@
     else if (tab === 'skins') renderShopSkins();
     else if (tab === 'heroes') renderShopHeroes();
     else if (tab === 'daily') renderShopDaily();
+    else if (tab === 'deals') renderShopDeals();
   }
 
   function openShop(tab) {
@@ -894,6 +1234,10 @@
     openWorkshop: openWorkshop,
     openSkillTree: openSkillTree,
     openModes: openModes,
+    renderShopDeals: renderShopDeals,
+    openChestById: openChestById,
+    watchAd: watchAd,
+    grantLastDouble: grantLastDouble,
     hashSeed: hashStr2,
     MODES: MODES,
     ensureQuests: ensureQuests,
