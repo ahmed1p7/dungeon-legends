@@ -98,6 +98,8 @@
       afterimages: [],
       groundLoot: [],
       remotePlayers: [],
+      dying: [],
+      corridor: null,
 
       // Run state
       buffs: [],
@@ -263,6 +265,8 @@
       textPool.releaseAll();
       state.turrets = [];
       state.minions = [];
+      state.dying = [];
+      state.corridor = null;
       state.slashes = [];
       state.hazards = [];
       state.orbs = [];
@@ -541,6 +545,7 @@
         color: def.color,
         bulletColor: def.bulletColor || '#ff6e40',
         ai: def.ai,
+        burst: state.stageNum >= 3 || isElite,
         blast: def.blast || 0,
         minion: def.minion || null,
         split: !!def.split,
@@ -920,6 +925,8 @@
       if ((rng.chance(0.14) || e.isBoss) && state.mode !== 'onelife') {
         state.orbs.push({ kind: 'heart', x: e.x + rng.range(-12, 12), y: e.y + rng.range(-12, 12), val: e.isBoss ? 3 : 1, life: 600 });
       }
+      // Death animation: sprite tips over and fades
+      state.dying.push({ type: e.sprite || e.type, x: e.x, y: e.y, timer: 14, dur: 14 });
       // Thieves drop what they stole — double
       if (e.stolen > 0) {
         const back = Math.min(6, Math.ceil((e.stolen * 2) / 2));
@@ -1439,6 +1446,7 @@
     }
 
     function updateEnemy(e, p, room) {
+      const prevX = e.x, prevY = e.y;
       e.anim += 0.14;
       if (e.hurtFlash > 0) e.hurtFlash--;
       if (e.dotTick > 0) {
@@ -1540,7 +1548,13 @@
         else if (d < 120) { e.x -= Math.cos(a) * e.speed * 0.7 * slowMul; e.y -= Math.sin(a) * e.speed * 0.7 * slowMul; }
         e.atkCd--;
         if (e.atkCd <= 0) {
-          enemyShoot(e, a, 3.9, 1, e.bulletColor);
+          // Later stages: 2-shot spread that must be dodged
+          if (e.burst) {
+            enemyShoot(e, a - 0.1, 3.7, 1, e.bulletColor);
+            enemyShoot(e, a + 0.1, 3.7, 1, e.bulletColor);
+          } else {
+            enemyShoot(e, a, 3.9, 1, e.bulletColor);
+          }
           e.atkCd = 78;
           if (e.teleport && Math.random() < 0.35) {
             spawnParticles(e.x, e.y, '#e040fb', 10, 3, 3);
@@ -1604,6 +1618,7 @@
       e.x = clamp(e.x, TILE + e.r, room.w - TILE - e.r);
       e.y = clamp(e.y, TILE + e.r, room.h - TILE - e.r);
       collideObstacles(room, e);
+      e.moving = Math.abs(e.x - prevX) + Math.abs(e.y - prevY) > 0.15;
 
       // Contact damage
       if (state.mode === 'towerdef' && state.crystal && state.crystal.hp > 0 && d < e.r + state.crystal.r) {
@@ -1674,6 +1689,7 @@
       if (!o) return null;
       if (o.kind === 'crate') {
         o.alive = false;
+        room.obsVersion = (room.obsVersion || 0) + 1;
         spawnParticles(o.tx * TILE + 20, o.ty * TILE + 20, '#bd7d3e', 12, 3.6, 4);
         bus.emit('sfx', 'break');
         // Crates sometimes hide loot
@@ -1687,6 +1703,7 @@
       }
       if (o.kind === 'barrel') {
         o.alive = false;
+        room.obsVersion = (room.obsVersion || 0) + 1;
         // Explosive barrel: damages everyone nearby
         const cx = o.tx * TILE + 20, cy = o.ty * TILE + 20;
         spawnParticles(cx, cy, '#ff9100', 24, 5.5, 6);
@@ -2027,10 +2044,18 @@
          impossible to walk through. Use TILE + 24 (64px) and spawn returning
          players 72px from the edge so they never instantly re-trigger. */
       const edge = TILE + 24;
-      if (room.doors.N && Math.abs(p.x - mx) < 46 && p.y < edge) loadRoom(room.neighbors.N, 'N');
-      else if (room.doors.S && Math.abs(p.x - mx) < 46 && p.y > room.h - edge) loadRoom(room.neighbors.S, 'S');
-      else if (room.doors.W && Math.abs(p.y - my) < 46 && p.x < edge) loadRoom(room.neighbors.W, 'W');
-      else if (room.doors.E && Math.abs(p.y - my) < 46 && p.x > room.w - edge) loadRoom(room.neighbors.E, 'E');
+      if (room.doors.N && Math.abs(p.x - mx) < 46 && p.y < edge) startCorridor(room.neighbors.N, 'N');
+      else if (room.doors.S && Math.abs(p.x - mx) < 46 && p.y > room.h - edge) startCorridor(room.neighbors.S, 'S');
+      else if (room.doors.W && Math.abs(p.y - my) < 46 && p.x < edge) startCorridor(room.neighbors.W, 'W');
+      else if (room.doors.E && Math.abs(p.y - my) < 46 && p.x > room.w - edge) startCorridor(room.neighbors.E, 'E');
+    }
+
+    /* Short corridor passage between rooms (Soul Knight style) */
+    function startCorridor(target, dir) {
+      if (state.corridor) return;
+      const dur = dir === 'N' || dir === 'S' ? 46 : 52;
+      state.corridor = { dir: dir, target: target, t: 0, dur: dur };
+      bus.emit('sfx', 'door_open');
     }
 
     /* ---------------- Main step ---------------- */
@@ -2048,6 +2073,37 @@
       if (state.slowMo > 0) {
         state.slowMo--;
         if (state.slowMo % 3 !== 0) return;
+      }
+
+      // Dying enemies fade out
+      for (let i = state.dying.length - 1; i >= 0; i--) {
+        state.dying[i].timer--;
+        if (state.dying[i].timer <= 0) state.dying.splice(i, 1);
+      }
+
+      // Corridor walk: short passage between rooms (movement locked)
+      if (state.corridor) {
+        const c = state.corridor;
+        c.t++;
+        const p2 = state.player;
+        if (p2) {
+          p2.anim += 0.24;
+          if (p2.cosmetics && p2.cosmetics.trailColor && state.tick % 5 === 0) {
+            const tp = particlePool.acquire();
+            tp.x = (p2.x || 0) + (Math.random() - 0.5) * 8;
+            tp.y = (p2.y || 0) + 14;
+            tp.vx = 0; tp.vy = -0.4;
+            tp.life = 12; tp.maxLife = 12; tp.size = 4;
+            tp.color = p2.cosmetics.trailColor;
+          }
+        }
+        if (state.pet) state.pet.anim += 0.2;
+        if (c.t >= c.dur) {
+          const dir = c.dir, target = c.target;
+          state.corridor = null;
+          loadRoom(target, dir);
+        }
+        return;
       }
 
       if (state.scene === 'dungeon') state.runTime += 1 / 30;

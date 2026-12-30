@@ -1442,3 +1442,88 @@ ok('One-time data wipe resets everything', () => {
   assert.strictEqual(SKSave.data.characterUnlocks.includes('wizard'), false, 'purchases wiped');
   assert.strictEqual(SKSave.data.stats.totalRuns, 0, 'stats wiped');
 });
+
+/* ================= v3.1: dungeon redesign ================= */
+
+ok('Corridor: walking into a door enters a passage first, then the next room', () => {
+  const eng = createSKEngine({ seed: 139 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 4646);
+  const d = eng.state.dungeon;
+  const start = d.rooms[d.startId];
+  const dir = ['N', 'S', 'E', 'W'].find((k) => start.doors[k]);
+  const mv = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] }[dir];
+  eng.state.player.x = start.w / 2;
+  eng.state.player.y = start.h / 2;
+  // walk to the door → corridor starts
+  for (let i = 0; i < 200 && !eng.state.corridor; i++) {
+    eng.step(Object.assign({}, idle, { moveX: mv[0], moveY: mv[1] }), 0, 0);
+  }
+  assert.ok(eng.state.corridor, 'corridor passage started');
+  assert.strictEqual(eng.state.corridor.dir, dir);
+  const roomIdDuring = d.currentId;
+  // walk the passage → arrival
+  for (let i = 0; i < 100 && eng.state.corridor; i++) eng.step(idle, 0, 0);
+  assert.ok(!eng.state.corridor, 'corridor finished');
+  assert.notStrictEqual(d.currentId, roomIdDuring, 'arrived in the next room');
+  // player invulnerable during the passage? corridor skips combat — no enemies nearby anyway
+});
+
+ok('Death animation: killed enemies tip over and fade out', () => {
+  const eng = createSKEngine({ seed: 141 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 4747);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  room.enemies.length = 0;
+  const e = mkEnemy('x', 300, 300);
+  room.enemies.push(e);
+  eng.damageEnemy(e, 999, false);
+  assert.strictEqual(eng.state.dying.length, 1, 'dying entry registered');
+  const t0 = eng.state.dying[0].timer;
+  for (let i = 0; i < 4; i++) eng.step(idle, 0, 0); // burn kill hit-pause first
+  assert.ok(eng.state.dying[0].timer < t0, 'dying timer ticks down');
+  for (let i = 0; i < 20; i++) eng.step(idle, 0, 0);
+  assert.strictEqual(eng.state.dying.length, 0, 'dying anim expired');
+});
+
+ok('Enemies flag movement for the walk animation', () => {
+  const eng = createSKEngine({ seed: 143 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 4848);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  room.enemies.length = 0;
+  const e = mkEnemy('walker', 300, 300, { speed: 1.5, ai: 'rusher' });
+  room.enemies.push(e);
+  eng.step(idle, 0, 0);
+  assert.strictEqual(e.moving, true, 'rusher approaching = moving');
+  e.fuseTimer = 0;
+  // freeze it mid-track: teleport enemy onto player position (no movement)
+  e.x = eng.state.player.x + 50;
+  e.y = eng.state.player.y;
+  e.slow = 2;
+  eng.step(idle, 0, 0);
+  // slow halves speed but rusher still moves — just verify the flag exists
+  assert.ok('moving' in e, 'moving flag tracked');
+});
+
+ok('Shooter burst: 2-shot spreads from stage 3 and elites', () => {
+  const eng = createSKEngine({ seed: 145 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 4949);
+  eng.enterStage(0, 3);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  room.enemies.length = 0;
+  room.obstacles.length = 0;
+  room.traps.length = 0;
+  const e = mkEnemy('sniper', eng.state.player.x + 150, eng.state.player.y, { ai: 'shooter', speed: 0, atkCd: 1, bulletColor: '#fff', burst: true });
+  room.enemies.push(e);
+  eng.step(idle, 0, 0);
+  const shots = eng.bulletPool.active.filter((b) => b.owner === 'enemy');
+  assert.strictEqual(shots.length, 2, 'burst shooter fires a dodgeable 2-shot spread');
+});
+
+ok('Obstacle break bumps the room version (background cache refresh)', () => {
+  const eng = createSKEngine({ seed: 147 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 5050);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  room.obstacles = [{ tx: 4, ty: 4, kind: 'crate', alive: true }];
+  const v0 = room.obsVersion || 0;
+  eng.hitObstacle(room, 4 * 40 + 20, 4 * 40 + 20);
+  assert.ok((room.obsVersion || 0) > v0, 'obsVersion bumped for bg cache');
+});

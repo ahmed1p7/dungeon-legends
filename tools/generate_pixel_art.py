@@ -792,6 +792,17 @@ BOSS_LIST = ['forest_warden', 'frozen_colossus', 'demon_lord', 'armored_king', '
 
 
 def make_biome_tiles(biome_spec):
+    """12 tiles per biome row:
+    0-3 clean floor variants (subtle detail only, no bright marks)
+    4 wall TOP surface (raised look)
+    5 wall FRONT face (north edge, with cap + shadow)
+    6 pillar (base + shaft + cap)
+    7 crate
+    8 door CLOSED (frame + bars)
+    9 door OPEN (frame + glowing opening)
+    10 wall top inner edge (corner shading)
+    11 soft shadow strip (for under-wall shading)
+    """
     f1, f2, f3, wt, wf, ac = [hex_c(biome_spec[k]) for k in ('f1', 'f2', 'f3', 'wt', 'wf', 'ac')]
     tiles = []
 
@@ -799,86 +810,139 @@ def make_biome_tiles(biome_spec):
         im = Image.new('RGBA', (16, 16), TRANS)
         return im, ImageDraw.Draw(im)
 
-    for idx, base in enumerate((f1, f2, f1)):
-        im, d = mk()
-        rect(d, 0, 0, 15, 15, base)
-        rect(d, 0, 0, 15, 0, shade(base, 1.09))
-        rect(d, 0, 15, 15, 15, shade(base, 0.88))
-        rect(d, 0, 0, 0, 15, shade(base, 1.04))
-        if idx == 1:
-            rect(d, 3, 4, 5, 6, shade(base, 0.88))
-            rect(d, 10, 10, 12, 11, shade(base, 1.1))
-        elif idx == 2:
-            rect(d, 2, 11, 4, 13, shade(f3, 1.0))
-            rect(d, 11, 3, 12, 4, shade(ac, 0.85))
-        tiles.append(im)
+    # 0: floor base — flat with 1px top-light / bottom-dark bevel, very calm
+    im, d = mk()
+    rect(d, 0, 0, 15, 15, f1)
+    rect(d, 0, 0, 15, 0, shade(f1, 1.06))
+    rect(d, 0, 15, 15, 15, shade(f1, 0.94))
+    rect(d, 0, 0, 0, 15, shade(f1, 1.02))
+    rect(d, 15, 0, 15, 15, shade(f1, 0.97))
+    tiles.append(im)
 
+    # 1: floor variant — faint darker speckle cluster (very low contrast)
+    im, d = mk()
+    rect(d, 0, 0, 15, 15, f1)
+    rect(d, 0, 0, 15, 0, shade(f1, 1.06))
+    rect(d, 0, 15, 15, 15, shade(f1, 0.94))
+    px(d, 5, 6, shade(f1, 0.93))
+    px(d, 11, 11, shade(f1, 0.94))
+    tiles.append(im)
+
+    # 2: floor variant — tiny faint crack (barely visible)
+    im, d = mk()
+    rect(d, 0, 0, 15, 15, f2)
+    rect(d, 0, 0, 15, 0, shade(f2, 1.06))
+    rect(d, 0, 15, 15, 15, shade(f2, 0.94))
+    rect(d, 4, 4, 7, 4, shade(f2, 0.95))
+    rect(d, 7, 4, 7, 7, shade(f2, 0.96))
+    tiles.append(im)
+
+    # 3: floor variant — single quiet seam line (short, soft)
     im, d = mk()
     rect(d, 0, 0, 15, 15, f3)
-    rect(d, 2, 2, 13, 13, shade(f3, 0.92))
-    rect(d, 6, 5, 8, 9, ac)
+    rect(d, 0, 0, 15, 0, shade(f3, 1.05))
+    rect(d, 0, 15, 15, 15, shade(f3, 0.95))
+    rect(d, 0, 8, 15, 8, shade(f3, 0.96))
     tiles.append(im)
 
+    # 4: wall TOP surface — solid slab with bevel edges (raised look)
     im, d = mk()
     rect(d, 0, 0, 15, 15, wt)
-    rect(d, 1, 1, 14, 14, shade(wt, 1.15))
-    rect(d, 2, 2, 13, 3, shade(wt, 1.38))
+    rect(d, 0, 0, 15, 1, shade(wt, 1.35))
+    rect(d, 0, 2, 15, 2, shade(wt, 1.12))
+    rect(d, 0, 14, 15, 15, shade(wt, 0.72))
+    rect(d, 0, 0, 1, 15, shade(wt, 1.15))
+    rect(d, 15, 0, 15, 15, shade(wt, 0.85))
+    rect(d, 3, 4, 5, 6, shade(wt, 0.88))
+    rect(d, 10, 9, 12, 11, shade(wt, 0.9))
     tiles.append(im)
 
+    # 5: wall FRONT face — bricks + top cap + bottom core shadow
     im, d = mk()
     rect(d, 0, 0, 15, 15, wf)
+    # top cap (the wall slab seen from above)
     rect(d, 0, 0, 15, 3, wt)
-    rect(d, 0, 4, 15, 5, shade(wf, 0.68))
-    rect(d, 0, 10, 15, 10, shade(wf, 0.74))
-    rect(d, 7, 5, 7, 10, shade(wf, 0.74))
-    rect(d, 3, 11, 3, 15, shade(wf, 0.74))
-    rect(d, 11, 11, 11, 15, shade(wf, 0.74))
+    rect(d, 0, 0, 15, 0, shade(wt, 1.3))
+    rect(d, 0, 3, 15, 3, shade(wt, 0.7))
+    # face bricks
+    rect(d, 0, 4, 15, 7, shade(wf, 1.18))
+    rect(d, 0, 8, 15, 11, wf)
+    rect(d, 0, 12, 15, 15, shade(wf, 0.86))
+    # mortar seams
+    rect(d, 0, 7, 15, 7, shade(wf, 0.68))
+    rect(d, 0, 11, 15, 11, shade(wf, 0.68))
+    rect(d, 5, 4, 5, 7, shade(wf, 0.72))
+    rect(d, 11, 8, 11, 11, shade(wf, 0.72))
+    rect(d, 3, 12, 3, 15, shade(wf, 0.72))
+    # bottom core shadow (wall meets floor)
+    rect(d, 0, 15, 15, 15, shade(wf, 0.5))
     tiles.append(im)
 
+    # 6: pillar — base, shaft with highlight, cap
     im, d = mk()
     rect(d, 0, 0, 15, 15, f1)
-    rect(d, 2, 1, 13, 14, wf)
-    rect(d, 2, 0, 13, 5, wt)
-    rect(d, 4, 2, 11, 4, ac)
+    rect(d, 3, 13, 12, 15, shade(hex_c('#2a2a34'), 1.0))
+    rect(d, 4, 2, 11, 13, shade(wt, 1.45))
+    rect(d, 4, 2, 6, 13, shade(wt, 1.75))
+    rect(d, 3, 1, 12, 3, shade(wt, 1.9))
+    rect(d, 3, 12, 12, 13, shade(wt, 1.0))
+    rect(d, 11, 4, 11, 12, shade(wt, 1.1))
     tiles.append(im)
 
+    # 7: crate — wood with dark outline + cross braces
     im, d = mk()
     rect(d, 0, 0, 15, 15, f1)
-    rect(d, 2, 2, 13, 13, hex_c('#8f5c30'))
-    rect(d, 3, 3, 12, 12, hex_c('#bd7d3e'))
-    rect(d, 2, 7, 13, 8, hex_c('#6e4422'))
-    rect(d, 7, 2, 8, 13, hex_c('#6e4422'))
-    px(d, 3, 3, hex_c('#ffd29d'))
+    rect(d, 1, 1, 14, 14, hex_c('#9c6234'))
+    rect(d, 1, 1, 14, 1, hex_c('#5b3a1e'))
+    rect(d, 1, 14, 14, 14, hex_c('#5b3a1e'))
+    rect(d, 1, 1, 1, 14, hex_c('#5b3a1e'))
+    rect(d, 14, 1, 14, 14, hex_c('#5b3a1e'))
+    rect(d, 1, 7, 14, 8, hex_c('#6e4422'))
+    rect(d, 7, 1, 8, 14, hex_c('#6e4422'))
+    rect(d, 2, 2, 5, 4, hex_c('#bd7d3e'))
+    px(d, 3, 3, hex_c('#c9924e'))
     tiles.append(im)
 
-    im, d = mk()
-    rect(d, 0, 0, 15, 15, shade(f1, 1.15))
-    rect(d, 0, 0, 2, 15, wt)
-    rect(d, 13, 0, 15, 15, wt)
-    rect(d, 5, 4, 10, 11, shade(ac, 0.85))
-    tiles.append(im)
-
+    # 8: door CLOSED — stone frame + red bars
     im, d = mk()
     rect(d, 0, 0, 15, 15, wf)
-    rect(d, 1, 1, 14, 14, hex_c('#4c3930'))
-    for bx in (3, 7, 11):
-        rect(d, bx, 1, bx + 1, 14, hex_c('#c4cedb'))
-    rect(d, 6, 6, 9, 9, hex_c('#ff4242'))
-    px(d, 7, 7, WHITE)
+    rect(d, 0, 0, 15, 2, wt)
+    rect(d, 1, 3, 14, 14, hex_c('#1a1420'))
+    rect(d, 1, 3, 2, 14, shade(wf, 1.3))
+    rect(d, 13, 3, 14, 14, shade(wf, 1.3))
+    rect(d, 1, 3, 14, 3, shade(wf, 1.3))
+    for bx in (4, 7, 10):
+        rect(d, bx, 4, bx + 1, 13, hex_c('#c23b4e'))
+    rect(d, 1, 13, 14, 14, shade(wf, 0.6))
     tiles.append(im)
 
+    # 9: door OPEN — frame + glowing opening
     im, d = mk()
-    oval(d, 1, 1, 14, 14, ac)
-    oval(d, 3, 3, 12, 12, WHITE)
-    oval(d, 5, 5, 10, 10, ac)
+    rect(d, 0, 0, 15, 15, wf)
+    rect(d, 0, 0, 15, 2, wt)
+    rect(d, 1, 3, 14, 14, hex_c('#0e1120'))
+    rect(d, 1, 3, 2, 14, shade(wf, 1.3))
+    rect(d, 13, 3, 14, 14, shade(wf, 1.3))
+    rect(d, 1, 3, 14, 3, shade(wf, 1.3))
+    oval(d, 3, 5, 12, 13, hex_c('#2ea0a8'))
+    oval(d, 5, 7, 10, 12, hex_c('#7ef0ff'))
+    px(d, 6, 8, WHITE)
+    rect(d, 1, 13, 14, 14, shade(wf, 0.6))
     tiles.append(im)
 
+    # 10: wall top inner edge — corner shading for side walls
     im, d = mk()
-    rect(d, 0, 0, 15, 15, f1)
-    rect(d, 4, 8, 6, 12, ac)
-    rect(d, 8, 5, 10, 12, shade(ac, 1.25))
-    rect(d, 11, 9, 13, 12, shade(ac, 0.85))
-    px(d, 9, 5, WHITE)
+    rect(d, 0, 0, 15, 15, wt)
+    rect(d, 0, 0, 15, 1, shade(wt, 1.3))
+    rect(d, 13, 0, 15, 15, shade(wt, 0.78))
+    rect(d, 0, 14, 15, 15, shade(wt, 0.72))
+    rect(d, 12, 4, 13, 12, shade(wt, 0.88))
+    tiles.append(im)
+
+    # 11: soft shadow strip (semi-transparent) — drawn on floor under walls
+    im, d = mk()
+    rect(d, 0, 0, 15, 15, (0, 0, 0, 70))
+    rect(d, 0, 0, 15, 4, (0, 0, 0, 30))
     tiles.append(im)
 
     return tiles
@@ -1251,16 +1315,22 @@ def build_all():
     hero_sheet.save(os.path.join(OUT_DIR, 'sk_heroes.png'))
     manifest['sheets']['sk_heroes'] = 'assets/pixel/sheets/sk_heroes.png'
 
-    # 2. Enemies (2 per row, 2 animation frames each)
+    # 2. Enemies (2 per row, 4 animation frames each: 0/1 idle, 2/3 walk-step)
     en_rows = (len(ENEMY_LIST) + 1) // 2
-    en_sheet = Image.new('RGBA', (32 * 4, 32 * en_rows), TRANS)
+    en_sheet = Image.new('RGBA', (32 * 8, 32 * en_rows), TRANS)
     for i, eid in enumerate(ENEMY_LIST):
-        col = (i % 2) * 2
+        base_x = (i % 2) * 4 * 32
         er = i // 2
         frames = []
-        for f in range(2):
-            en_sheet.paste(make_enemy(eid, f), ((col + f) * 32, er * 32))
-            frames.append([(col + f) * 32, er * 32, 32, 32])
+        for f in range(4):
+            cell = make_enemy(eid, f % 2)
+            if f >= 2:
+                # walk step: whole sprite drops 1px toward the ground
+                shifted = Image.new('RGBA', (32, 32), TRANS)
+                shifted.paste(cell, (0, 1), cell)
+                cell = shifted
+            en_sheet.paste(cell, (base_x + f * 32, er * 32))
+            frames.append([base_x + f * 32, er * 32, 32, 32])
         manifest['sprites']['enemy_' + eid] = {'sheet': 'sk_enemies', 'frames': frames, 'w': 32, 'h': 32}
     en_sheet.save(os.path.join(OUT_DIR, 'sk_enemies.png'))
     manifest['sheets']['sk_enemies'] = 'assets/pixel/sheets/sk_enemies.png'

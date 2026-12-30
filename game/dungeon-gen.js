@@ -77,6 +77,7 @@
         waveIdx: 0,
         waveDelay: 0,
         spawnQueue: [],
+        obsVersion: 0,
         slippery: slippery,
         dark: false,
         gate: false,
@@ -212,12 +213,21 @@
         add(cMid - 2, r.rows - 4, 'crate'); add(cMid + 3, 3, 'barrel');
         add(cMid + 5, rMid, 'crate');
       } else {
-        // Scatter
+        // Cover clusters: two symmetric groups of 2-3 props per quadrant pair
         const n = Math.round((3 + rng.int(0, 3)) * density);
         for (let i = 0; i < n; i++) {
           const tx = rng.int(3, r.cols - 4);
           const ty = rng.int(3, r.rows - 4);
           add(tx, ty, rng.pick(['pillar', 'crate', 'crate', 'barrel']));
+        }
+        // symmetric cover pair near the center line
+        const kindA = rng.pick(['crate', 'barrel', 'pillar']);
+        add(cMid - 4, rMid - 3, kindA);
+        add(cMid + 4, rMid + 3, kindA);
+        if (rng.chance(0.5)) {
+          const kindB = rng.pick(['crate', 'pillar']);
+          add(cMid - 6, rMid + 2, kindB);
+          add(cMid + 6, rMid - 2, kindB);
         }
       }
       r.obstacles = obs;
@@ -250,8 +260,8 @@
         else waveCount = rng.int(1, 3);
         const waves = [];
         for (let w = 0; w < waveCount; w++) {
-          const baseCount = r.type === 'challenge' ? 5 : 3;
-          const n = Math.min(8, baseCount + Math.floor(stageNum / 2) + worldScale + (w > 0 ? 1 : 0));
+          const baseCount = r.type === 'challenge' ? 5 : (stageNum >= 3 ? 4 : 3);
+          const n = Math.min(9, baseCount + Math.floor(stageNum / 2) + worldScale + (w > 0 ? 1 : 0));
           const eliteChance = r.type === 'challenge'
             ? 0.5
             : (stageNum >= 2 ? 0.10 + stageNum * 0.05 + worldScale * 0.05 : 0);
