@@ -63,6 +63,9 @@
     const state = {
       scene: 'hub', // 'hub' | 'dungeon' | 'gameover' | 'victory'
       paused: false,
+      mode: 'stages', // 'stages' | 'endless' | 'bossrush' | 'timerace' | 'daily' | 'weekly' | 'towerdef' | 'nightmare' | 'onelife' | 'duel'
+      endlessWave: 0,
+      crystal: null,
       worldIdx: 0,
       stageNum: 1,
       biomeIdx: 0, // alias of worldIdx (kept for co-op / renderer compatibility)
@@ -159,7 +162,10 @@
 
     /* Global difficulty: grows with world, stage and New Game+ */
     function difficultyScale() {
-      return 1 + state.worldIdx * 0.32 + (state.stageNum - 1) * 0.09 + state.newGamePlus * 0.45;
+      let scale = 1 + state.worldIdx * 0.32 + (state.stageNum - 1) * 0.09 + state.newGamePlus * 0.45;
+      if (state.mode === 'nightmare') scale *= 1.6;
+      if (state.mode === 'endless') scale += state.endlessWave * 0.12;
+      return scale;
     }
 
     function initPlayer(heroId, upgrades, petId, loadout, skinId, cosmetics, meta) {
@@ -261,6 +267,9 @@
       state.buffChoices = null;
       state.pendingAdvance = false;
       state.timeField = 0;
+      state.mode = 'stages';
+      state.endlessWave = 0;
+      state.crystal = null;
       state.scene = 'hub';
       state.paused = false;
       state.runGems = 0;
@@ -271,6 +280,11 @@
     }
 
     function startRun(heroId, upgrades, petId, startWorldIdx, ngPlus, bonusBuff, customSeed, loadout, skinId, cosmetics, meta) {
+      state.mode = (meta && meta.mode) || 'stages';
+      state.challengeKey = (meta && meta.challengeKey) || null;
+      state.dailyDone = !!(meta && meta.challengeDone);
+      state.endlessWave = 0;
+      state.crystal = null;
       state.newGamePlus = ngPlus || 0;
       state.kills = 0;
       state.runCoins = 0;
@@ -285,7 +299,45 @@
       state.seed = Number.isFinite(customSeed) ? customSeed : Math.floor(Math.random() * 999999);
       initPlayer(heroId, upgrades, petId, loadout, skinId, cosmetics, meta);
       if (bonusBuff) applyBuffImmediate(bonusBuff);
-      enterStage(startWorldIdx || 0, 1);
+      if (state.mode === 'endless' || state.mode === 'towerdef') {
+        enterArena();
+      } else {
+        enterStage((meta && meta.startWorld) || startWorldIdx || 0, 1);
+      }
+    }
+
+    /* Single-arena room for endless waves & tower defense */
+    function enterArena() {
+      state.dungeon = generateDungeon({
+        seed: state.seed + 4242,
+        biomeIdx: state.worldIdx,
+        stageNum: state.stageNum,
+        trapKinds: Data.getBiome(state.worldIdx).trapKinds,
+        roomCount: 1
+      });
+      // Flatten to one big arena
+      const arena = state.dungeon.rooms[0];
+      arena.type = 'arena';
+      arena.cols = 30; arena.rows = 16;
+      arena.w = arena.cols * TILE; arena.h = arena.rows * TILE;
+      arena.size = 'large'; arena.shape = 'wide';
+      arena.doors = { N: false, S: false, E: false, W: false };
+      arena.neighbors = {};
+      arena.obstacles = arena.obstacles.filter(function (o) { return o.tx > 2 && o.tx < arena.cols - 3; });
+      arena.slippery = !!Data.getBiome(state.worldIdx).slippery;
+      state.scene = 'dungeon';
+      state.paused = false;
+      loadRoom(0, null);
+      arena.locked = true;
+      arena.waveIdx = 0;
+      arena.waveDelay = 40;
+      arena.waves = [];
+      if (state.mode === 'towerdef') {
+        state.crystal = { x: arena.w / 2, y: arena.h / 2, hp: 40, maxHp: 40, r: 20 };
+      }
+      const b = Data.getBiome(state.worldIdx);
+      showBanner(state.mode === 'towerdef' ? 'TOWER DEFENSE' : 'ENDLESS WAVES', b.nameAr, 100);
+      bus.emit('scene', { scene: 'dungeon', biome: b });
     }
 
     function applyBuffImmediate(buffId) {
@@ -340,6 +392,35 @@
     function goToNextStage() {
       state.stagesCleared++;
       bus.emit('stageCompleted', { worldIdx: state.worldIdx, stageNum: state.stageNum, stagesCleared: state.stagesCleared });
+
+      // Boss rush: cycle boss stages across all worlds until 8 bosses fall
+      if (state.mode === 'bossrush') {
+        if (state.stagesCleared >= 8) {
+          finishVictory();
+          return;
+        }
+        enterStage(state.stagesCleared % Data.BIOMES.length, 5);
+        return;
+      }
+
+      // Daily / weekly challenges: 3 stages, reward once per period
+      if ((state.mode === 'daily' || state.mode === 'weekly') && state.stageNum >= 3) {
+        finishVictory();
+        return;
+      }
+
+      // Time race: 3 stages against the clock
+      if (state.mode === 'timerace') {
+        if (state.stageNum >= 3) {
+          const bonus = state.runTime < 240 ? 25 : state.runTime < 360 ? 12 : 5;
+          state.runGems += bonus;
+          finishVictory();
+          return;
+        }
+        enterStage(state.worldIdx, state.stageNum + 1);
+        return;
+      }
+
       if (state.stageNum < STAGES_PER_WORLD) {
         enterStage(state.worldIdx, state.stageNum + 1);
         return;
@@ -348,9 +429,19 @@
         enterStage(state.worldIdx + 1, 1);
         return;
       }
+      finishVictory();
+    }
+
+    function finishVictory() {
+      // Daily / weekly challenge completion rewards (once per period; sk-game persists)
+      if ((state.mode === 'daily' || state.mode === 'weekly') && !state.dailyDone) {
+        state.runGems += state.mode === 'daily' ? 15 : 40;
+        state.dailyDone = true;
+        bus.emit('challengeCompleted', { mode: state.mode, key: state.challengeKey });
+      }
       state.scene = 'victory';
       bus.emit('sfx', 'victory');
-      bus.emit('victory', { kills: state.kills, coins: state.runCoins, gems: state.runGems, time: state.runTime, bossKills: state.bossKills, ngPlus: state.newGamePlus, roomsCleared: state.roomsCleared, stagesCleared: state.stagesCleared });
+      bus.emit('victory', { kills: state.kills, coins: state.runCoins, gems: state.runGems, time: state.runTime, bossKills: state.bossKills, ngPlus: state.newGamePlus, roomsCleared: state.roomsCleared, stagesCleared: state.stagesCleared, endlessWave: state.endlessWave, mode: state.mode });
     }
 
     /* Pick 1 of 3 buffs after every 2 completed stages (before entering the next one) */
@@ -428,7 +519,7 @@
         r: Math.round(def.radius * (isElite ? (isMini ? 1.7 : 1.3) : 1)),
         hp: hp, maxHp: hp,
         shield: Math.round((def.shield || 0) * eliteMul),
-        dmg: def.dmg + (isElite ? 1 : 0) + (scale >= 1.7 ? 1 : 0),
+        dmg: def.dmg + (isElite ? 1 : 0) + (scale >= 1.7 ? 1 : 0) + (state.mode === 'nightmare' ? 1 : 0),
         speed: def.speed * (isElite ? 1.05 : 1),
         color: def.color,
         bulletColor: def.bulletColor || '#ff6e40',
@@ -469,6 +560,27 @@
 
     function startWave(room) {
       const b = Data.getBiome(state.biomeIdx);
+      if (room.type === 'arena') {
+        // Procedural arena wave: grows with the wave counter
+        state.endlessWave++;
+        const n = Math.min(10, 3 + Math.floor(state.endlessWave / 2));
+        const eliteChance = Math.min(0.6, state.endlessWave * 0.06);
+        const mini = state.endlessWave > 0 && state.endlessWave % 5 === 0;
+        room.spawnQueue = [];
+        for (let i = 0; i < n; i++) {
+          room.spawnQueue.push({
+            type: b.enemies[rng.int(0, b.enemies.length - 1)],
+            elite: rng.chance(eliteChance),
+            mini: mini && i === 0,
+            x: rng.range(TILE + 70, room.w - TILE - 70),
+            y: rng.range(TILE + 70, room.h - TILE - 70),
+            timer: 40 + i * 6
+          });
+        }
+        showBanner('WAVE ' + state.endlessWave, 'الموجة ' + state.endlessWave, 60);
+        bus.emit('sfx', 'wave');
+        return;
+      }
       const wave = room.waves[room.waveIdx] || [];
       room.spawnQueue = wave.map(function (entry, i) {
         return {
@@ -664,7 +776,7 @@
       spawnParticles(p.x, p.y, '#ff425e', 8, 3, 4);
 
       if (p.hp <= 0) {
-        if (p.extraLives > 0) {
+        if (p.extraLives > 0 && state.mode !== 'onelife') {
           p.extraLives--;
           p.hp = Math.ceil(p.maxHp * 0.6);
           p.armor = p.maxArmor;
@@ -675,7 +787,7 @@
         } else {
           state.scene = 'gameover';
           bus.emit('sfx', 'defeat');
-          bus.emit('gameover', { kills: state.kills, coins: state.runCoins, gems: state.runGems, time: state.runTime, bossKills: state.bossKills, worldIdx: state.worldIdx, stageNum: state.stageNum, roomsCleared: state.roomsCleared, stagesCleared: state.stagesCleared });
+          bus.emit('gameover', { kills: state.kills, coins: state.runCoins, gems: state.runGems, time: state.runTime, bossKills: state.bossKills, worldIdx: state.worldIdx, stageNum: state.stageNum, roomsCleared: state.roomsCleared, stagesCleared: state.stagesCleared, endlessWave: state.endlessWave, mode: state.mode });
         }
       }
     }
@@ -779,7 +891,7 @@
       if (rng.chance(0.55) || e.isBoss) {
         state.orbs.push({ kind: 'energy', x: e.x + rng.range(-14, 14), y: e.y + rng.range(-14, 14), val: e.isBoss ? 40 : 10, life: 600 });
       }
-      if (rng.chance(0.14) || e.isBoss) {
+      if ((rng.chance(0.14) || e.isBoss) && state.mode !== 'onelife') {
         state.orbs.push({ kind: 'heart', x: e.x + rng.range(-12, 12), y: e.y + rng.range(-12, 12), val: e.isBoss ? 3 : 1, life: 600 });
       }
       // Thieves drop what they stole — double
@@ -1327,8 +1439,13 @@
         return;
       }
 
-      const d = dist(e.x, e.y, p.x, p.y);
-      const a = Math.atan2(p.y - e.y, p.x - e.x);
+      let tx = p.x, ty = p.y;
+      if (state.mode === 'towerdef' && state.crystal && state.crystal.hp > 0) {
+        tx = state.crystal.x;
+        ty = state.crystal.y;
+      }
+      const d = dist(e.x, e.y, tx, ty);
+      const a = Math.atan2(ty - e.y, tx - e.x);
 
       if (e.ai === 'bomber') {
         // Rushes the player, fuses up close, then explodes
@@ -1458,6 +1575,19 @@
       collideObstacles(room, e);
 
       // Contact damage
+      if (state.mode === 'towerdef' && state.crystal && state.crystal.hp > 0 && d < e.r + state.crystal.r) {
+        state.crystal.hp -= e.dmg;
+        spawnParticles(state.crystal.x, state.crystal.y, '#42f5ff', 8, 3, 4);
+        addShake(4, 6);
+        bus.emit('sfx', 'hurt');
+        if (state.crystal.hp <= 0) {
+          state.crystal.hp = 0;
+          state.scene = 'gameover';
+          bus.emit('sfx', 'defeat');
+          bus.emit('gameover', { kills: state.kills, coins: state.runCoins, gems: state.runGems, time: state.runTime, bossKills: state.bossKills, worldIdx: state.worldIdx, stageNum: state.stageNum, roomsCleared: state.roomsCleared, stagesCleared: state.stagesCleared, endlessWave: state.endlessWave, crystalDestroyed: true });
+        }
+        return;
+      }
       if (e.ai !== 'bomber' && d < e.r + p.r) {
         damagePlayer(e.dmg);
         if (state.secondSkill === 'thorns') damageEnemy(e, 2, false);
@@ -1597,6 +1727,12 @@
       }
 
       if (room.enemies.length === 0 && room.spawnQueue.length === 0) {
+        if (room.type === 'arena') {
+          // Endless / tower defense: waves never stop, difficulty climbs
+          room.waveDelay = 60;
+          bus.emit('sfx', 'wave');
+          return;
+        }
         if (room.waves.length === 0) return; // boss rooms unlock via onEnemyDeath
         if (room.waveIdx < room.waves.length - 1) {
           room.waveIdx++;
@@ -1906,7 +2042,7 @@
 
       // Shield regen after 4s out of combat hits (Soul Knight core mechanic)
       if (p.armorDelay > 0) p.armorDelay--;
-      else if (p.armor < p.maxArmor && state.tick % 24 === 0) {
+      else if (state.mode !== 'onelife' && p.armor < p.maxArmor && state.tick % 24 === 0) {
         p.armor++;
         spawnParticles(p.x, p.y, '#9ab6cf', 4, 2, 3);
       }
@@ -2167,6 +2303,18 @@
         }
 
         if (b.owner === 'enemy') {
+          if (state.mode === 'towerdef' && state.crystal && state.crystal.hp > 0 && dist(b.x, b.y, state.crystal.x, state.crystal.y) < state.crystal.r + b.r) {
+            state.crystal.hp -= b.dmg;
+            spawnParticles(state.crystal.x, state.crystal.y, '#42f5ff', 6, 3, 3);
+            if (state.crystal.hp <= 0) {
+              state.crystal.hp = 0;
+              state.scene = 'gameover';
+              bus.emit('sfx', 'defeat');
+              bus.emit('gameover', { kills: state.kills, coins: state.runCoins, gems: state.runGems, time: state.runTime, bossKills: state.bossKills, worldIdx: state.worldIdx, stageNum: state.stageNum, roomsCleared: state.roomsCleared, stagesCleared: state.stagesCleared, endlessWave: state.endlessWave, crystalDestroyed: true });
+            }
+            bulletPool.releaseAt(idx);
+            return;
+          }
           if (dist(b.x, b.y, p.x, p.y) < p.r + b.r) {
             damagePlayer(b.dmg);
             bulletPool.releaseAt(idx);
@@ -2304,7 +2452,7 @@
       bulletPool, particlePool, textPool,
       currentRoom, enterHub, startRun, enterStage, enterBiome, advanceStage, goToNextStage, loadRoom,
       step, pickBuff, doInteract, damagePlayer, damageEnemy,
-      startWave, dropRewardBurst, hitObstacle, explodeBomber, updateWaves, hasLineOfSight, acquireTarget, tapAim, checkGate, rollRoomEvent
+      startWave, dropRewardBurst, hitObstacle, explodeBomber, updateWaves, hasLineOfSight, acquireTarget, tapAim, checkGate, rollRoomEvent, enterArena
     };
   }
 

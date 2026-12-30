@@ -662,3 +662,19 @@ html, body { margin: 0; padding: 0; background: #0e1120; overscroll-behavior: no
 .sk-skill-hero { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
 .sk-skill-hero canvas { image-rendering: pixelated; }
 .sk-skill-hero small { display: block; color: #a5b4cf; }
+
+/* ================= Mode cards ================= */
+.sk-mode-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #232842;
+  border: 2px solid #3c4566;
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  cursor: pointer;
+  transition: border-color 0.1s, background 0.1s, transform 0.05s;
+}
+.sk-mode-card:hover { border-color: var(--sk-gold); background: #2d3458; transform: translateX(-2px); }
+.sk-mode-go { color: var(--sk-gold); font-weight: 900; font-size: 16px; }

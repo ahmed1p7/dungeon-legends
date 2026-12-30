@@ -368,6 +368,29 @@
       ctx.globalAlpha = 1;
     });
 
+    // 6b. Tower-defense crystal
+    if (st.crystal) {
+      const c = st.crystal;
+      const pulse = 1 + Math.sin(st.tick * 0.1) * 0.06;
+      ctx.fillStyle = 'rgba(66, 245, 255, 0.15)';
+      ctx.beginPath(); ctx.arc(c.x, c.y, 34 * pulse, 0, Math.PI * 2); ctx.fill();
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.fillStyle = c.hp > c.maxHp * 0.4 ? '#42f5ff' : '#ff5252';
+      ctx.beginPath();
+      ctx.moveTo(0, -26); ctx.lineTo(14, 0); ctx.lineTo(0, 26); ctx.lineTo(-14, 0);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#e0fcff';
+      ctx.beginPath();
+      ctx.moveTo(0, -26); ctx.lineTo(14, 0); ctx.lineTo(0, 0);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(c.x - 26, c.y - 40, 52, 6);
+      ctx.fillStyle = '#42f5ff';
+      ctx.fillRect(c.x - 26, c.y - 40, 52 * Math.max(0, c.hp / c.maxHp), 6);
+    }
+
     // 7. Pet & Turrets
     if (st.pet) {
       const pm = Art && Art.sprite(st.pet.skinKey || ('pet_' + st.pet.id));

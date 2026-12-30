@@ -262,6 +262,56 @@
     return true;
   }
 
+  /* ---------------- Game modes (الأوضاع) ---------------- */
+
+  function hashStr2(str) {
+    let h = 0;
+    for (let i = 0; i < str.length; i++) { h = (h * 31 + str.charCodeAt(i)) | 0; }
+    return Math.abs(h);
+  }
+
+  const MODES = [
+    { id: 'stages',   icon: '🗺', nameAr: 'الجولة الكلاسيكية',   nameEn: 'Classic Run',    descAr: '8 عوالم × 5 مراحل — اللعب الأساسي', descEn: '8 worlds × 5 stages' },
+    { id: 'endless',  icon: '♾', nameAr: 'موجات بلا نهاية',     nameEn: 'Endless Waves',  descAr: 'موجات تتصاعد بلا توقف — اصمد أطول فترة', descEn: 'Survive escalating waves' },
+    { id: 'bossrush', icon: '👑', nameAr: 'تتابع الزعماء',        nameEn: 'Boss Rush',      descAr: '8 زعماء متتاليين واحد بعد الآخر', descEn: '8 bosses back to back' },
+    { id: 'timerace', icon: '⏱', nameAr: 'سباق الوقت',          nameEn: 'Time Race',      descAr: 'أكمل 3 مراحل بأسرع وقت — جواهر حسب سرعتك', descEn: '3 stages vs the clock' },
+    { id: 'daily',    icon: '📅', nameAr: 'تحدي اليوم',          nameEn: 'Daily Challenge', descAr: 'بذرة ثابتة تتغير يومياً + قدرة عشوائية — 15◆', descEn: 'New seed daily — 15 gems' },
+    { id: 'weekly',   icon: '🗓', nameAr: 'تحدي الأسبوع',        nameEn: 'Weekly Challenge', descAr: 'أصعب وبذرة أسبوعية — 40◆', descEn: 'Harder weekly seed — 40 gems' },
+    { id: 'towerdef', icon: '🏰', nameAr: 'دفاع عن البلورة',     nameEn: 'Crystal Defense', descAr: 'احمِ البلورة من موجات لا تتوقف', descEn: 'Protect the crystal' },
+    { id: 'nightmare', icon: '😈', nameAr: 'الكابوس',            nameEn: 'Nightmare',      descAr: 'أعداء أقوى بـ60% وضرر +1', descEn: '60% stronger enemies' },
+    { id: 'onelife',  icon: '💀', nameAr: 'حياة واحدة',          nameEn: 'One Life',       descAr: 'بلا درع متجدد وبلا قلوب', descEn: 'No regen, no hearts' },
+    { id: 'duel',     icon: '⚔', nameAr: 'مبارزة (شبكة)',       nameEn: 'Duel (LAN)',     descAr: 'تتطلب خادم مبارزة فعلي — تظهر تلقائياً عند توفره', descEn: 'Requires a duel-capable server', needsServer: true }
+  ];
+
+  function openModes() {
+    const body = $('sk-modes-body');
+    if (!body) return;
+    const today = Daily.dayKey();
+    const week = Daily.weekKey();
+    const dailyDone = Save.data.dailyChallengeDone === today;
+    const weeklyDone = Save.data.weeklyChallengeDone === week;
+    body.innerHTML = MODES.filter(function (m) {
+      return !m.needsServer || (DL.SKServerInfo && DL.SKServerInfo.duelCapable);
+    }).map(function (m) {
+      const done = (m.id === 'daily' && dailyDone) || (m.id === 'weekly' && weeklyDone);
+      return '<div class="sk-mode-card" data-mode="' + m.id + '">' +
+        '<span class="sk-quest-ico">' + m.icon + '</span>' +
+        '<div class="sk-quest-info"><b>' + esc(tr(m.nameAr, m.name)) + '</b>' +
+        '<small>' + esc(tr(m.descAr, m.descEn)) + '</small></div>' +
+        (done
+          ? '<span class="sk-quest-reward">✓ ' + tr('أُكمل اليوم', 'Done') + '</span>'
+          : '<span class="sk-mode-go">▶</span>') +
+        '</div>';
+    }).join('');
+    body.querySelectorAll('.sk-mode-card').forEach(function (card) {
+      card.addEventListener('click', function () {
+        closeModal('sk-modal-modes');
+        if (DL.SKGameAPI && DL.SKGameAPI.startMode) DL.SKGameAPI.startMode(card.getAttribute('data-mode'));
+      });
+    });
+    openModal('sk-modal-modes');
+  }
+
   /* ---------------- Skill tree (شجرة المهارات) ---------------- */
 
   function openSkillTree(heroId) {
@@ -831,6 +881,7 @@
     on('sk-btn-ach-close', function () { closeModal('sk-modal-achievements'); });
     on('sk-btn-wk-close', function () { closeModal('sk-modal-workshop'); });
     on('sk-btn-skills-close', function () { closeModal('sk-modal-skills'); });
+    on('sk-btn-modes-close', function () { closeModal('sk-modal-modes'); });
     on('sk-btn-tutorial-skip', skipTutorial);
   }
 
@@ -842,6 +893,9 @@
     openAchievements: openAchievements,
     openWorkshop: openWorkshop,
     openSkillTree: openSkillTree,
+    openModes: openModes,
+    hashSeed: hashStr2,
+    MODES: MODES,
     ensureQuests: ensureQuests,
     progress: questProgress,
     claimQuest: claimQuest,

@@ -86,6 +86,20 @@
     return n.getFullYear() + '-' + pad2(n.getMonth() + 1) + '-' + pad2(n.getDate());
   }
 
+  /* مفتاح الأسبوع المحلي YYYY-Www */
+  function weekKey(nowMs) {
+    const t = now(nowMs);
+    const d = new Date(t);
+    const target = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    const dayNum = (target.getDay() + 6) % 7;
+    target.setDate(target.getDate() - dayNum + 3); // Thursday of this ISO week
+    const firstThursday = new Date(target.getFullYear(), 0, 4);
+    const fDayNum = (firstThursday.getDay() + 6) % 7;
+    firstThursday.setDate(firstThursday.getDate() - fDayNum + 3);
+    const week = 1 + Math.round((target - firstThursday) / (7 * 86400000));
+    return target.getFullYear() + '-W' + (week < 10 ? '0' + week : week);
+  }
+
   /* فارق الأيام بين مفتاحي تاريخ محليين (سالب/موجب/صفر) */
   function dayDiff(a, b) {
     if (!a || !b) return null;
@@ -209,6 +223,7 @@
 
     now: now,
     dayKey: dayKey,
+    weekKey: weekKey,
     dayDiff: dayDiff,
 
     streakInfo: streakInfo,

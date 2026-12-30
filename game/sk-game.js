@@ -18,6 +18,7 @@
   const SKUI = DL.SKUI;
   // Bridge used by SKUI (hero change inside the shop refreshes hub/menu art)
   DL.SKGameAPI = {
+    startMode: startMode,
     onHeroChanged: function () {
       applyI18n();
       if (engine && engine.state.scene === 'hub') {
@@ -51,6 +52,7 @@
       skipTraining: 'Skip Training ⏭',
       aimMode: 'Aiming', aimAuto: 'Auto', aimSemi: 'Semi (stick)', aimManual: 'Manual',
       trialActive: 'Free trial — one stage only!', trialEnded: 'Trial over — unlock the hero to keep playing!',
+      duelReady: 'Duel server available!', modesTitle: 'Game Modes', waveLbl: 'Wave',
       skillTree: 'Skill Tree', heroLv: 'Level', buyNode: 'Upgrade', skillSecond: 'Passive skill',
       navWeapons: 'Weapons', navSkins: 'Skins', navHeroes: 'Heroes', navQuests: 'Quests',
       navAch: 'Achievements', navWorkshop: 'Workshop', navDaily: 'Daily'
@@ -77,6 +79,7 @@
       skipTraining: 'تخطي التدريب ⏭',
       aimMode: 'التصويب', aimAuto: 'تلقائي', aimSemi: 'نصف تلقائي', aimManual: 'يدوي',
       trialActive: 'تجربة مجانية — مرحلة واحدة فقط!', trialEnded: 'انتهت التجربة — أزلق البطل للاستمرار!',
+      duelReady: 'خادم المبارزة متاح!', modesTitle: 'الأوضاع', waveLbl: 'الموجة',
       skillTree: 'شجرة المهارات', heroLv: 'المستوى', buyNode: 'ترقية', skillSecond: 'مهارة سلبية',
       navWeapons: 'الأسلحة', navSkins: 'السكنات', navHeroes: 'الأبطال', navQuests: 'المهام',
       navAch: 'الإنجازات', navWorkshop: 'الورشة', navDaily: 'اليومي'
@@ -278,6 +281,9 @@
     engine.bus.on('victory', function (stats) {
       Save.recordRun({ kills: stats.kills, coins: stats.coins, gems: stats.gems, time: stats.time, bossKills: stats.bossKills, won: true, roomsCleared: stats.roomsCleared, stagesCleared: stats.stagesCleared });
       Save.addHeroXp(engine.state.player.heroId, stats.kills * 2 + stats.stagesCleared * 25);
+      if (engine.state.mode === 'daily' && engine.state.challengeKey) Save.data.dailyChallengeDone = engine.state.challengeKey;
+      if (engine.state.mode === 'weekly' && engine.state.challengeKey) Save.data.weeklyChallengeDone = engine.state.challengeKey;
+      if (engine.state.challengeKey) Save.save();
       startConfetti();
       SKUI.refreshCurrencies();
       showEndOverlay('victory', stats);
@@ -295,6 +301,43 @@
       }
     });
     return engine;
+  }
+
+  function startMode(modeId) {
+    Audio.unlock();
+    Audio.playSfx('click');
+    const eng = ensureEngine();
+    showSKScreen('screen-sk-play');
+    resizeCanvas();
+    eng.state.autoAim = Save.data.settings.autoAim;
+    eng.state.shakeEnabled = Save.data.settings.shake;
+    eng.state.aimMode = Save.data.settings.aimMode || 'auto';
+    const meta = buildMeta(Save.data.selectedHero);
+    meta.mode = modeId;
+    let bonusBuff = null;
+    let customSeed;
+    if (modeId === 'daily') {
+      const key = Daily.dayKey();
+      meta.challengeKey = key;
+      meta.challengeDone = Save.data.dailyChallengeDone === key;
+      customSeed = SKUI.hashSeed('daily-' + key);
+      bonusBuff = Data.BUFFS[SKUI.hashSeed('buff-' + key) % Data.BUFFS.length].id;
+      meta.startWorld = SKUI.hashSeed('world-' + key) % Data.BIOMES.length;
+    } else if (modeId === 'weekly') {
+      const key = Daily.weekKey();
+      meta.challengeKey = key;
+      meta.challengeDone = Save.data.weeklyChallengeDone === key;
+      customSeed = SKUI.hashSeed('weekly-' + key);
+      bonusBuff = Data.BUFFS[SKUI.hashSeed('wbuff-' + key) % Data.BUFFS.length].id;
+      meta.startWorld = SKUI.hashSeed('wworld-' + key) % Data.BIOMES.length;
+    }
+    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, 0, bonusBuff, customSeed, Save.data.loadout, Save.data.selectedSkin[Save.data.selectedHero] || null, buildCosmetics(), meta);
+    activeBonusBuff = null;
+    closeModal('sk-modal-pause');
+    closeModal('sk-modal-end');
+    closeModal('sk-modal-buffs');
+    startLoop();
+    SKUI.ensureQuests();
   }
 
   function buildMeta(heroId) {
@@ -660,6 +703,9 @@
       ? (lang === 'ar' ? 'اللوبي (Hub)' : 'HUB LOBBY')
       : ((engine.state.worldIdx + 1) + '-' + engine.state.stageNum + ' ' + (lang === 'ar' ? biome.nameAr : biome.name));
     $('sk-hud-timer').textContent = formatTime(engine.state.runTime);
+    if (engine.state.mode === 'endless' || engine.state.mode === 'towerdef') {
+      $('sk-hud-biome').textContent = (engine.state.mode === 'towerdef' ? '🏰 ' : '♾ ') + tr('waveLbl', 'الموجة') + ' ' + engine.state.endlessWave;
+    }
 
     // Weapon slots (color-coded by rarity)
     for (let i = 0; i < 2; i++) {
@@ -814,6 +860,16 @@
     syncAudioSettings();
     applyI18n();
     if (SKUI) SKUI.bind();
+    // Probe for a duel-capable server — the mode stays hidden until one answers
+    if (location.protocol.startsWith('http')) {
+      fetch('/api/cloud/ping', { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (info) {
+          DL.SKServerInfo = info || {};
+          if (info && info.duelCapable) SKUI.toast(tr('duelReady', 'Duel server available!'));
+        })
+        .catch(function () { /* no server — duel stays hidden */ });
+    }
 
     // Start menu background animation immediately
     startLoop();
@@ -842,7 +898,8 @@
       ['sk-nav-daily', 'daily', null],
       ['sk-nav-quests', null, () => SKUI.openQuests()],
       ['sk-nav-achievements', null, () => SKUI.openAchievements()],
-      ['sk-nav-workshop', null, () => SKUI.openWorkshop()]
+      ['sk-nav-workshop', null, () => SKUI.openWorkshop()],
+      ['sk-nav-modes', null, () => SKUI.openModes()]
     ];
     shopNav.forEach(function (item) {
       on(item[0], () => {

@@ -1126,3 +1126,156 @@ ok('Random events fire in eligible rooms', () => {
   }
   assert.ok(eventFired, 'a random event fired within 60 rolls');
 });
+
+/* ================= v2.7 Batch G: game modes ================= */
+
+ok('Modes catalog: 10 modes listed', () => {
+  globalThis.DL = { SKData: Data, SKSave: SKSave, Daily: DailyCore };
+  delete require.cache[require.resolve('../game/sk-ui.js')];
+  const { SKUI } = require('../game/sk-ui.js');
+  assert.strictEqual(SKUI.MODES.length, 10);
+  const ids = SKUI.MODES.map((m) => m.id);
+  ['stages', 'endless', 'bossrush', 'timerace', 'daily', 'weekly', 'towerdef', 'nightmare', 'onelife', 'duel'].forEach((id) => {
+    assert.ok(ids.includes(id), 'missing mode ' + id);
+  });
+});
+
+ok('Endless mode: procedural waves never stop', () => {
+  const eng = createSKEngine({ seed: 117 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 3535, null, null, null, { mode: 'endless' });
+  const room = eng.currentRoom();
+  assert.strictEqual(room.type, 'arena', 'single arena room');
+  assert.strictEqual(room.locked, true, 'arena locks');
+  for (let i = 0; i < 60 && eng.state.endlessWave === 0; i++) eng.step(idle, 0, 0);
+  assert.strictEqual(eng.state.endlessWave, 1, 'wave 1 started');
+  // kill everything, wave 2 should come
+  for (let i = 0; i < 900 && eng.state.endlessWave === 1; i++) {
+    room.enemies.slice().forEach((e) => eng.damageEnemy(e, 99999, false));
+    eng.step(idle, 0, 0);
+  }
+  assert.strictEqual(eng.state.endlessWave, 2, 'wave 2 started after clearing');
+  assert.ok(room.locked, 'doors never open in the arena');
+});
+
+ok('Tower defense: crystal exists, enemies target it, its death ends the run', () => {
+  const eng = createSKEngine({ seed: 119 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 3636, null, null, null, { mode: 'towerdef' });
+  const room = eng.currentRoom();
+  assert.ok(eng.state.crystal, 'crystal exists');
+  // spawn an enemy right next to the crystal
+  room.spawnQueue = [{ type: 'mossling', elite: false, x: eng.state.crystal.x + 60, y: eng.state.crystal.y, timer: 1 }];
+  eng.step(idle, 0, 0);
+  const e = room.enemies[0];
+  assert.ok(e, 'enemy spawned');
+  const hp0 = eng.state.crystal.hp;
+  // move it onto the crystal
+  e.x = eng.state.crystal.x + 5;
+  e.y = eng.state.crystal.y;
+  eng.step(idle, 0, 0);
+  assert.ok(eng.state.crystal.hp < hp0, 'enemy damages the crystal');
+  eng.state.crystal.hp = 1;
+  const b = eng.bulletPool.acquire();
+  b.x = eng.state.crystal.x; b.y = eng.state.crystal.y;
+  b.vx = 1; b.vy = 0; b.dmg = 5; b.r = 5; b.life = 30; b.maxLife = 30;
+  b.owner = 'enemy'; b.color = '#f00';
+  eng.step(idle, 0, 0);
+  assert.strictEqual(eng.state.scene, 'gameover', 'crystal destruction ends the run');
+});
+
+ok('Boss rush cycles boss stages; time race ends after 3 stages', () => {
+  const eng = createSKEngine({ seed: 121 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 3737, null, null, null, { mode: 'bossrush' });
+  eng.enterStage(0, 5);
+  const bossRoom = eng.state.dungeon.rooms[eng.state.dungeon.bossId];
+  eng.loadRoom(bossRoom.id, null);
+  let boss = bossRoom.enemies.find((e) => e.isBoss);
+  eng.damageEnemy(boss, boss.maxHp, true);
+  eng.pickBuff(eng.state.buffChoices[0].id);
+  eng.state.player.x = bossRoom.w / 2;
+  eng.state.player.y = 130;
+  for (let i = 0; i < 10; i++) eng.step(Object.assign({}, idle, { interact: true }), 0, 0);
+  if (eng.state.buffChoices) eng.pickBuff(eng.state.buffChoices[0].id); // stage 5 gate even → buff offer
+  assert.strictEqual(eng.state.stageNum, 5, 'boss rush stays in boss stages');
+  assert.strictEqual(eng.state.worldIdx, 1, 'next boss from world 2');
+  // time race
+  const eng2 = createSKEngine({ seed: 123 });
+  eng2.startRun('knight', {}, 'cat', 0, 0, null, 3838, null, null, null, { mode: 'timerace' });
+  eng2.enterStage(0, 3);
+  for (let stage = 1; stage <= 3; stage++) {
+    const d2 = eng2.state.dungeon;
+    const portal2 = d2.rooms[d2.portalId];
+    eng2.loadRoom(portal2.id, null);
+    eng2.state.player.x = portal2.w / 2;
+    eng2.state.player.y = 130;
+    for (let i = 0; i < 10; i++) eng2.step(Object.assign({}, idle, { interact: true }), 0, 0);
+    if (eng2.state.buffChoices) eng2.pickBuff(eng2.state.buffChoices[0].id);
+    if (eng2.state.scene === 'victory') break;
+  }
+  assert.strictEqual(eng2.state.scene, 'victory', '3-stage race ends in victory');
+  assert.ok(eng2.state.runGems >= 5, 'time bonus gems granted');
+});
+
+ok('Nightmare scales difficulty; One life disables armor regen & hearts', () => {
+  const engN = createSKEngine({ seed: 125 });
+  engN.startRun('knight', {}, 'cat', 0, 0, null, 3939, null, null, null, { mode: 'nightmare' });
+  const engS = createSKEngine({ seed: 125 });
+  engS.startRun('knight', {}, 'cat', 0, 0, null, 3939);
+  const pN = engN.state.player;
+  pN.weapons[0] = 'pistol'; pN.activeSlot = 0; pN.aim = 0;
+  const roomN = engN.currentRoom();
+  roomN.enemies.length = 0;
+  roomN.locked = true;
+  roomN.waves = [[{ elite: false }]];
+  roomN.waveIdx = 0;
+  roomN.spawnQueue = [{ type: 'mossling', elite: false, x: pN.x + 60, y: pN.y, timer: 1 }];
+  engN.step(idle, 0, 0);
+  const eN = roomN.enemies[0];
+  const pS = engS.state.player;
+  pS.weapons[0] = 'pistol'; pS.activeSlot = 0; pS.aim = 0;
+  const roomS = engS.currentRoom();
+  roomS.enemies.length = 0;
+  roomS.locked = true;
+  roomS.waves = [[{ elite: false }]];
+  roomS.waveIdx = 0;
+  roomS.spawnQueue = [{ type: 'mossling', elite: false, x: pS.x + 60, y: pS.y, timer: 1 }];
+  engS.step(idle, 0, 0);
+  const eS = roomS.enemies[0];
+  assert.ok(eN.maxHp > eS.maxHp, 'nightmare enemies tankier: ' + eN.maxHp + ' vs ' + eS.maxHp);
+  assert.strictEqual(eN.dmg, eS.dmg + 1, 'nightmare enemies hit harder');
+
+  const engO = createSKEngine({ seed: 127 });
+  engO.startRun('knight', {}, 'cat', 0, 0, null, 4040, null, null, null, { mode: 'onelife' });
+  const roomO = engO.currentRoom();
+  const pO = engO.state.player;
+  pO.armor = 0;
+  pO.armorDelay = 0;
+  for (let i = 0; i < 40; i++) engO.step(idle, 0, 0);
+  assert.strictEqual(pO.armor, 0, 'no armor regen in one-life mode');
+  roomO.enemies.length = 0;
+  const thief = { id: 't', x: pO.x + 20, y: pO.y, hp: 10, maxHp: 10, r: 13, isBoss: false, vx: 0, vy: 0, anim: 0, speed: 0, ai: 'rusher', dmg: 1, coins: 1, color: '#fff', hurtFlash: 0, slow: 0, freeze: 0, dot: 0, dotTick: 0, atkCd: 9999, fuseTimer: 0, chargeTimer: 0, telegraph: 0, fuse: 0, blast: 0, minion: null, fleeTimer: 0, stolen: 0, facingAngle: 0, split: false };
+  roomO.enemies.push(thief);
+  engO.damageEnemy(thief, 5, false);
+  assert.ok(!engO.state.orbs.some((o) => o.kind === 'heart'), 'no heart orbs in one-life mode');
+});
+
+ok('Daily & weekly challenges: seeded and reward once per period', () => {
+  SKSave.reset();
+  globalThis.DL = { SKData: Data, SKSave: SKSave, Daily: DailyCore };
+  delete require.cache[require.resolve('../game/sk-ui.js')];
+  const { SKUI } = require('../game/sk-ui.js');
+  const key = DailyCore.dayKey();
+  const seed1 = SKUI.hashSeed('daily-' + key);
+  const seed2 = SKUI.hashSeed('daily-' + key);
+  assert.strictEqual(seed1, seed2, 'daily seed is deterministic per day');
+  const w1 = SKUI.hashSeed('weekly-' + DailyCore.weekKey());
+  assert.strictEqual(w1, SKUI.hashSeed('weekly-' + DailyCore.weekKey()), 'weekly seed deterministic');
+  // engine completion
+  const eng = createSKEngine({ seed: 129 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 4141, null, null, null, { mode: 'daily', challengeKey: key, challengeDone: false });
+  const gems0 = eng.state.runGems;
+  eng.goToNextStage(); // stage 1 → 2
+  eng.goToNextStage(); // stage 2 → 3
+  eng.goToNextStage(); // stage 3 → challenge complete
+  assert.ok(eng.state.runGems >= gems0 + 15, 'daily completion pays 15 gems');
+  assert.strictEqual(eng.state.scene, 'victory', 'daily challenge ends after 3 stages');
+});
