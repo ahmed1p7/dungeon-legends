@@ -305,6 +305,32 @@
         this._tone(262, 0.24, 'sawtooth', 0.045, 220, 0.18);
         this._tone(196, 0.42, 'sawtooth', 0.05, 110, 0.38);
         break;
+      /* --- Dungeon run additions --- */
+      case 'wave':
+        // Two-note alarm before a combat wave
+        this._tone(392, 0.09, 'square', 0.05, 523);
+        this._tone(523, 0.12, 'square', 0.05, 392, 0.14);
+        break;
+      case 'fuse':
+        // Burning-bomb hiss
+        this._noise(0.28, 0.045, 3200);
+        break;
+      case 'summon':
+        // Dark swirl: rising minor arpeggio
+        this._tone(220, 0.1, 'triangle', 0.045, 262);
+        this._tone(262, 0.1, 'triangle', 0.045, 330, 0.09);
+        this._tone(330, 0.16, 'triangle', 0.05, 440, 0.18);
+        break;
+      case 'explosion':
+        // Deep boom with debris noise
+        this._tone(110, 0.3, 'sawtooth', 0.07, 45);
+        this._noise(0.24, 0.075, 420);
+        break;
+      case 'break':
+        // Crate/wood crack
+        this._noise(0.09, 0.06, 1500);
+        this._tone(180, 0.05, 'square', 0.03, 90, 0.02);
+        break;
       default:
         break;
     }

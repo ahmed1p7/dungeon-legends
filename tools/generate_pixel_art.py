@@ -468,7 +468,7 @@ def make_enemy(kind, frame):
         rect(d, 8, 3 + bob, 11, 6 + bob, hex_c('#4d535e'))
         rect(d, 21, 3 + bob, 24, 6 + bob, hex_c('#4d535e'))
 
-    else:  # dark_paladin
+    elif kind == 'dark_paladin':
         rect(d, 7, 16 + bob, 25, 27 + bob, hex_c('#2f2740'))
         rect(d, 7, 6 + bob, 25, 18 + bob, hex_c('#4f4269'))
         rect(d, 10, 11 + bob, 22, 15 + bob, BLACK)
@@ -476,6 +476,93 @@ def make_enemy(kind, frame):
         rect(d, 18, 12 + bob, 21, 14 + bob, hex_c('#ffd54f'))
         rect(d, 12, 2 + bob, 20, 6 + bob, hex_c('#ffd54f'))
         rect(d, 2, 13 + bob, 8, 25 + bob, hex_c('#ffd54f'))
+
+    elif kind.startswith('bomber_'):
+        # Round bomb creature with lit fuse — palette varies per world
+        palettes = {
+            'bomber_forest': ('#8fd44f', '#d7f7a8', '#3f7a2a', '#ffea00'),
+            'bomber_castle': ('#6d88a8', '#c4d9ec', '#33465e', '#ff9100'),
+            'bomber_volcano': ('#ff6430', '#ffd059', '#a62614', '#ff3d00'),
+        }
+        c_main, c_hi, c_dk, c_spark = map(hex_c, palettes[kind])
+        # Fuse
+        rect(d, 15, 2 + bob, 17, 7 + bob, hex_c('#5b4a3a'))
+        rect(d, 14, 1 + bob, 16, 3 + bob, c_spark)
+        if frame == 1:
+            oval(d, 12, 0 + bob, 18, 4 + bob, c_spark)
+            px(d, 15, 2 + bob, WHITE)
+        # Round bomb body
+        oval(d, 6, 8 + bob, 26, 28 + bob, c_main)
+        oval(d, 8, 10 + bob, 24, 22 + bob, c_hi)
+        oval(d, 8, 18 + bob, 24, 27 + bob, c_dk)
+        # Angry eyes
+        rect(d, 10, 14 + bob, 14, 18 + bob, BLACK)
+        rect(d, 18, 14 + bob, 22, 18 + bob, BLACK)
+        px(d, 11, 15 + bob, hex_c('#ff4242'))
+        px(d, 19, 15 + bob, hex_c('#ff4242'))
+        # Grumpy mouth + metal cap
+        rect(d, 12, 21 + bob, 20, 23 + bob, BLACK)
+        rect(d, 12, 22 + bob, 19, 23 + bob, hex_c('#ff8fa3'))
+        rect(d, 13, 6 + bob, 19, 9 + bob, shade(c_dk, 1.4))
+        # Little feet
+        rect(d, 10, 28 + bob, 13, 30, c_dk)
+        rect(d, 19, 28 + bob, 22, 30, c_dk)
+
+    elif kind.startswith('summoner_'):
+        # Robed mystic with floating rune orb — palette varies per world
+        palettes = {
+            'summoner_forest': ('#3f8a52', '#7ef08a', '#1e4a2c', '#a8ff60'),
+            'summoner_castle': ('#482d70', '#9c6eff', '#251345', '#ce93d8'),
+            'summoner_volcano': ('#a8401f', '#ffab40', '#5e1a0c', '#ff9100'),
+        }
+        robe, acc, robe_dk, orb_c = map(hex_c, palettes[kind])
+        # Hooded robe body
+        rect(d, 9, 12 + bob, 23, 28 + bob, robe)
+        rect(d, 10, 13 + bob, 15, 20 + bob, shade(robe, 1.25))
+        rect(d, 9, 24 + bob, 23, 28 + bob, robe_dk)
+        # Hood
+        rect(d, 8, 5 + bob, 24, 13 + bob, robe)
+        rect(d, 9, 6 + bob, 20, 8 + bob, shade(robe, 1.3))
+        rect(d, 8, 12 + bob, 24, 14 + bob, robe_dk)
+        # Glowing eyes inside hood shadow
+        rect(d, 10, 8 + bob, 22, 12 + bob, BLACK)
+        rect(d, 12, 9 + bob, 14, 11 + bob, orb_c)
+        rect(d, 18, 9 + bob, 20, 11 + bob, orb_c)
+        px(d, 13, 9 + bob, WHITE)
+        px(d, 19, 9 + bob, WHITE)
+        # Ritual staff with orb
+        rect(d, 25, 8 + bob, 27, 27 + bob, hex_c('#5b4a3a'))
+        oval(d, 23, 3 + bob, 29, 9 + bob, orb_c)
+        px(d, 25, 5 + bob, WHITE)
+        if frame == 1:
+            oval(d, 22, 2 + bob, 30, 10 + bob, shade(orb_c, 1.35))
+        # Rune marks on robe
+        px(d, 13, 22 + bob, acc)
+        px(d, 17, 24 + bob, acc)
+        px(d, 20, 21 + bob, acc)
+
+    elif kind == 'ember_caster':
+        # Fire-robed volcano marksman
+        robe = hex_c('#b03a1e')
+        acc = hex_c('#ff8a50')
+        rect(d, 9, 16 + bob, 23, 27 + bob, robe)
+        rect(d, 10, 17 + bob, 14, 20 + bob, shade(robe, 1.3))
+        rect(d, 9, 24 + bob, 23, 27 + bob, shade(robe, 0.7))
+        rect(d, 8, 6 + bob, 24, 17 + bob, hex_c('#ffab40'))
+        rect(d, 8, 4 + bob, 24, 9 + bob, hex_c('#8a2b12'))
+        rect(d, 11, 12 + bob, 14, 15 + bob, hex_c('#fff59d'))
+        rect(d, 18, 12 + bob, 21, 15 + bob, hex_c('#fff59d'))
+        px(d, 12, 12 + bob, BLACK)
+        px(d, 19, 12 + bob, BLACK)
+        rect(d, 24, 10 + bob, 26, 25 + bob, acc)
+        oval(d, 23, 6 + bob, 27, 10 + bob, hex_c('#ff7043'))
+        px(d, 25, 7 + bob, WHITE)
+
+    else:
+        # Fallback: simple blob
+        oval(d, 5, 12 + bob, 27, 28 + bob, hex_c('#5be36b'))
+        rect(d, 10, 18 + bob, 13, 21 + bob, BLACK)
+        rect(d, 19, 18 + bob, 22, 21 + bob, BLACK)
 
     return auto_outline(img)
 
@@ -485,6 +572,10 @@ ENEMY_LIST = [
     'ice_slime', 'penguin_knight', 'snow_mage', 'polar_bear',
     'imp', 'hellhound', 'lava_slime', 'demon',
     'armored_knight', 'castle_wizard', 'gargoyle', 'dark_paladin',
+    'bomber_forest', 'summoner_forest',
+    'bomber_castle', 'summoner_castle',
+    'bomber_volcano', 'summoner_volcano',
+    'ember_caster',
 ]
 
 
@@ -853,6 +944,95 @@ def make_fx_sheet():
     return im
 
 
+def make_prop_tiles():
+    """Shared environment props: crate, barrel, spike down/up, poison, lava, statue, fountain."""
+    tiles = []
+
+    def mk():
+        im = Image.new('RGBA', (16, 16), TRANS)
+        return im, ImageDraw.Draw(im)
+
+    # 0: wooden crate
+    im, d = mk()
+    rect(d, 1, 1, 14, 14, hex_c('#9c6234'))
+    rect(d, 1, 1, 14, 3, hex_c('#bd7d3e'))
+    rect(d, 1, 7, 14, 8, hex_c('#6e4422'))
+    rect(d, 7, 1, 8, 14, hex_c('#6e4422'))
+    rect(d, 2, 2, 4, 4, hex_c('#c9924e'))
+    tiles.append(im)
+
+    # 1: explosive barrel
+    im, d = mk()
+    rect(d, 3, 2, 12, 14, hex_c('#8a3324'))
+    rect(d, 4, 3, 8, 6, hex_c('#b8503a'))
+    rect(d, 3, 5, 12, 6, hex_c('#4a342c'))
+    rect(d, 3, 10, 12, 11, hex_c('#4a342c'))
+    rect(d, 6, 0, 9, 3, hex_c('#5b4a3a'))
+    oval(d, 5, 0, 9, 3, hex_c('#ff9100'))
+    px(d, 6, 1, hex_c('#ffea00'))
+    rect(d, 7, 7, 9, 9, hex_c('#ffd54f'))
+    tiles.append(im)
+
+    # 2: spikes retracted
+    im, d = mk()
+    rect(d, 0, 0, 15, 15, hex_c('#2b2b33'))
+    rect(d, 1, 12, 4, 13, hex_c('#7a7f8a'))
+    rect(d, 6, 13, 9, 13, hex_c('#7a7f8a'))
+    rect(d, 11, 12, 14, 13, hex_c('#7a7f8a'))
+    tiles.append(im)
+
+    # 3: spikes extended
+    im, d = mk()
+    rect(d, 0, 0, 15, 15, hex_c('#2b2b33'))
+    for bx in (1, 6, 11):
+        rect(d, bx, 2, bx + 3, 13, hex_c('#b8c4d4'))
+        rect(d, bx + 1, 2, bx + 2, 6, WHITE)
+        px(d, bx + 1, 1, hex_c('#e6f0ff'))
+    tiles.append(im)
+
+    # 4: poison pool
+    im, d = mk()
+    oval(d, 0, 2, 15, 14, hex_c('#4caf50'))
+    oval(d, 2, 4, 13, 12, hex_c('#7ef059'))
+    oval(d, 4, 5, 8, 9, hex_c('#c8f7a0'))
+    oval(d, 9, 8, 12, 11, hex_c('#2e7d32'))
+    tiles.append(im)
+
+    # 5: lava pool
+    im, d = mk()
+    oval(d, 0, 2, 15, 14, hex_c('#d84315'))
+    oval(d, 1, 4, 14, 13, hex_c('#ff6d00'))
+    oval(d, 3, 5, 9, 10, hex_c('#ffab40'))
+    oval(d, 9, 7, 13, 11, hex_c('#ffd54f'))
+    rect(d, 5, 3, 6, 5, hex_c('#fff59d'))
+    tiles.append(im)
+
+    # 6: ability statue
+    im, d = mk()
+    rect(d, 3, 11, 12, 15, hex_c('#5a6270'))
+    rect(d, 5, 4, 10, 12, hex_c('#9fb3c8'))
+    rect(d, 6, 2, 9, 5, hex_c('#b8cfe0'))
+    rect(d, 6, 6, 8, 7, hex_c('#c06eff'))
+    rect(d, 7, 9, 8, 10, hex_c('#c06eff'))
+    rect(d, 2, 13, 13, 15, hex_c('#454c58'))
+    tiles.append(im)
+
+    # 7: healing fountain
+    im, d = mk()
+    rect(d, 1, 9, 14, 15, hex_c('#5a6270'))
+    rect(d, 2, 10, 13, 14, hex_c('#7a8798'))
+    oval(d, 2, 6, 13, 11, hex_c('#4fc3f7'))
+    oval(d, 4, 7, 11, 10, hex_c('#b3ecff'))
+    rect(d, 7, 3, 8, 7, hex_c('#b3ecff'))
+    px(d, 7, 2, WHITE)
+    tiles.append(im)
+
+    return tiles
+
+
+PROP_LIST = ['crate', 'barrel', 'spike_down', 'spike_up', 'poison', 'lava', 'statue', 'fountain']
+
+
 def build_all():
     manifest = {'sheets': {}, 'sprites': {}}
 
@@ -893,8 +1073,9 @@ def build_all():
     hero_sheet.save(os.path.join(OUT_DIR, 'sk_heroes.png'))
     manifest['sheets']['sk_heroes'] = 'assets/pixel/sheets/sk_heroes.png'
 
-    # 2. Enemies
-    en_sheet = Image.new('RGBA', (32 * 4, 32 * 8), TRANS)
+    # 2. Enemies (2 per row, 2 animation frames each)
+    en_rows = (len(ENEMY_LIST) + 1) // 2
+    en_sheet = Image.new('RGBA', (32 * 4, 32 * en_rows), TRANS)
     for i, eid in enumerate(ENEMY_LIST):
         col = (i % 2) * 2
         er = i // 2
@@ -917,12 +1098,15 @@ def build_all():
     bs_sheet.save(os.path.join(OUT_DIR, 'sk_bosses.png'))
     manifest['sheets']['sk_bosses'] = 'assets/pixel/sheets/sk_bosses.png'
 
-    # 4. Biome tiles
-    tl_sheet = Image.new('RGBA', (16 * 12, 16 * 4), TRANS)
+    # 4. Biome tiles + shared prop row
+    tl_sheet = Image.new('RGBA', (16 * 12, 16 * 5), TRANS)
     for tr, bname in enumerate(('forest', 'ice', 'inferno', 'castle')):
         for tc, t in enumerate(make_biome_tiles(BIOME_SPECS[bname])):
             tl_sheet.paste(t, (tc * 16, tr * 16))
         manifest['sprites']['biome_' + bname] = {'sheet': 'sk_tiles', 'row': tr, 'size': 16}
+    for tc, (t, pname) in enumerate(zip(make_prop_tiles(), PROP_LIST)):
+        tl_sheet.paste(t, (tc * 16, 4 * 16))
+        manifest['sprites']['prop_' + pname] = {'sheet': 'sk_tiles', 'row': 4, 'col': tc, 'size': 16}
     tl_sheet.save(os.path.join(OUT_DIR, 'sk_tiles.png'))
     manifest['sheets']['sk_tiles'] = 'assets/pixel/sheets/sk_tiles.png'
 

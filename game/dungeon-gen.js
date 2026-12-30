@@ -1,9 +1,16 @@
-/* Dungeon Legends — Graph-Based Seeded Dungeon Generator (Soul Knight style) */
+/* Dungeon Legends — Soul Knight Run Generator
+ * 5×5 grid, 6–9 connected rooms (all reachable by construction),
+ * room types: start / combat / treasure / special (shop|statue|fountain|challenge) / portal (or boss on stage 5),
+ * variable room sizes & shapes, obstacles (pillars/crates/barrels), traps (spikes/poison/lava),
+ * combat wave configuration. Seeded & deterministic.
+ */
 (function (root) {
   'use strict';
 
   const isNode = typeof module === 'object' && module.exports;
   const { SeededRNG } = isNode ? require('./core/rng.js') : root.DL;
+
+  const TILE = 40;
 
   const DIRS = [
     { name: 'N', dx: 0, dy: -1, opp: 'S' },
@@ -14,11 +21,29 @@
 
   function key(x, y) { return x + ',' + y; }
 
+  /* Room size archetypes (in tiles) — small / medium / large with shape variants */
+  const ROOM_SHAPES = [
+    { size: 'small',  shape: 'square', cols: 14, rows: 10 },
+    { size: 'small',  shape: 'wide',   cols: 17, rows: 9  },
+    { size: 'small',  shape: 'tall',   cols: 11, rows: 12 },
+    { size: 'medium', shape: 'square', cols: 20, rows: 13 },
+    { size: 'medium', shape: 'wide',   cols: 24, rows: 11 },
+    { size: 'medium', shape: 'tall',   cols: 16, rows: 16 },
+    { size: 'large',  shape: 'square', cols: 26, rows: 16 },
+    { size: 'large',  shape: 'wide',   cols: 30, rows: 14 },
+    { size: 'large',  shape: 'tall',   cols: 18, rows: 19 }
+  ];
+
+  const SPECIAL_TYPES = ['shop', 'statue', 'fountain', 'challenge'];
+
   function generateDungeon(opts) {
     opts = opts || {};
     const rng = new SeededRNG(opts.seed || Date.now());
     const biomeIdx = opts.biomeIdx || 0;
-    const targetRooms = opts.roomCount || rng.int(8, 12);
+    const stageNum = opts.stageNum || 1;
+    const trapKinds = opts.trapKinds || ['spike', 'poison'];
+    const isBossStage = stageNum >= 5;
+    const targetRooms = opts.roomCount || rng.int(6, 9);
 
     const grid = new Map();
     const list = [];
@@ -26,9 +51,8 @@
     function createRoom(gx, gy) {
       const r = {
         id: list.length,
-        gx: gx,
-        gy: gy,
-        type: 'combat', // start | combat | treasure | shop | event | boss
+        gx: gx, gy: gy,
+        type: 'combat', // start | combat | treasure | shop | statue | fountain | challenge | portal | boss
         doors: { N: false, S: false, E: false, W: false },
         neighbors: {},
         visited: false,
@@ -36,13 +60,22 @@
         cleared: false,
         locked: false,
         depth: 0,
+        size: 'medium',
+        shape: 'square',
+        cols: 20, rows: 13,
+        w: 20 * TILE, h: 13 * TILE,
         layout: rng.int(0, 3),
         obstacles: [],
+        traps: [],
         enemies: [],
         chests: [],
         shopItems: [],
-        eventDone: false,
+        waves: [],
+        waveIdx: 0,
+        waveDelay: 0,
+        spawnQueue: [],
         portalActive: false,
+        eventDone: false,
         spawned: false
       };
       grid.set(key(gx, gy), r);
@@ -50,28 +83,30 @@
       return r;
     }
 
-    const start = createRoom(0, 0);
+    /* --- 1. Grow a fully-connected room graph on the 5×5 grid --- */
+    const sx = rng.int(1, 3), sy = rng.int(1, 3);
+    const start = createRoom(sx, sy);
     start.type = 'start';
     start.visited = true;
     start.seen = true;
     start.cleared = true;
 
-    // Grow connected room graph
     let attempts = 0;
-    while (list.length < targetRooms && attempts < 200) {
+    while (list.length < targetRooms && attempts < 300) {
       attempts++;
+      // Pick a random existing room and try to expand to a free neighbor cell
       const base = rng.pick(list);
       const dir = rng.pick(DIRS);
       const nx = base.gx + dir.dx;
       const ny = base.gy + dir.dy;
-      if (Math.abs(nx) > 4 || Math.abs(ny) > 4) continue;
+      if (nx < 0 || nx > 4 || ny < 0 || ny > 4) continue;
       const k = key(nx, ny);
       let next = grid.get(k);
       if (!next) {
         next = createRoom(nx, ny);
         next.depth = base.depth + 1;
-      } else if (!rng.chance(0.18)) {
-        continue;
+      } else if (!rng.chance(0.16)) {
+        continue; // sometimes link two existing rooms (loops)
       }
       base.doors[dir.name] = true;
       base.neighbors[dir.name] = next.id;
@@ -79,7 +114,7 @@
       next.neighbors[dir.opp] = base.id;
     }
 
-    // BFS depth from start for reliable Boss placement
+    /* --- 2. BFS depth from start — every room is reachable by construction --- */
     const q = [start];
     const distMap = new Map([[start.id, 0]]);
     while (q.length > 0) {
@@ -95,76 +130,156 @@
       }
     }
 
-    // Farthest room = Boss
-    let bossRoom = list[list.length - 1];
+    /* --- 3. Farthest room = portal (or boss on the 5th stage) --- */
+    let endRoom = start;
     for (const r of list) {
-      if (r.id !== start.id && r.depth >= bossRoom.depth) bossRoom = r;
+      if (r.id !== start.id && r.depth > endRoom.depth) endRoom = r;
     }
-    bossRoom.type = 'boss';
+    endRoom.type = isBossStage ? 'boss' : 'portal';
 
-    // Special rooms: Treasure (guaranteed 1 + 30% chance), Shop (40%), Event (30%)
+    /* --- 4. Exactly one special room (shop / statue / fountain / challenge) + a chest room --- */
     const candidates = rng.shuffle(list.filter(function (r) {
-      return r.id !== start.id && r.id !== bossRoom.id;
+      return r.id !== start.id && r.id !== endRoom.id;
     }));
     if (candidates.length > 0) {
+      const sp = candidates.shift();
+      sp.type = SPECIAL_TYPES[rng.int(0, SPECIAL_TYPES.length - 1)];
+      if (sp.type !== 'challenge') sp.cleared = true;
+    }
+    if (candidates.length > 0 && rng.chance(0.85)) {
       const t = candidates.shift();
       t.type = 'treasure';
       t.cleared = true;
     }
-    if (candidates.length > 0 && rng.chance(0.65)) {
-      const s = candidates.shift();
-      s.type = 'shop';
-      s.cleared = true;
-    }
-    if (candidates.length > 0 && rng.chance(0.45)) {
-      const e = candidates.shift();
-      e.type = 'event';
-      e.cleared = true;
-    }
-    if (candidates.length > 0 && rng.chance(0.30)) {
-      const t2 = candidates.shift();
-      t2.type = 'treasure';
-      t2.cleared = true;
+
+    /* --- 5. Room sizes & shapes --- */
+    for (const r of list) {
+      let pick;
+      if (r.type === 'start' || r.type === 'portal') pick = ROOM_SHAPES[3]; // medium square
+      else if (r.type === 'boss') pick = ROOM_SHAPES[6]; // large square
+      else if (r.type === 'challenge') pick = rng.pick([ROOM_SHAPES[3], ROOM_SHAPES[6]]);
+      else if (r.type === 'treasure' || r.type === 'shop' || r.type === 'statue' || r.type === 'fountain') {
+        pick = rng.pick([ROOM_SHAPES[0], ROOM_SHAPES[3], ROOM_SHAPES[4]]);
+      } else {
+        pick = rng.pick(ROOM_SHAPES);
+      }
+      r.size = pick.size;
+      r.shape = pick.shape;
+      r.cols = pick.cols;
+      r.rows = pick.rows;
+      r.w = pick.cols * TILE;
+      r.h = pick.rows * TILE;
     }
 
-    // Reveal neighbors of start room on minimap
+    /* --- 6. Interior props: pillars / crates / barrels (keep doors & spawn center clear) --- */
+    for (const r of list) {
+      if (r.type === 'portal' || r.type === 'fountain' || r.type === 'statue' || r.type === 'shop') continue;
+      const obs = [];
+      const cMid = Math.floor(r.cols / 2);
+      const rMid = Math.floor(r.rows / 2);
+      function free(tx, ty) {
+        if (tx <= 1 || ty <= 1 || tx >= r.cols - 2 || ty >= r.rows - 2) return false;
+        if (Math.abs(tx - cMid) <= 1 && Math.abs(ty - rMid) <= 1) return false; // center clear
+        // keep door lanes clear
+        if ((ty <= 1 || ty >= r.rows - 2) && Math.abs(tx - cMid) <= 1) return false;
+        if ((tx <= 1 || tx >= r.cols - 2) && Math.abs(ty - rMid) <= 1) return false;
+        return !obs.some(function (o) { return o.tx === tx && o.ty === ty; });
+      }
+      function add(tx, ty, kind) { if (free(tx, ty)) obs.push({ tx: tx, ty: ty, kind: kind, alive: true }); }
+
+      const density = r.type === 'boss' ? 0.6 : 1;
+      if (r.layout === 0) {
+        // Symmetric pillars ring
+        add(4, 3, 'pillar'); add(r.cols - 5, 3, 'pillar');
+        add(4, r.rows - 4, 'pillar'); add(r.cols - 5, r.rows - 4, 'pillar');
+        if (r.cols > 20) { add(6, 3, 'pillar'); add(r.cols - 7, 3, 'pillar'); }
+      } else if (r.layout === 1) {
+        // Crate cluster + barrels
+        add(cMid - 3, 3, 'crate'); add(cMid + 2, 3, 'crate'); add(cMid, 4, 'crate');
+        add(3, rMid + 2, 'barrel'); add(r.cols - 4, rMid - 2, 'barrel');
+      } else if (r.layout === 2 && r.type !== 'boss') {
+        // Mixed cover
+        add(4, rMid - 1, 'pillar'); add(r.cols - 5, rMid + 1, 'pillar');
+        add(cMid - 2, r.rows - 4, 'crate'); add(cMid + 3, 3, 'barrel');
+        add(cMid + 5, rMid, 'crate');
+      } else {
+        // Scatter
+        const n = Math.round((3 + rng.int(0, 3)) * density);
+        for (let i = 0; i < n; i++) {
+          const tx = rng.int(3, r.cols - 4);
+          const ty = rng.int(3, r.rows - 4);
+          add(tx, ty, rng.pick(['pillar', 'crate', 'crate', 'barrel']));
+        }
+      }
+      r.obstacles = obs;
+    }
+
+    /* --- 7. Floor traps (spikes / poison / lava by biome) --- */
+    for (const r of list) {
+      if (r.type === 'shop' || r.type === 'statue' || r.type === 'fountain' || r.type === 'treasure' || r.type === 'start') continue;
+      const count = r.type === 'boss' ? 4 : rng.int(2, 5);
+      const traps = [];
+      for (let i = 0; i < count; i++) {
+        const tx = rng.int(3, r.cols - 4);
+        const ty = rng.int(3, r.rows - 4);
+        const blocked = r.obstacles.some(function (o) { return o.tx === tx && o.ty === ty; });
+        if (blocked) continue;
+        if (Math.abs(tx - Math.floor(r.cols / 2)) <= 1 && Math.abs(ty - Math.floor(r.rows / 2)) <= 1) continue;
+        const kind = trapKinds[rng.int(0, trapKinds.length - 1)];
+        traps.push({ tx: tx, ty: ty, kind: kind, phase: rng.int(0, 119), armTimer: 0 });
+      }
+      r.traps = traps;
+    }
+
+    /* --- 8. Wave configuration for combat & challenge rooms --- */
+    const worldScale = biomeIdx;
+    for (const r of list) {
+      if (r.type === 'combat' || r.type === 'challenge') {
+        let waveCount;
+        if (r.type === 'challenge') waveCount = 2;
+        else if (stageNum >= 4) waveCount = rng.int(2, 3);
+        else waveCount = rng.int(1, 3);
+        const waves = [];
+        for (let w = 0; w < waveCount; w++) {
+          const baseCount = r.type === 'challenge' ? 5 : 3;
+          const n = Math.min(8, baseCount + Math.floor(stageNum / 2) + worldScale + (w > 0 ? 1 : 0));
+          const eliteChance = r.type === 'challenge'
+            ? 0.5
+            : (stageNum >= 2 ? 0.10 + stageNum * 0.05 + worldScale * 0.05 : 0);
+          const entries = [];
+          for (let i = 0; i < n; i++) {
+            entries.push({ elite: rng.chance(eliteChance) });
+          }
+          waves.push(entries);
+        }
+        r.waves = waves;
+      }
+    }
+
+    /* --- 9. Reveal neighbors of start room on the minimap --- */
     for (const dir of DIRS) {
       const nid = start.neighbors[dir.name];
       if (nid !== undefined) list[nid].seen = true;
     }
 
-    // Generate interior obstacles (pillars/crates) on 20x13 tile room (avoid doorways & center)
-    for (const r of list) {
-      if (r.type === 'start' || r.type === 'shop' || r.type === 'treasure' || r.type === 'event') continue;
-      const obs = [];
-      if (r.layout === 0) {
-        obs.push({ tx: 4, ty: 3, kind: 'pillar' }, { tx: 15, ty: 3, kind: 'pillar' });
-        obs.push({ tx: 4, ty: 9, kind: 'pillar' }, { tx: 15, ty: 9, kind: 'pillar' });
-      } else if (r.layout === 1) {
-        obs.push({ tx: 6, ty: 4, kind: 'crate' }, { tx: 13, ty: 4, kind: 'crate' });
-        obs.push({ tx: 6, ty: 8, kind: 'crate' }, { tx: 13, ty: 8, kind: 'crate' });
-      } else if (r.layout === 2 && r.type !== 'boss') {
-        obs.push({ tx: 5, ty: 6, kind: 'pillar' }, { tx: 14, ty: 6, kind: 'pillar' });
-        obs.push({ tx: 9, ty: 3, kind: 'crate' }, { tx: 10, ty: 9, kind: 'crate' });
-      } else {
-        obs.push({ tx: 3, ty: 3, kind: 'pillar' }, { tx: 16, ty: 3, kind: 'pillar' });
-        obs.push({ tx: 3, ty: 9, kind: 'pillar' }, { tx: 16, ty: 9, kind: 'pillar' });
-      }
-      r.obstacles = obs;
-    }
-
     return {
       seed: rng.seed,
       biomeIdx: biomeIdx,
+      stageNum: stageNum,
+      isBossStage: isBossStage,
+      trapKinds: trapKinds,
       rooms: list,
       startId: start.id,
-      bossId: bossRoom.id,
-      currentId: start.id
+      endId: endRoom.id,
+      bossId: endRoom.id,
+      portalId: endRoom.id,
+      currentId: start.id,
+      roomCount: list.length
     };
   }
 
   if (isNode) {
-    module.exports = { generateDungeon, DIRS };
+    module.exports = { generateDungeon, DIRS, ROOM_SHAPES, SPECIAL_TYPES };
   } else {
     root.DL = root.DL || {};
     root.DL.generateDungeon = generateDungeon;

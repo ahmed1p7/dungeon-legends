@@ -136,45 +136,44 @@
     { id: 'holy_orb', name: 'Holy Orb', nameAr: 'الكرة المقدسة', category: 'magic', sprite: 'holy_orb', rarity: 'rare', damage: 8, energy: 2, rate: 0.36, speed: 10, pellets: 1, spread: 0.04, healOnCrit: true, crit: 0.16, color: '#ffe66d' }
   ];
 
-  /* 16 Biome Enemies covering all 5 AI FSM models (rusher, shooter, charger, turret, elite) */
+  /* 15 enemies across 3 worlds — 5 archetypes each (melee rusher / shooter / dasher / bomber / summoner).
+     sprite = key in the enemy sheet; elite variants are grown at runtime (bigger, stronger, crowned). */
   const SK_ENEMIES = {
-    // Forest
-    slime:          { id: 'slime',          biome: 'forest',  ai: 'rusher',  hp: 16, dmg: 1, speed: 1.15, radius: 13, coins: 2, split: true, color: '#5be36b' },
-    goblin:         { id: 'goblin',         biome: 'forest',  ai: 'rusher',  hp: 20, dmg: 1, speed: 1.75, radius: 13, coins: 3, color: '#5db849' },
-    boar:           { id: 'boar',           biome: 'forest',  ai: 'charger', hp: 30, dmg: 2, speed: 1.25, radius: 15, coins: 4, color: '#8d563c' },
-    archer:         { id: 'archer',         biome: 'forest',  ai: 'shooter', hp: 18, dmg: 1, speed: 1.05, radius: 13, coins: 3, color: '#6bd164', bulletColor: '#d8f0a0' },
-    // Ice
-    ice_slime:      { id: 'ice_slime',      biome: 'ice',     ai: 'rusher',  hp: 24, dmg: 1, speed: 1.10, radius: 13, coins: 3, slowHit: true, color: '#6ee7ff' },
-    penguin_knight: { id: 'penguin_knight', biome: 'ice',     ai: 'rusher',  hp: 36, dmg: 2, speed: 1.45, radius: 14, coins: 4, shield: 12, color: '#5ce1ff' },
-    snow_mage:      { id: 'snow_mage',      biome: 'ice',     ai: 'shooter', hp: 26, dmg: 1, speed: 1.00, radius: 13, coins: 4, freezeHit: true, color: '#80deea', bulletColor: '#6ee7ff' },
-    polar_bear:     { id: 'polar_bear',     biome: 'ice',     ai: 'charger', hp: 52, dmg: 2, speed: 1.20, radius: 18, coins: 6, color: '#edf7ff' },
-    // Inferno
-    imp:            { id: 'imp',            biome: 'inferno', ai: 'shooter', hp: 30, dmg: 2, speed: 1.35, radius: 13, coins: 4, color: '#f04538', bulletColor: '#ff7043' },
-    hellhound:      { id: 'hellhound',      biome: 'inferno', ai: 'rusher',  hp: 34, dmg: 2, speed: 2.35, radius: 14, coins: 5, color: '#ff5722' },
-    lava_slime:     { id: 'lava_slime',     biome: 'inferno', ai: 'rusher',  hp: 36, dmg: 2, speed: 1.05, radius: 14, coins: 5, lavaTrail: true, color: '#ff6430' },
-    demon:          { id: 'demon',          biome: 'inferno', ai: 'elite',   hp: 78, dmg: 3, speed: 1.50, radius: 17, coins: 9, color: '#cf2a34', bulletColor: '#ff9100' },
-    // Knight's Castle
-    armored_knight: { id: 'armored_knight', biome: 'castle',  ai: 'rusher',  hp: 54, dmg: 2, speed: 1.40, radius: 15, coins: 6, shield: 18, color: '#97a6ba' },
-    castle_wizard:  { id: 'castle_wizard',  biome: 'castle',  ai: 'shooter', hp: 40, dmg: 2, speed: 1.10, radius: 14, coins: 6, teleport: true, color: '#b388ff', bulletColor: '#e040fb' },
-    gargoyle:       { id: 'gargoyle',       biome: 'castle',  ai: 'turret',  hp: 48, dmg: 2, speed: 0.0,  radius: 15, coins: 6, color: '#8a92a1', bulletColor: '#ff5252' },
-    dark_paladin:   { id: 'dark_paladin',   biome: 'castle',  ai: 'elite',   hp: 105, dmg: 3, speed: 1.45, radius: 18, coins: 12, shield: 24, color: '#ffd54f', bulletColor: '#ffd54f' }
+    // ===== World 1 — الغابة الهامسة (Whispering Woods) =====
+    mossling:       { id: 'mossling',       biome: 'forest',  ai: 'rusher',   sprite: 'slime',            hp: 16, dmg: 1, speed: 1.15, radius: 13, coins: 2, split: true,  color: '#5be36b' },
+    vine_archer:    { id: 'vine_archer',    biome: 'forest',  ai: 'shooter',  sprite: 'archer',           hp: 18, dmg: 1, speed: 1.05, radius: 13, coins: 3, color: '#6bd164', bulletColor: '#d8f0a0' },
+    tusk_boar:      { id: 'tusk_boar',      biome: 'forest',  ai: 'charger',  sprite: 'boar',             hp: 30, dmg: 2, speed: 1.25, radius: 15, coins: 4, color: '#8d563c' },
+    spore_bomber:   { id: 'spore_bomber',   biome: 'forest',  ai: 'bomber',   sprite: 'bomber_forest',    hp: 14, dmg: 2, speed: 1.55, radius: 12, coins: 4, blast: 78, color: '#a5d64f' },
+    moss_shaman:    { id: 'moss_shaman',    biome: 'forest',  ai: 'summoner', sprite: 'summoner_forest',  hp: 26, dmg: 1, speed: 1.00, radius: 13, coins: 5, minion: 'mossling',      color: '#7ef08a', bulletColor: '#a8ff60' },
+    // ===== World 2 — قلعة العاصفة (Stormhold Castle) =====
+    iron_squire:    { id: 'iron_squire',    biome: 'castle',  ai: 'rusher',   sprite: 'armored_knight',   hp: 34, dmg: 2, speed: 1.40, radius: 15, coins: 4, shield: 10, color: '#97a6ba' },
+    hex_mage:       { id: 'hex_mage',       biome: 'castle',  ai: 'shooter',  sprite: 'castle_wizard',    hp: 26, dmg: 2, speed: 1.10, radius: 14, coins: 5, teleport: true, color: '#b388ff', bulletColor: '#e040fb' },
+    gargoyle:       { id: 'gargoyle',       biome: 'castle',  ai: 'charger',  sprite: 'gargoyle',         hp: 42, dmg: 2, speed: 1.20, radius: 15, coins: 5, color: '#8a92a1' },
+    keg_gremlin:    { id: 'keg_gremlin',    biome: 'castle',  ai: 'bomber',   sprite: 'bomber_castle',    hp: 18, dmg: 2, speed: 1.65, radius: 12, coins: 5, blast: 84, color: '#6d88a8' },
+    grave_summoner: { id: 'grave_summoner', biome: 'castle',  ai: 'summoner', sprite: 'summoner_castle',  hp: 34, dmg: 2, speed: 1.00, radius: 14, coins: 7, minion: 'iron_squire',   color: '#9c6eff', bulletColor: '#ce93d8' },
+    // ===== World 3 — جوف الحمم (Molten Hollow) =====
+    cinder_imp:     { id: 'cinder_imp',     biome: 'volcano', ai: 'rusher',   sprite: 'imp',              hp: 30, dmg: 2, speed: 1.55, radius: 13, coins: 5, color: '#f04538' },
+    ember_caster:   { id: 'ember_caster',   biome: 'volcano', ai: 'shooter',  sprite: 'ember_caster',     hp: 28, dmg: 2, speed: 1.10, radius: 14, coins: 5, color: '#ff8a50', bulletColor: '#ff7043' },
+    ash_hound:      { id: 'ash_hound',      biome: 'volcano', ai: 'charger',  sprite: 'hellhound',        hp: 44, dmg: 2, speed: 1.35, radius: 15, coins: 6, color: '#ff5722' },
+    magma_bomber:   { id: 'magma_bomber',   biome: 'volcano', ai: 'bomber',   sprite: 'bomber_volcano',   hp: 22, dmg: 3, speed: 1.70, radius: 12, coins: 6, blast: 92, color: '#ff6430' },
+    flame_cultist:  { id: 'flame_cultist',  biome: 'volcano', ai: 'summoner', sprite: 'summoner_volcano', hp: 40, dmg: 2, speed: 1.05, radius: 14, coins: 8, minion: 'cinder_imp',    color: '#ffab40', bulletColor: '#ff9100' }
   };
 
-  /* 5 Bosses (each has 2 phases + 3-4 patterns) */
+  /* Bosses — one guardian per world (3 patterns each + enrage phase under 50% HP).
+     frozen_colossus & ancient_dragon remain as bonus encounters (New Game+ variants). */
   const SK_BOSSES = {
-    forest_warden:   { id: 'forest_warden',   biome: 'forest',  name: 'Forest Warden',   nameAr: 'حارس الغابة',    hp: 340, color: '#5be36b', summon: 'slime' },
-    frozen_colossus: { id: 'frozen_colossus', biome: 'ice',     name: 'Frozen Colossus', nameAr: 'عملاق الصقيع',   hp: 480, color: '#6ee7ff', summon: 'ice_slime' },
-    demon_lord:      { id: 'demon_lord',      biome: 'inferno', name: 'Demon Lord',      nameAr: 'سيد الشياطين',   hp: 640, color: '#ff5722', summon: 'hellhound' },
-    armored_king:    { id: 'armored_king',    biome: 'castle',  name: 'Armored King',    nameAr: 'الملك المدرّع',  hp: 820, color: '#ffd54f', summon: 'armored_knight' },
-    ancient_dragon:  { id: 'ancient_dragon',  biome: 'castle',  name: 'Ancient Dragon',  nameAr: 'التنين القديم',  hp: 1080, color: '#ff1744', summon: 'imp' }
+    forest_warden:   { id: 'forest_warden',   biome: 'forest',  name: 'Verdant Warden',  nameAr: 'حارس الغابة الأخضر', hp: 340, color: '#5be36b', summon: 'mossling' },
+    frozen_colossus: { id: 'frozen_colossus', biome: 'ice',     name: 'Frozen Colossus', nameAr: 'عملاق الصقيع',       hp: 480, color: '#6ee7ff', summon: 'ice_slime' },
+    demon_lord:      { id: 'demon_lord',      biome: 'volcano', name: 'Ash Sovereign',   nameAr: 'سيّد الرماد',        hp: 640, color: '#ff5722', summon: 'cinder_imp' },
+    armored_king:    { id: 'armored_king',    biome: 'castle',  name: 'Stormhold King',  nameAr: 'ملك القلعة',         hp: 820, color: '#ffd54f', summon: 'iron_squire' },
+    ancient_dragon:  { id: 'ancient_dragon',  biome: 'volcano', name: 'Magma Dragon',    nameAr: 'تنين الحمم',         hp: 1080, color: '#ff1744', summon: 'cinder_imp' }
   };
 
-  /* 4 Full Biomes */
+  /* 3 Worlds × 5 Stages each (1-1 … 3-5). tileRow maps each world to its tile row in the sheet. */
   const SK_BIOMES = [
-    { id: 'forest',  index: 0, name: 'Forest',         nameAr: 'الغابة',         bossId: 'forest_warden',   enemies: ['slime', 'goblin', 'boar', 'archer'], bg: '#16291e', accent: '#7ef08a', music: 'forest' },
-    { id: 'ice',     index: 1, name: 'Ice Cavern',     nameAr: 'كهف الجليد',     bossId: 'frozen_colossus', enemies: ['ice_slime', 'penguin_knight', 'snow_mage', 'polar_bear'], bg: '#122633', accent: '#80eaff', music: 'ice' },
-    { id: 'inferno', index: 2, name: 'Inferno',        nameAr: 'الجحيم',         bossId: 'demon_lord',      enemies: ['imp', 'hellhound', 'lava_slime', 'demon'], bg: '#2b1212', accent: '#ff7043', music: 'inferno' },
-    { id: 'castle',  index: 3, name: "Knight's Castle", nameAr: 'قلعة الفارس',   bossId: 'armored_king',    enemies: ['armored_knight', 'castle_wizard', 'gargoyle', 'dark_paladin'], bg: '#1c1d29', accent: '#ffd54f', music: 'castle', bonusBoss: 'ancient_dragon' }
+    { id: 'forest',  index: 0, tileRow: 0, stages: 5, name: 'Whispering Woods', nameAr: 'الغابة الهامسة', bossId: 'forest_warden', enemies: ['mossling', 'vine_archer', 'tusk_boar', 'spore_bomber', 'moss_shaman'], bg: '#16291e', accent: '#7ef08a', music: 'forest', trapKinds: ['spike', 'poison'] },
+    { id: 'castle',  index: 1, tileRow: 3, stages: 5, name: 'Stormhold Castle', nameAr: 'قلعة العاصفة',   bossId: 'armored_king',  enemies: ['iron_squire', 'hex_mage', 'gargoyle', 'keg_gremlin', 'grave_summoner'], bg: '#1c1d29', accent: '#ffd54f', music: 'castle', trapKinds: ['spike', 'poison'] },
+    { id: 'volcano', index: 2, tileRow: 2, stages: 5, name: 'Molten Hollow',    nameAr: 'جوف الحمم',      bossId: 'demon_lord',    enemies: ['cinder_imp', 'ember_caster', 'ash_hound', 'magma_bomber', 'flame_cultist'], bg: '#2b1212', accent: '#ff7043', music: 'inferno', trapKinds: ['lava', 'spike'], bonusBoss: 'ancient_dragon' }
   ];
 
   /* 12 Run Buffs (Pick 1 of 3 after each boss) */

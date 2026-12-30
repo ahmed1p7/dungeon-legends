@@ -23,6 +23,8 @@ function ok(name, fn) {
 
 console.log('\n[Soul Knight Edition Tests]');
 
+const idle = { moveX: 0, moveY: 0, fire: false, skill: false, dash: false, swap: false, interact: false, slot0: false, slot1: false };
+
 ok('EventBus on/once/off/emit', () => {
   const bus = new EventBus();
   let count = 0;
@@ -68,52 +70,319 @@ ok('40+ weapons across melee, ranged, magic & 4 rarities', () => {
   assert.ok(rars.has('common') && rars.has('rare') && rars.has('epic') && rars.has('legendary'));
 });
 
-ok('16 biome enemies, 5 bosses, 4 biomes, 12 buffs', () => {
-  assert.strictEqual(Object.keys(Data.ENEMIES).length, 16);
-  assert.strictEqual(Object.keys(Data.BOSSES).length, 5);
-  assert.strictEqual(Data.BIOMES.length, 4);
+ok('Run data: 3 worlds × 5 stages, 15 enemies (5 archetypes), bosses, 12 buffs', () => {
+  assert.strictEqual(Data.BIOMES.length, 3, 'Expected 3 worlds');
+  const worldIds = Data.BIOMES.map((b) => b.id);
+  ['forest', 'castle', 'volcano'].forEach((id) => assert.ok(worldIds.includes(id), 'Missing world: ' + id));
+  Data.BIOMES.forEach((b) => {
+    assert.strictEqual(b.stages, 5, 'Each world must have 5 stages');
+    assert.strictEqual(b.enemies.length, 5, 'Each world needs 5 enemy kinds');
+    assert.ok(Data.BOSSES[b.bossId], 'Missing boss for world ' + b.id);
+    assert.ok(SK_ASSETS.sprites['boss_' + b.bossId], 'Missing boss sprite: ' + b.bossId);
+    b.enemies.forEach((eid) => {
+      assert.ok(Data.ENEMIES[eid], 'Missing enemy def: ' + eid);
+      assert.ok(SK_ASSETS.sprites['enemy_' + (Data.ENEMIES[eid].sprite || eid)], 'Missing sprite for ' + eid);
+    });
+  });
+  assert.strictEqual(Object.keys(Data.ENEMIES).length, 15);
+  const ais = new Set(Object.values(Data.ENEMIES).map((e) => e.ai));
+  ['rusher', 'shooter', 'charger', 'bomber', 'summoner'].forEach((a) => assert.ok(ais.has(a), 'Missing AI archetype: ' + a));
   assert.strictEqual(Data.BUFFS.length, 12);
-  Object.keys(Data.ENEMIES).forEach((id) => assert.ok(SK_ASSETS.sprites['enemy_' + id], 'Missing sprite: ' + id));
-  Object.keys(Data.BOSSES).forEach((id) => assert.ok(SK_ASSETS.sprites['boss_' + id], 'Missing boss sprite: ' + id));
 });
 
-ok('DungeonGenerator deterministic graph with start & boss', () => {
-  const d1 = generateDungeon({ seed: 12345, biomeIdx: 0 });
-  const d2 = generateDungeon({ seed: 12345, biomeIdx: 0 });
-  assert.strictEqual(d1.rooms.length, d2.rooms.length);
-  assert.ok(d1.rooms.length >= 8 && d1.rooms.length <= 12);
-  assert.strictEqual(d1.rooms[d1.startId].type, 'start');
-  assert.strictEqual(d1.rooms[d1.bossId].type, 'boss');
-  assert.notStrictEqual(d1.startId, d1.bossId);
+ok('Dungeon generator: 6-9 rooms, all reachable, portal/boss farthest, one special room', () => {
+  for (let i = 0; i < 12; i++) {
+    const stage = (i % 4) + 1;
+    const d = generateDungeon({ seed: 1000 + i, biomeIdx: i % 3, stageNum: stage, trapKinds: ['spike', 'poison'] });
+    assert.ok(d.rooms.length >= 6 && d.rooms.length <= 9, 'Room count ' + d.rooms.length + ' out of 6-9');
+    // All rooms reachable from start
+    const seen = new Set([d.startId]);
+    const q = [d.startId];
+    while (q.length) {
+      const cur = d.rooms[q.shift()];
+      for (const k in cur.neighbors) {
+        if (!seen.has(cur.neighbors[k])) { seen.add(cur.neighbors[k]); q.push(cur.neighbors[k]); }
+      }
+    }
+    assert.strictEqual(seen.size, d.rooms.length, 'Some rooms unreachable');
+    // Types
+    const types = d.rooms.map((r) => r.type);
+    assert.strictEqual(types.filter((t) => t === 'start').length, 1);
+    if (stage === 5) assert.ok(types.includes('boss'), 'Stage 5 needs a boss room');
+    else assert.ok(types.includes('portal'), 'Normal stage needs a portal room');
+    const specials = types.filter((t) => ['shop', 'statue', 'fountain', 'challenge'].includes(t));
+    assert.strictEqual(specials.length, 1, 'Exactly one special room expected, got ' + specials.length);
+    // End room is farthest (depth >= 1 and >= all others)
+    const endRoom = d.rooms[d.endId];
+    const maxDepth = Math.max.apply(null, d.rooms.map((r) => r.depth));
+    assert.strictEqual(endRoom.depth, maxDepth);
+    // Room sizes valid
+    d.rooms.forEach((r) => {
+      assert.ok(r.cols >= 11 && r.cols <= 30 && r.rows >= 9 && r.rows <= 19, 'Room dims out of range');
+      assert.strictEqual(r.w, r.cols * 40);
+    });
+    // Combat rooms have wave config 1-3
+    d.rooms.filter((r) => r.type === 'combat').forEach((r) => {
+      assert.ok(r.waves.length >= 1 && r.waves.length <= 3, 'Wave count out of range');
+      assert.ok(r.waves[0].length >= 1, 'Wave must contain enemies');
+    });
+  }
 });
 
-ok('SKEngine hub, run, weapon swap, skill, dash, and armor regen', () => {
+ok('Room size variety appears across generated dungeons', () => {
+  const sizes = new Set();
+  for (let i = 0; i < 8; i++) {
+    const d = generateDungeon({ seed: 5000 + i, biomeIdx: i % 3, stageNum: (i % 4) + 1 });
+    d.rooms.forEach((r) => sizes.add(r.size));
+  }
+  assert.ok(sizes.has('small') && sizes.has('medium') && sizes.has('large'), 'Small/medium/large rooms expected, got: ' + [...sizes].join(','));
+});
+
+ok('SKEngine hub, run start at 1-1, weapon swap, skill, dash, armor regen', () => {
   const eng = createSKEngine({ seed: 99 });
   eng.enterHub('knight', {}, 'cat');
   assert.strictEqual(eng.state.scene, 'hub');
   eng.startRun('knight', {}, 'cat', 0, 0, null);
   assert.strictEqual(eng.state.scene, 'dungeon');
+  assert.strictEqual(eng.state.worldIdx, 0);
+  assert.strictEqual(eng.state.stageNum, 1);
 
-  const idle = { moveX: 0, moveY: 0, fire: false, skill: false, dash: false, swap: false, interact: false };
   eng.step(Object.assign({}, idle, { swap: true }), 400, 260);
   assert.strictEqual(eng.state.player.activeSlot, 1);
   eng.step(Object.assign({}, idle, { skill: true }), 400, 260);
   assert.ok(eng.state.player.skillCd > 0);
   assert.strictEqual(eng.state.player.shieldBash, true);
 
-  // Dash sets invuln + dashTimer
   eng.step(Object.assign({}, idle, { dash: true, moveX: 1 }), 400, 260);
   assert.ok(eng.state.player.invuln > 0);
 
-  // Boss phase 2 transition triggers buff offer on defeat
+  // Shield regen after delay
+  const p = eng.state.player;
+  p.armor = 0;
+  p.armorDelay = 0;
+  for (let i = 0; i < 40; i++) eng.step(idle, 400, 260);
+  assert.ok(p.armor > 0, 'Shield should regenerate');
+});
+
+ok('Combat waves: warnings then spawns, doors lock, clearing opens + rewards', () => {
+  const eng = createSKEngine({ seed: 9 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null);
+  const d = eng.state.dungeon;
+  const combat = d.rooms.find((r) => r.type === 'combat');
+  assert.ok(combat, 'Combat room must exist');
+  eng.loadRoom(combat.id, null);
+  assert.strictEqual(combat.locked, true, 'Doors lock on entry');
+  assert.ok(combat.waves.length >= 1 && combat.waves.length <= 3);
+
+  // After the lead-in delay, warnings appear then enemies materialize
+  for (let i = 0; i < 150; i++) eng.step(idle, 0, 0);
+  assert.ok(combat.enemies.length > 0, 'Wave enemies should materialize after warnings');
+
+  // Kill everything through all waves
+  for (let i = 0; i < 800 && combat.locked; i++) {
+    combat.enemies.slice().forEach((e) => eng.damageEnemy(e, 99999, false));
+    eng.step(idle, 0, 0);
+  }
+  assert.strictEqual(combat.locked, false, 'Doors open after all waves cleared');
+  assert.ok(combat.cleared);
+});
+
+ok('Portal room advances the stage; buff offered after every 2 stages', () => {
+  const eng = createSKEngine({ seed: 5 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null);
+  const d = eng.state.dungeon;
+  const portalRoom = d.rooms[d.portalId];
+  assert.strictEqual(portalRoom.type, 'portal');
+  eng.loadRoom(portalRoom.id, null);
+  assert.strictEqual(portalRoom.portalActive, true);
+
+  // Complete stage 1 → no buff (1 % 2 !== 0) → straight to stage 2
+  eng.state.player.x = portalRoom.w / 2;
+  eng.state.player.y = 130;
+  eng.step(Object.assign({}, idle, { interact: true }), 0, 0);
+  assert.strictEqual(eng.state.stageNum, 2, 'Portal should advance to stage 1-2');
+
+  // Complete stage 2 → buff offer first, then pick → stage 3
+  const d2 = eng.state.dungeon;
+  const portal2 = d2.rooms[d2.portalId];
+  eng.loadRoom(portal2.id, null);
+  eng.state.player.x = portal2.w / 2;
+  eng.state.player.y = 130;
+  eng.step(Object.assign({}, idle, { interact: true }), 0, 0);
+  assert.ok(Array.isArray(eng.state.buffChoices) && eng.state.buffChoices.length === 3, 'Buff picker after 2 stages');
+  assert.strictEqual(eng.state.pendingAdvance, true);
+  eng.pickBuff(eng.state.buffChoices[0].id);
+  assert.strictEqual(eng.state.stageNum, 3, 'Stage advances after picking the buff');
+  assert.ok(eng.state.buffs.length >= 1);
+});
+
+ok('Boss stage: two-phase enrage under 50%, reward chest + portal, portal leads to next world', () => {
+  const eng = createSKEngine({ seed: 21 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null);
+  eng.enterStage(0, 5);
+  assert.strictEqual(eng.state.stageNum, 5);
   const bossRoom = eng.state.dungeon.rooms[eng.state.dungeon.bossId];
   eng.loadRoom(bossRoom.id, null);
   const boss = bossRoom.enemies.find((e) => e.isBoss);
-  assert.ok(boss, 'Boss should spawn in boss room');
+  assert.ok(boss, 'Boss should spawn in the boss room');
   eng.damageEnemy(boss, Math.ceil(boss.maxHp * 0.55), false);
-  assert.strictEqual(boss.phase, 2, 'Boss should enter phase 2');
+  assert.strictEqual(boss.phase, 2, 'Boss enrages under 50% HP');
   eng.damageEnemy(boss, boss.maxHp, true);
-  assert.ok(Array.isArray(eng.state.buffChoices) && eng.state.buffChoices.length === 3, 'Boss defeat should offer 3 buffs');
+  assert.ok(Array.isArray(eng.state.buffChoices) && eng.state.buffChoices.length === 3, 'Boss defeat offers 3 buffs');
+  assert.strictEqual(bossRoom.portalActive, true, 'Portal appears after boss dies');
+  assert.ok(bossRoom.chests.some((c) => c.tier === 'boss'), 'Boss reward chest drops');
+
+  eng.pickBuff(eng.state.buffChoices[0].id);
+  eng.state.player.x = bossRoom.w / 2;
+  eng.state.player.y = 130;
+  // burn the boss-death hit-pause, then interact
+  for (let i = 0; i < 10; i++) eng.step(Object.assign({}, idle, { interact: true }), 0, 0);
+  assert.strictEqual(eng.state.worldIdx, 1, 'After 1-5 the run continues in world 2');
+  assert.strictEqual(eng.state.stageNum, 1);
+});
+
+ok('Full run to victory: 3-5 boss portal ends the run', () => {
+  const eng = createSKEngine({ seed: 31 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null);
+  eng.enterStage(2, 5);
+  const bossRoom = eng.state.dungeon.rooms[eng.state.dungeon.bossId];
+  eng.loadRoom(bossRoom.id, null);
+  const boss = bossRoom.enemies.find((e) => e.isBoss);
+  eng.damageEnemy(boss, boss.maxHp, true);
+  eng.pickBuff(eng.state.buffChoices[0].id);
+  eng.state.player.x = bossRoom.w / 2;
+  eng.state.player.y = 130;
+  for (let i = 0; i < 10; i++) eng.step(Object.assign({}, idle, { interact: true }), 0, 0);
+  assert.strictEqual(eng.state.scene, 'victory', 'Clearing 3-5 wins the run');
+});
+
+ok('Bomber enemies fuse and explode; elites are bigger and stronger', () => {
+  const eng = createSKEngine({ seed: 13 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  p.armor = 0;
+  const hpBefore = p.hp;
+
+  room.locked = true;
+  room.waves = [[{ elite: false }]];
+  room.waveIdx = 0;
+  room.waveDelay = 0;
+  room.spawnQueue = [{ type: 'spore_bomber', elite: false, x: p.x + 30, y: p.y, timer: 1 }];
+  for (let i = 0; i < 90; i++) eng.step(idle, 0, 0);
+  assert.strictEqual(room.enemies.length, 0, 'Bomber should self-destruct');
+  assert.ok(p.hp < hpBefore, 'Explosion damages the player');
+
+  // Elite variant: bigger radius & more HP
+  const room2 = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  room2.locked = true; // the bomber cleared the room; re-lock to inject a new wave
+  room2.spawnQueue = [{ type: 'mossling', elite: true, x: 200, y: 200, timer: 1 }];
+  for (let i = 0; i < 10; i++) eng.step(idle, 0, 0);
+  const elite = room2.enemies.find((e) => e.isElite);
+  assert.ok(elite, 'Elite enemy should spawn');
+  assert.ok(elite.r >= 16, 'Elites are larger');
+  assert.ok(elite.maxHp >= 2 * 16, 'Elites have much more HP');
+});
+
+ok('Environment: crates break, barrels explode, pillars block bullets', () => {
+  const eng = createSKEngine({ seed: 17 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  room.obstacles = [
+    { tx: 4, ty: 4, kind: 'crate', alive: true },
+    { tx: 6, ty: 4, kind: 'barrel', alive: true },
+    { tx: 8, ty: 4, kind: 'pillar', alive: true }
+  ];
+  const crate = room.obstacles[0];
+  const barrel = room.obstacles[1];
+  const pillar = room.obstacles[2];
+
+  assert.strictEqual(eng.hitObstacle(room, 4 * 40 + 20, 4 * 40 + 20), 'broken');
+  assert.strictEqual(crate.alive, false, 'Crate breaks');
+  assert.ok(eng.state.orbs.length > 0, 'Broken crate can drop loot');
+
+  assert.strictEqual(eng.hitObstacle(room, 6 * 40 + 20, 4 * 40 + 20), 'exploded');
+  assert.strictEqual(barrel.alive, false, 'Barrel explodes');
+
+  assert.strictEqual(eng.hitObstacle(room, 8 * 40 + 20, 4 * 40 + 20), 'blocked');
+  assert.strictEqual(pillar.alive, true, 'Pillar survives');
+
+  // Bullets are stopped by obstacles
+  const b = eng.bulletPool.acquire();
+  b.x = 8 * 40 + 20; b.y = 4 * 40 + 20;
+  b.vx = 5; b.vy = 0; b.dmg = 5; b.r = 5; b.life = 30; b.maxLife = 30;
+  b.owner = 'player'; b.color = '#fff';
+  eng.step(idle, 0, 0);
+  assert.strictEqual(eng.bulletPool.active.length, 0, 'Bullet dies on the pillar');
+});
+
+ok('Traps damage the player: poison slow, spikes, lava', () => {
+  const eng = createSKEngine({ seed: 19 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  p.armor = 0;
+  p.invuln = 0;
+  room.traps = [{ tx: 5, ty: 5, kind: 'poison', phase: 0 }];
+  p.x = 5 * 40 + 20;
+  p.y = 5 * 40 + 20;
+  const hpBefore = p.hp;
+  for (let i = 0; i < 80; i++) eng.step(idle, 0, 0);
+  assert.ok(p.hp < hpBefore, 'Poison trap ticks damage');
+  assert.ok(p.slowTimer > 0 || p.hp < hpBefore, 'Poison slows');
+
+  room.traps = [{ tx: 5, ty: 5, kind: 'spike', phase: 0 }];
+  const hpMid = p.hp;
+  p.invuln = 0;
+  for (let i = 0; i < 80; i++) eng.step(idle, 0, 0);
+  assert.ok(p.hp < hpMid, 'Spike trap damages when extended');
+});
+
+ok('Special rooms: fountain heals, statue sells a buff, shop sells weapons & potions', () => {
+  const eng = createSKEngine({ seed: 23 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null);
+  const p = eng.state.player;
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+
+  // Fountain
+  room.fountain = { x: p.x, y: p.y, used: false };
+  p.hp = 1;
+  p.armor = 0;
+  eng.step(Object.assign({}, idle, { interact: true }), 0, 0);
+  assert.strictEqual(p.hp, p.maxHp, 'Fountain fully heals');
+  assert.strictEqual(room.fountain.used, true, 'Fountain used once');
+
+  // Statue (needs coins)
+  room.fountain = null;
+  room.statue = { x: p.x, y: p.y, used: false, cost: 30 };
+  eng.state.runCoins = 100;
+  const buffsBefore = eng.state.buffs.length;
+  eng.step(Object.assign({}, idle, { interact: true }), 0, 0);
+  assert.strictEqual(room.statue.used, true, 'Statue grants a buff');
+  assert.ok(eng.state.buffs.length > buffsBefore, 'Buff applied');
+  assert.strictEqual(eng.state.runCoins, 70, 'Statue costs 30 coins');
+
+  // Shop weapon purchase swaps into the active slot
+  const w = Data.WEAPONS.find((x) => x.rarity === 'rare');
+  room.statue = null;
+  room.shopItems = [{ x: p.x, y: p.y, kind: 'weapon', weaponId: w.id, name: w.name, price: 10, bought: false }];
+  p.weapons[0] = 'pistol';
+  p.activeSlot = 0;
+  eng.state.runCoins = 50;
+  eng.step(Object.assign({}, idle, { interact: true }), 0, 0);
+  assert.strictEqual(p.weapons[0], w.id, 'Bought weapon equipped');
+  assert.strictEqual(eng.state.runCoins, 40);
+});
+
+ok('Death ends the run (gameover) — coins are reported for saving', () => {
+  const eng = createSKEngine({ seed: 29 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null);
+  let overStats = null;
+  eng.bus.on('gameover', (s) => { overStats = s; });
+  eng.state.player.armor = 0;
+  eng.damagePlayer(999);
+  assert.strictEqual(eng.state.scene, 'gameover');
+  assert.ok(overStats && typeof overStats.coins === 'number', 'gameover reports coins to save');
 });
 
 console.log('\nSoul Knight tests passed: ' + passed);

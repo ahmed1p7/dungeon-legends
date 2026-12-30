@@ -535,7 +535,7 @@
     const biome = Data.getBiome(engine.state.biomeIdx);
     $('sk-hud-biome').textContent = engine.state.scene === 'hub'
       ? (lang === 'ar' ? 'اللوبي (Hub)' : 'HUB LOBBY')
-      : ((engine.state.biomeIdx + 1) + '-1 ' + (lang === 'ar' ? biome.nameAr : biome.name));
+      : ((engine.state.worldIdx + 1) + '-' + engine.state.stageNum + ' ' + (lang === 'ar' ? biome.nameAr : biome.name));
     $('sk-hud-timer').textContent = formatTime(engine.state.runTime);
 
     // Weapon slots (color-coded by rarity)
@@ -692,6 +692,14 @@
     // Start menu background animation immediately
     startLoop();
 
+    // Debug/QA hook (read-only accessor to the live engine instance)
+    try {
+      window.SK_DEBUG = {
+        get engine() { return engine; },
+        get input() { return Input; }
+      };
+    } catch (e) {}
+
     // Wire Menu Buttons
     const on = (id, fn) => { const el = $(id); if (el) el.addEventListener('click', fn); };
     on('sk-btn-play', enterHubScreen);
@@ -720,6 +728,13 @@
     on('sk-btn-retry', () => startDungeonRun(0));
     on('sk-btn-ngplus', () => startDungeonRun((engine ? engine.state.newGamePlus : 0) + 1));
     on('sk-btn-end-hub', enterHubScreen);
+    on('sk-btn-end-menu', () => {
+      Audio.stopMusic();
+      closeModal('sk-modal-end');
+      showSKScreen('screen-sk-menu');
+      applyI18n();
+      if (Audio) Audio.playMusic('menu');
+    });
     on('sk-btn-close-npc', () => closeModal('sk-modal-npc'));
     on('sk-btn-close-credits', () => closeModal('sk-modal-credits'));
     on('sk-btn-close-lan', () => { clearInterval(lanTimer); closeModal('sk-modal-lan'); });

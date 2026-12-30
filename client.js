@@ -60,6 +60,7 @@
      ============================================================ */
 
   function showScreen(name) {
+    console.log('[TRACE] showScreen(' + name + ')\n' + new Error().stack);
     document.querySelectorAll('.screen').forEach((s) => s.classList.remove('active'));
     const el = $('screen-' + name);
     if (el) el.classList.add('active');
@@ -1316,7 +1317,11 @@
     bindInput();
     bindLifecycle();
     buildSetup();
-    showScreen('menu');
+    /* شاشة إطلاق Soul Knight هي الافتراضية — لا نستبدلها إن كانت نشطة */
+    const skMenu = document.getElementById('screen-sk-menu');
+    if (!skMenu || !skMenu.classList.contains('active')) {
+      showScreen('menu');
+    }
   }
 
   if (document.readyState === 'loading') {

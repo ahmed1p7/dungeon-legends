@@ -9,6 +9,10 @@ const WebSocket = require('ws');
 
 const { createGame } = require('../game/engine.js');
 
+/* طبقات اللعب الإضافية: نظام Soul Knight + الاقتصاد */
+require('./soul-knight-tests.js');
+require('./economy-tests.js');
+
 let passed = 0;
 function ok(name, fn) {
   try {

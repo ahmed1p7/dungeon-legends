@@ -1,9 +1,11 @@
 /*
  * Dungeon Legends — Soul Knight Full Simulation Engine (Browser + Node)
- * Supports: 2D Navigable Hub + Seeded Dungeon Crawl, 8 Heroes & Unique Skills,
- * Dual Weapon Slots (Melee deflect + Ranged + Magic), Armor Regen, Energy,
- * 5 Enemy AI FSMs, 5 Two-Phase Bosses, Chests, Pick 1 of 3 Buffs, Shop, Events,
- * Pets, Turrets, Object Pools, Hit Pause, Screen Shake, and Floating Numbers.
+ * Run structure: 3 Worlds × 5 Stages (1-1 … 3-5), stage 5 = boss, death ends the run.
+ * Procedural dungeons: 5×5 grid, 6–9 connected rooms, variable sizes/shapes,
+ * combat waves with spawn warnings, breakable crates, exploding barrels,
+ * traps (spikes/poison/lava), special rooms (shop/statue/fountain/challenge),
+ * 5 enemy archetypes incl. bombers & summoners + elite variants,
+ * two-phase bosses (enrage under 50%), pick 1 of 3 buffs every 2 stages.
  */
 (function (root) {
   'use strict';
@@ -18,8 +20,9 @@
   const TILE = 40;
   const ROOM_COLS = 20;
   const ROOM_ROWS = 13;
-  const ROOM_W = ROOM_COLS * TILE; // 800
-  const ROOM_H = ROOM_ROWS * TILE; // 520
+  const ROOM_W = ROOM_COLS * TILE; // hub reference room 800
+  const ROOM_H = ROOM_ROWS * TILE; // hub reference room 520
+  const STAGES_PER_WORLD = 5;
 
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
   function dist(ax, ay, bx, by) { return Math.hypot(ax - bx, ay - by); }
@@ -60,8 +63,9 @@
     const state = {
       scene: 'hub', // 'hub' | 'dungeon' | 'gameover' | 'victory'
       paused: false,
-      biomeIdx: 0,
+      worldIdx: 0,
       stageNum: 1,
+      biomeIdx: 0, // alias of worldIdx (kept for co-op / renderer compatibility)
       newGamePlus: 0,
       seed: opts.seed || Math.floor(Math.random() * 999999),
       dungeon: null,
@@ -91,7 +95,8 @@
 
       // Run state
       buffs: [],
-      buffChoices: null, // array of 3 buffs when picking
+      buffChoices: null,
+      pendingAdvance: false,
       kills: 0,
       runCoins: 0,
       bossKills: [],
@@ -141,6 +146,11 @@
     }
 
     function hasBuff(id) { return state.buffs.indexOf(id) >= 0; }
+
+    /* Global difficulty: grows with world, stage and New Game+ */
+    function difficultyScale() {
+      return 1 + state.worldIdx * 0.32 + (state.stageNum - 1) * 0.09 + state.newGamePlus * 0.45;
+    }
 
     function initPlayer(heroId, upgrades, petId) {
       const h = Data.getHero(heroId);
@@ -220,6 +230,7 @@
       state.groundLoot = [];
       state.afterimages = [];
       state.buffChoices = null;
+      state.pendingAdvance = false;
       state.scene = 'hub';
       state.paused = false;
       initPlayer(heroId || (state.player ? state.player.heroId : 'knight'), upgrades, petId);
@@ -228,9 +239,7 @@
       bus.emit('scene', { scene: 'hub' });
     }
 
-    function startRun(heroId, upgrades, petId, startBiomeIdx, ngPlus, bonusBuff, customSeed) {
-      state.biomeIdx = startBiomeIdx || 0;
-      state.stageNum = 1;
+    function startRun(heroId, upgrades, petId, startWorldIdx, ngPlus, bonusBuff, customSeed) {
       state.newGamePlus = ngPlus || 0;
       state.kills = 0;
       state.runCoins = 0;
@@ -238,10 +247,11 @@
       state.bossKills = [];
       state.buffs = bonusBuff ? [bonusBuff] : [];
       state.buffChoices = null;
+      state.pendingAdvance = false;
       state.seed = Number.isFinite(customSeed) ? customSeed : Math.floor(Math.random() * 999999);
       initPlayer(heroId, upgrades, petId);
       if (bonusBuff) applyBuffImmediate(bonusBuff);
-      enterBiome(state.biomeIdx);
+      enterStage(startWorldIdx || 0, 1);
     }
 
     function applyBuffImmediate(buffId) {
@@ -263,33 +273,81 @@
       applyBuffImmediate(buffId);
       state.buffChoices = null;
       bus.emit('buffPicked', buffId);
+      if (state.pendingAdvance) {
+        state.pendingAdvance = false;
+        goToNextStage();
+      }
     }
 
-    function enterBiome(bIdx) {
-      state.biomeIdx = bIdx;
-      state.dungeon = generateDungeon({ seed: state.seed + bIdx * 1013, biomeIdx: bIdx, roomCount: 8 + Math.min(4, bIdx) });
+    /* ---------------- Run / Stage progression (3 Worlds × 5 Stages) ---------------- */
+
+    function enterStage(worldIdx, stageNum) {
+      state.worldIdx = clamp(worldIdx, 0, Data.BIOMES.length - 1);
+      state.stageNum = clamp(stageNum, 1, STAGES_PER_WORLD);
+      state.biomeIdx = state.worldIdx;
+      const b = Data.getBiome(state.worldIdx);
+      state.dungeon = generateDungeon({
+        seed: state.seed + state.worldIdx * 1013 + state.stageNum * 977,
+        biomeIdx: state.worldIdx,
+        stageNum: state.stageNum,
+        trapKinds: b.trapKinds
+      });
       state.scene = 'dungeon';
       state.paused = false;
       loadRoom(state.dungeon.startId, null);
-      const b = Data.getBiome(bIdx);
-      showBanner((bIdx + 1) + '-1  ' + b.name, b.nameAr, 110);
-      bus.emit('biome', { biome: b, biomeIdx: bIdx });
+      showBanner((state.worldIdx + 1) + '-' + state.stageNum + '  ' + b.name, b.nameAr, 110);
+      bus.emit('stage', { worldIdx: state.worldIdx, stageNum: state.stageNum, biome: b });
       bus.emit('scene', { scene: 'dungeon', biome: b });
     }
 
-    function spawnEnemyEntity(typeId, x, y, room, isBoss, bossId) {
-      const scale = 1 + state.newGamePlus * 0.45 + state.biomeIdx * 0.12;
-      if (isBoss) {
-        const bd = Data.BOSSES[bossId] || Data.BOSSES.forest_warden;
+    function goToNextStage() {
+      if (state.stageNum < STAGES_PER_WORLD) {
+        enterStage(state.worldIdx, state.stageNum + 1);
+        return;
+      }
+      if (state.worldIdx < Data.BIOMES.length - 1) {
+        enterStage(state.worldIdx + 1, 1);
+        return;
+      }
+      state.scene = 'victory';
+      bus.emit('sfx', 'victory');
+      bus.emit('victory', { kills: state.kills, coins: state.runCoins, time: state.runTime, bossKills: state.bossKills, ngPlus: state.newGamePlus });
+    }
+
+    /* Pick 1 of 3 buffs after every 2 completed stages (before entering the next one) */
+    function advanceStage() {
+      const completed = state.worldIdx * STAGES_PER_WORLD + state.stageNum;
+      if (completed % 2 === 0) {
+        const avail = Data.BUFFS.filter((b) => state.buffs.indexOf(b.id) < 0);
+        const pickPool = avail.length >= 3 ? avail : Data.BUFFS;
+        state.buffChoices = rng.shuffle(pickPool).slice(0, 3);
+        state.pendingAdvance = true;
+        bus.emit('buffOffer', state.buffChoices);
+        return;
+      }
+      goToNextStage();
+    }
+
+    /* Back-compat alias: enter a world directly */
+    function enterBiome(bIdx) { enterStage(bIdx, 1); }
+
+    /* ---------------- Entities ---------------- */
+
+    function spawnEnemyEntity(typeId, x, y, room, opts) {
+      opts = opts || {};
+      const scale = difficultyScale();
+
+      if (opts.isBoss) {
+        const bd = Data.BOSSES[opts.bossId] || Data.BOSSES.forest_warden;
+        const hp = Math.floor(bd.hp * (1 + state.newGamePlus * 0.5 + state.worldIdx * 0.1));
         room.enemies.push({
           id: Math.random().toString(36).slice(2),
-          type: bossId,
+          type: opts.bossId,
           isBoss: true,
           name: bd.name,
           nameAr: bd.nameAr,
           x: x, y: y, vx: 0, vy: 0, r: 34,
-          hp: Math.floor(bd.hp * (1 + state.newGamePlus * 0.5)),
-          maxHp: Math.floor(bd.hp * (1 + state.newGamePlus * 0.5)),
+          hp: hp, maxHp: hp,
           shield: 0,
           dmg: 2,
           speed: 1.15,
@@ -315,26 +373,34 @@
         return;
       }
 
-      const def = Data.ENEMIES[typeId] || Data.ENEMIES.goblin;
-      const hp = Math.floor(def.hp * scale);
+      const def = Data.ENEMIES[typeId] || Data.ENEMIES.mossling;
+      const isElite = !!opts.elite;
+      const eliteMul = isElite ? 2.2 : 1;
+      const weakMul = opts.weak ? 0.55 : 1;
+      const hp = Math.max(4, Math.floor(def.hp * scale * eliteMul * weakMul));
       room.enemies.push({
         id: Math.random().toString(36).slice(2),
         type: def.id,
+        sprite: def.sprite || def.id,
         isBoss: false,
-        x: x, y: y, vx: 0, vy: 0, r: def.radius,
+        isElite: isElite,
+        x: x, y: y, vx: 0, vy: 0,
+        r: Math.round(def.radius * (isElite ? 1.3 : 1)),
         hp: hp, maxHp: hp,
-        shield: def.shield || 0,
-        dmg: def.dmg,
-        speed: def.speed,
+        shield: Math.round((def.shield || 0) * eliteMul),
+        dmg: def.dmg + (isElite ? 1 : 0) + (scale >= 1.7 ? 1 : 0),
+        speed: def.speed * (isElite ? 1.05 : 1),
         color: def.color,
         bulletColor: def.bulletColor || '#ff6e40',
         ai: def.ai,
+        blast: def.blast || 0,
+        minion: def.minion || null,
         split: !!def.split,
         slowHit: !!def.slowHit,
         freezeHit: !!def.freezeHit,
-        lavaTrail: !!def.lavaTrail,
         teleport: !!def.teleport,
         atkCd: 40 + Math.floor(Math.random() * 50),
+        fuseTimer: 0,
         telegraph: 0,
         chargeTimer: 0,
         chargeDx: 0,
@@ -342,7 +408,7 @@
         hurtFlash: 0,
         slow: 0, freeze: 0, dot: 0, dotTick: 0,
         lavaTick: 0,
-        coins: def.coins,
+        coins: def.coins * (isElite ? 3 : 1),
         anim: Math.random() * 10
       });
     }
@@ -356,40 +422,63 @@
       return rng.pick(pool) || Data.WEAPONS[0];
     }
 
+    function weaponPrice(weaponId) {
+      const rar = Data.RARITIES[Data.getWeapon(weaponId).rarity] || Data.RARITIES.common;
+      return Math.round((rar.price * 0.45) / 5) * 5;
+    }
+
+    function startWave(room) {
+      const b = Data.getBiome(state.biomeIdx);
+      const wave = room.waves[room.waveIdx] || [];
+      room.spawnQueue = wave.map(function (entry, i) {
+        return {
+          type: b.enemies[rng.int(0, b.enemies.length - 1)],
+          elite: entry.elite,
+          x: rng.range(TILE + 70, room.w - TILE - 70),
+          y: rng.range(TILE + 70, room.h - TILE - 70),
+          timer: 40 + i * 7
+        };
+      });
+      showBanner((room.waveIdx + 1) + '/' + room.waves.length + ' · WAVE ' + (room.waveIdx + 1), 'الموجة ' + (room.waveIdx + 1) + ' من ' + room.waves.length, 70);
+      bus.emit('sfx', 'wave');
+    }
+
     function populateRoom(room) {
       if (room.spawned) return;
       room.spawned = true;
-      const b = Data.getBiome(state.biomeIdx);
 
-      if (room.type === 'combat') {
-        const count = rng.int(4, 7) + Math.min(2, state.biomeIdx);
-        for (let i = 0; i < count; i++) {
-          const eid = rng.pick(b.enemies);
-          const x = rng.range(110, ROOM_W - 110);
-          const y = rng.range(95, ROOM_H - 95);
-          spawnEnemyEntity(eid, x, y, room, false);
-        }
+      if (room.type === 'combat' || room.type === 'challenge') {
         room.locked = true;
+        room.waveIdx = 0;
+        room.waveDelay = 40; // short breath before wave 1 warnings appear
         bus.emit('sfx', 'door_lock');
       } else if (room.type === 'boss') {
-        const useDragon = (state.biomeIdx === 3 && (state.newGamePlus > 0 || rng.chance(0.5)));
-        const bossId = useDragon ? 'ancient_dragon' : b.bossId;
-        spawnEnemyEntity(null, ROOM_W / 2, ROOM_H / 2 - 40, room, true, bossId);
+        const b = Data.getBiome(state.biomeIdx);
+        const useDragon = b.bonusBoss && (state.newGamePlus > 0 || rng.chance(0.25));
+        const bossId = useDragon ? b.bonusBoss : b.bossId;
+        spawnEnemyEntity(null, room.w / 2, room.h / 2 - 40, room, { isBoss: true, bossId: bossId });
         room.locked = true;
         bus.emit('sfx', 'door_lock');
       } else if (room.type === 'treasure') {
         const tier = rng.chance(0.35) ? 'gold' : 'silver';
-        room.chests.push({ x: ROOM_W / 2, y: ROOM_H / 2, tier: tier, opened: false });
+        room.chests.push({ x: room.w / 2, y: room.h / 2, tier: tier, opened: false });
       } else if (room.type === 'shop') {
-        const w1 = randomWeaponByTier('silver');
-        const w2 = randomWeaponByTier('gold');
+        const w1 = randomWeaponByTier('wooden');
+        const w2 = randomWeaponByTier('silver');
+        const w3 = randomWeaponByTier('gold');
         room.shopItems.push(
-          { x: 250, y: 240, kind: 'weapon', weaponId: w1.id, name: w1.name, price: 35, bought: false },
-          { x: 400, y: 240, kind: 'weapon', weaponId: w2.id, name: w2.name, price: 65, bought: false },
-          { x: 550, y: 240, kind: 'heal', name: 'Health Potion', price: 20, bought: false }
+          { x: room.w * 0.28, y: room.h * 0.45, kind: 'weapon', weaponId: w1.id, name: w1.name, nameAr: w1.nameAr, price: weaponPrice(w1.id), bought: false },
+          { x: room.w * 0.5, y: room.h * 0.45, kind: 'weapon', weaponId: w2.id, name: w2.name, nameAr: w2.nameAr, price: weaponPrice(w2.id), bought: false },
+          { x: room.w * 0.72, y: room.h * 0.45, kind: 'weapon', weaponId: w3.id, name: w3.name, nameAr: w3.nameAr, price: weaponPrice(w3.id), bought: false },
+          { x: room.w * 0.36, y: room.h * 0.72, kind: 'heal', name: 'Health Potion', nameAr: 'جرعة صحة', price: 20, bought: false },
+          { x: room.w * 0.64, y: room.h * 0.72, kind: 'energy', name: 'Energy Crystal', nameAr: 'بلورة طاقة', price: 15, bought: false }
         );
-      } else if (room.type === 'event') {
-        room.chests.push({ x: ROOM_W / 2, y: ROOM_H / 2, tier: 'silver', opened: false, isEvent: true });
+      } else if (room.type === 'statue') {
+        room.statue = { x: room.w / 2, y: room.h / 2, used: false, cost: 30 };
+      } else if (room.type === 'fountain') {
+        room.fountain = { x: room.w / 2, y: room.h / 2, used: false };
+      } else if (room.type === 'portal') {
+        room.portalActive = true;
       }
     }
 
@@ -400,6 +489,7 @@
       state.hazards = [];
       state.orbs = [];
       state.groundLoot = [];
+      state.afterimages = [];
       state.dungeon.currentId = roomId;
 
       const room = state.dungeon.rooms[roomId];
@@ -411,11 +501,13 @@
       });
 
       const p = state.player;
-      if (fromDir === 'N') { p.x = ROOM_W / 2; p.y = ROOM_H - 72; }
-      else if (fromDir === 'S') { p.x = ROOM_W / 2; p.y = 72; }
-      else if (fromDir === 'E') { p.x = 76; p.y = ROOM_H / 2; }
-      else if (fromDir === 'W') { p.x = ROOM_W - 76; p.y = ROOM_H / 2; }
-      else { p.x = ROOM_W / 2; p.y = ROOM_H / 2 + 50; }
+      if (fromDir === 'N') { p.x = room.w / 2; p.y = room.h - 72; }
+      else if (fromDir === 'S') { p.x = room.w / 2; p.y = 72; }
+      else if (fromDir === 'E') { p.x = 76; p.y = room.h / 2; }
+      else if (fromDir === 'W') { p.x = room.w - 76; p.y = room.h / 2; }
+      else { p.x = room.w / 2; p.y = room.h / 2 + 50; }
+      p.x = clamp(p.x, TILE + p.r, room.w - TILE - p.r);
+      p.y = clamp(p.y, TILE + p.r, room.h - TILE - p.r);
       p.vx = 0; p.vy = 0;
       if (state.pet) { state.pet.x = p.x - 28; state.pet.y = p.y + 8; }
 
@@ -433,7 +525,6 @@
         spawnParticles(p.x, p.y, '#4da6ff', 14, 4, 4);
         spawnText(p.x, p.y - 16, 'BLOCK!', '#4da6ff', 1.15);
         bus.emit('sfx', 'hit');
-        // knockback nearby enemies
         const room = currentRoom();
         if (room) {
           room.enemies.forEach((e) => {
@@ -447,7 +538,7 @@
         return;
       }
 
-      p.armorDelay = 120; // 4s regen delay (Soul Knight style!)
+      p.armorDelay = 120; // shield regens after 4s without being hit
       p.invuln = 34;
       p.hurtFlash = 10;
       addShake(6, 9);
@@ -481,7 +572,7 @@
         } else {
           state.scene = 'gameover';
           bus.emit('sfx', 'defeat');
-          bus.emit('gameover', { kills: state.kills, coins: state.runCoins, time: state.runTime, bossKills: state.bossKills, biomeIdx: state.biomeIdx });
+          bus.emit('gameover', { kills: state.kills, coins: state.runCoins, time: state.runTime, bossKills: state.bossKills, worldIdx: state.worldIdx, stageNum: state.stageNum });
         }
       }
     }
@@ -515,20 +606,19 @@
       bus.emit('sfx', isCrit ? 'crit' : 'hit');
       if (isCrit) state.hitPause = Math.max(state.hitPause, 2);
 
-      // Lifesteal buff
       if (isCrit && hasBuff('lifesteal') && Math.random() < 0.25 && state.player.hp < state.player.maxHp) {
         state.player.hp++;
         spawnText(state.player.x, state.player.y - 18, '+1', '#ff5252', 0.95);
       }
 
-      // Boss phase 2 transition!
+      // Boss enrage phase under 50% HP
       if (e.isBoss && e.phase === 1 && e.hp > 0 && e.hp <= e.maxHp * 0.5) {
         e.phase = 2;
-        state.slowMo = 18; // 0.5s dramatic slow-mo!
+        state.slowMo = 18;
         state.flash = 14;
         state.flashColor = '#ff3d5a';
         addShake(14, 24);
-        showBanner('PHASE 2!', e.nameAr || e.name, 90);
+        showBanner('ENRAGED!', 'طور الغضب!', 90);
         bus.emit('sfx', 'phase2');
         bus.emit('bossPhase2', e);
         spawnParticles(e.x, e.y, '#ff5252', 28, 5.5, 6);
@@ -548,7 +638,7 @@
       state.hitPause = Math.max(state.hitPause, e.isBoss ? 6 : 2);
       bus.emit('sfx', 'death');
 
-      // Drop orbs (coins, energy, occasional heart)
+      // Drop coins / energy / hearts that magnet toward the player
       const coinCount = e.isBoss ? 14 : Math.max(1, Math.min(4, Math.ceil(e.coins / 2)));
       for (let i = 0; i < coinCount; i++) {
         state.orbs.push({ kind: 'coin', x: e.x + rng.range(-18, 18), y: e.y + rng.range(-18, 18), val: e.isBoss ? 4 : 2, life: 600 });
@@ -560,12 +650,12 @@
         state.orbs.push({ kind: 'heart', x: e.x + rng.range(-12, 12), y: e.y + rng.range(-12, 12), val: e.isBoss ? 3 : 1, life: 600 });
       }
 
-      // Slime splits on death!
+      // Slime-type enemies split on death
       if (e.split && !e.isMini && room) {
         for (let i = 0; i < 2; i++) {
           const mini = {
             id: Math.random().toString(36).slice(2),
-            type: 'slime', isBoss: false, isMini: true,
+            type: 'mossling', sprite: 'slime', isBoss: false, isMini: true,
             x: e.x + (i === 0 ? -16 : 16), y: e.y, vx: 0, vy: 0, r: 9,
             hp: 7, maxHp: 7, shield: 0, dmg: 1, speed: 1.45, color: e.color,
             ai: 'rusher', split: false, atkCd: 40, hurtFlash: 0,
@@ -575,11 +665,12 @@
         }
       }
 
-      if (e.isBoss) {
+      if (e.isBoss && room) {
         state.bossKills.push(e.type);
-        room.chests.push({ x: ROOM_W / 2, y: ROOM_H / 2, tier: 'boss', opened: false });
+        room.chests.push({ x: room.w / 2, y: room.h / 2 + 20, tier: 'boss', opened: false });
         room.portalActive = true;
-        // Offer Pick 1 of 3 Buffs!
+        room.locked = false;
+        room.cleared = true;
         const avail = Data.BUFFS.filter((b) => state.buffs.indexOf(b.id) < 0);
         const pickPool = avail.length >= 3 ? avail : Data.BUFFS;
         state.buffChoices = rng.shuffle(pickPool).slice(0, 3);
@@ -588,6 +679,8 @@
       }
     }
 
+    /* ---------------- Weapon fire ---------------- */
+
     function fireWeapon(p, w) {
       const rar = Data.RARITIES[w.rarity] || Data.RARITIES.common;
       const dmgBase = w.damage * rar.dmgMul * p.dmgMul * (p.rageTimer > 0 ? 2.0 : 1.0);
@@ -595,7 +688,6 @@
       const rateMul = (p.rageTimer > 0 ? 0.66 : 1.0) * (hasBuff('fire_15') ? 0.85 : 1.0);
 
       if (w.energy > 0 && p.energy < w.energy) {
-        // Fallback auto melee nudge if out of energy (Soul Knight style!)
         p.fireCd = 10;
         spawnText(p.x, p.y - 18, 'NO ENERGY', '#42c8ff', 0.85);
         return;
@@ -615,7 +707,7 @@
           p.vx += Math.cos(ang) * 7;
           p.vy += Math.sin(ang) * 7;
         }
-        // Deflect enemy bullets with melee swing (signature Soul Knight mechanic!)
+        // Melee deflects enemy bullets (signature Soul Knight mechanic)
         bulletPool.forEach((b, idx) => {
           if (b.owner === 'enemy' && dist(p.x, p.y, b.x, b.y) < range + 8) {
             spawnParticles(b.x, b.y, '#ffffff', 4, 2.5, 3);
@@ -642,7 +734,6 @@
         return;
       }
 
-      // Ranged / Magic
       if (w.pellets >= 5) bus.emit('sfx', 'shotgun');
       else if (w.laser) bus.emit('sfx', 'laser');
       else if (w.category === 'magic') bus.emit('sfx', 'magic');
@@ -666,7 +757,7 @@
         b.vx = Math.cos(a) * spd;
         b.vy = Math.sin(a) * spd;
         b.dmg = dmgBase;
-        b.r = w.explosive ? 7 : (w.arrow ? 5 : 5);
+        b.r = w.explosive ? 7 : 5;
         b.life = w.laser ? 32 : 70;
         b.maxLife = b.life;
         b.owner = 'player';
@@ -682,7 +773,6 @@
         b.arrow = !!w.arrow;
         b.laser = !!w.laser;
       }
-      // Recoil + animated muzzle flash sprite FX!
       p.recoil = Math.min(10, w.pellets >= 5 || w.explosive ? 9 : 5);
       state.fxAnims.push({
         kind: 'muzzle',
@@ -693,6 +783,8 @@
       spawnParticles(p.x + Math.cos(p.aim) * 22, p.y + Math.sin(p.aim) * 22, '#fff59d', 3, 2.2, 4);
       addShake(w.pellets >= 5 || w.explosive ? 3.5 : 1.0, 3);
     }
+
+    /* ---------------- Hero skills ---------------- */
 
     function useSkill(p) {
       if (p.skillCd > 0) return;
@@ -776,6 +868,8 @@
       }
     }
 
+    /* ---------------- Enemies ---------------- */
+
     function enemyShoot(e, ang, spd, dmg, color) {
       const b = bulletPool.acquire();
       b.x = e.x;
@@ -790,11 +884,28 @@
       b.color = color || e.bulletColor || '#ff5252';
     }
 
+    function explodeBomber(e, room) {
+      const blast = e.blast || 80;
+      spawnParticles(e.x, e.y, '#ff9100', 26, 5.5, 6);
+      state.fxAnims.push({ kind: 'explosion', x: e.x, y: e.y, life: 12, maxLife: 12, size: blast * 1.4 });
+      addShake(8, 12);
+      bus.emit('sfx', 'explosion');
+      const p = state.player;
+      if (p && dist(e.x, e.y, p.x, p.y) < blast + p.r) damagePlayer(e.dmg);
+      for (let i = room.enemies.length - 1; i >= 0; i--) {
+        const o = room.enemies[i];
+        if (o !== e && !o.isBoss && dist(e.x, e.y, o.x, o.y) < blast) {
+          damageEnemy(o, 24, false);
+        }
+      }
+      onEnemyDeath(e);
+      e.hp = 0;
+    }
+
     function updateBossAI(e, p, room) {
-      // Handle ongoing boss charge movement
       if (e.chargeTimer > 0) {
-        e.x = clamp(e.x + e.chargeDx, 82, ROOM_W - 82);
-        e.y = clamp(e.y + e.chargeDy, 82, ROOM_H - 82);
+        e.x = clamp(e.x + e.chargeDx, 82, room.w - 82);
+        e.y = clamp(e.y + e.chargeDy, 82, room.h - 82);
         e.chargeTimer--;
         if (dist(e.x, e.y, p.x, p.y) < e.r + p.r) damagePlayer(2);
         return;
@@ -806,22 +917,20 @@
         const pat = e.patternIdx % 3;
         e.patternIdx++;
         const toP = Math.atan2(p.y - e.y, p.x - e.x);
+        const RW = room.w, RH = room.h;
 
         if (e.type === 'forest_warden') {
           if (pat === 0) {
-            // Seeds spiral in all directions
             const n = p2 ? 16 : 10;
             for (let i = 0; i < n; i++) enemyShoot(e, (i / n) * Math.PI * 2 + e.anim * 0.4, p2 ? 4.3 : 3.5, 1, '#a8ff60');
             e.atkCd = p2 ? 48 : 72;
           } else if (pat === 1) {
-            // Summon slimes / leaf spread
             if (room.enemies.length < (p2 ? 6 : 4)) {
-              spawnEnemyEntity('slime', e.x + rng.range(-65, 65), e.y + rng.range(-45, 45), room, false);
+              spawnEnemyEntity('mossling', e.x + rng.range(-65, 65), e.y + rng.range(-45, 45), room, { weak: true });
             }
             for (let i = -2; i <= 2; i++) enemyShoot(e, toP + i * 0.2, 4.4, 1, '#5be36b');
             e.atkCd = p2 ? 56 : 80;
           } else {
-            // Roots from ground + slam AoE
             const count = p2 ? 3 : 1;
             for (let i = 0; i < count; i++) {
               state.hazards.push({ x: p.x + rng.range(-50, 50), y: p.y + rng.range(-50, 50), r: p2 ? 46 : 38, timer: 36, life: 105, color: '#5be36b' });
@@ -831,80 +940,69 @@
           }
         } else if (e.type === 'frozen_colossus') {
           if (pat === 0) {
-            // Ice shard fan / beam volley
             const spread = p2 ? 9 : 5;
             for (let i = 0; i < spread; i++) enemyShoot(e, toP + (i - Math.floor(spread / 2)) * 0.16, p2 ? 5.6 : 4.6, 1, '#6ee7ff');
             e.atkCd = p2 ? 42 : 66;
           } else if (pat === 1) {
-            // Heavy dash charge!
             e.chargeDx = Math.cos(toP) * (p2 ? 8.2 : 6.4);
             e.chargeDy = Math.sin(toP) * (p2 ? 8.2 : 6.4);
             e.chargeTimer = 20;
             addShake(6, 10);
             e.atkCd = p2 ? 55 : 80;
           } else {
-            // Snowstorm slow + falling icicles + summon ice slime
             if (p2) p.slowTimer = Math.max(p.slowTimer, 70);
             for (let i = 0; i < (p2 ? 4 : 2); i++) {
-              state.hazards.push({ x: rng.range(120, ROOM_W - 120), y: rng.range(100, ROOM_H - 100), r: 40, timer: 38, life: 100, color: '#6ee7ff' });
+              state.hazards.push({ x: rng.range(120, RW - 120), y: rng.range(100, RH - 100), r: 40, timer: 38, life: 100, color: '#6ee7ff' });
             }
-            if (p2 && room.enemies.length < 5) spawnEnemyEntity('ice_slime', e.x + 55, e.y, room, false);
+            if (p2 && room.enemies.length < 5) spawnEnemyEntity('mossling', e.x + 55, e.y, room, { weak: true });
             e.atkCd = p2 ? 54 : 78;
           }
         } else if (e.type === 'demon_lord') {
           if (pat === 0) {
-            // Fireball ring barrage
             const n = p2 ? 16 : 10;
             for (let i = 0; i < n; i++) enemyShoot(e, (i / n) * Math.PI * 2, p2 ? 4.8 : 3.9, 1, '#ff7043');
             e.atkCd = p2 ? 44 : 68;
           } else if (pat === 1) {
-            // Teleport + fire wave
             spawnParticles(e.x, e.y, '#ff3d00', 18, 4.5, 4);
-            e.x = rng.range(130, ROOM_W - 130);
-            e.y = rng.range(110, ROOM_H - 110);
+            e.x = rng.range(130, RW - 130);
+            e.y = rng.range(110, RH - 110);
             const nt = Math.atan2(p.y - e.y, p.x - e.x);
             for (let i = -3; i <= 3; i++) enemyShoot(e, nt + i * 0.22, 4.7, 1, '#ffea00');
             e.atkCd = p2 ? 46 : 70;
           } else {
-            // Lava floor / meteor shower + hellhounds
             for (let i = 0; i < (p2 ? 4 : 2); i++) {
               state.hazards.push({ x: p.x + rng.range(-80, 80), y: p.y + rng.range(-60, 60), r: 42, timer: 30, life: 120, color: '#ff3d00' });
             }
-            if (p2 && room.enemies.length < 5) spawnEnemyEntity('hellhound', e.x - 55, e.y, room, false);
+            if (p2 && room.enemies.length < 5) spawnEnemyEntity('cinder_imp', e.x - 55, e.y, room, { weak: true });
             e.atkCd = p2 ? 54 : 78;
           }
         } else if (e.type === 'armored_king') {
           if (pat === 0) {
-            // Sword wave + shield bash ring
             state.slashes.push({ x: e.x, y: e.y, ang: toP, arc: 2.2, range: 96, color: '#ffd54f', life: 12, maxLife: 12 });
             for (let i = -2; i <= 2; i++) enemyShoot(e, toP + i * 0.2, 5.2, 1, '#ffd54f');
             e.atkCd = p2 ? 42 : 64;
           } else if (pat === 1) {
-            // Royal charge
             e.chargeDx = Math.cos(toP) * (p2 ? 8.8 : 7.0);
             e.chargeDy = Math.sin(toP) * (p2 ? 8.8 : 7.0);
             e.chargeTimer = 18;
             addShake(7, 10);
             e.atkCd = p2 ? 50 : 74;
           } else {
-            // Whirlwind + falling swords + summon knights
             const n = p2 ? 18 : 12;
             for (let i = 0; i < n; i++) enemyShoot(e, (i / n) * Math.PI * 2 + e.anim, 4.4, 1, '#e6f0ff');
-            if (p2 && room.enemies.length < 5) spawnEnemyEntity('armored_knight', e.x + 60, e.y, room, false);
+            if (p2 && room.enemies.length < 5) spawnEnemyEntity('iron_squire', e.x + 60, e.y, room, { weak: true });
             state.hazards.push({ x: p.x, y: p.y, r: 44, timer: 34, life: 95, color: '#ffd54f' });
             e.atkCd = p2 ? 50 : 72;
           }
         } else {
-          // ancient_dragon — ultimate boss!
+          // ancient_dragon — bonus final boss
           if (pat === 0) {
-            // Sweeping fire breath cone
             const count = p2 ? 11 : 7;
             for (let i = 0; i < count; i++) {
               enemyShoot(e, toP + (i - Math.floor(count / 2)) * 0.14, p2 ? 5.8 : 4.8, 1, '#ff6d00');
             }
             e.atkCd = p2 ? 36 : 58;
           } else if (pat === 1) {
-            // Tail swipe double ring + wing gust knockback
             const n = p2 ? 18 : 12;
             for (let i = 0; i < n; i++) enemyShoot(e, (i / n) * Math.PI * 2 + e.anim * 0.5, 4.6, 1, '#ff1744');
             if (dist(e.x, e.y, p.x, p.y) < 160) {
@@ -913,26 +1011,24 @@
             }
             e.atkCd = p2 ? 44 : 66;
           } else {
-            // Meteor rain + whelps!
             for (let i = 0; i < (p2 ? 5 : 3); i++) {
-              state.hazards.push({ x: rng.range(110, ROOM_W - 110), y: rng.range(95, ROOM_H - 95), r: 46, timer: 28, life: 110, color: '#ff1744' });
+              state.hazards.push({ x: rng.range(110, RW - 110), y: rng.range(95, RH - 95), r: 46, timer: 28, life: 110, color: '#ff1744' });
             }
-            if (p2 && room.enemies.length < 6) spawnEnemyEntity('imp', e.x + rng.range(-60, 60), e.y + rng.range(-40, 40), room, false);
+            if (p2 && room.enemies.length < 6) spawnEnemyEntity('cinder_imp', e.x + rng.range(-60, 60), e.y + rng.range(-40, 40), room, { weak: true });
             addShake(8, 12);
             e.atkCd = p2 ? 46 : 70;
           }
         }
       }
 
-      // Boss chase movement
       const a = Math.atan2(p.y - e.y, p.x - e.x);
       const spd = e.speed * (e.phase === 2 ? 1.35 : 0.92);
       if (dist(e.x, e.y, p.x, p.y) > 115) {
         e.x += Math.cos(a) * spd;
         e.y += Math.sin(a) * spd;
       }
-      e.x = clamp(e.x, 82, ROOM_W - 82);
-      e.y = clamp(e.y, 82, ROOM_H - 82);
+      e.x = clamp(e.x, 82, room.w - 82);
+      e.y = clamp(e.y, 82, room.h - 82);
     }
 
     function updateEnemy(e, p, room) {
@@ -941,12 +1037,12 @@
       if (e.dotTick > 0) {
         e.dotTick--;
         if (e.dotTick % 30 === 0) damageEnemy(e, e.dot, false);
+        if (e.hp <= 0) return;
       }
       if (e.freeze > 0) { e.freeze--; return; }
       const slowMul = e.slow > 0 ? 0.5 : 1.0;
       if (e.slow > 0) e.slow--;
 
-      // Knockback decay
       e.x += e.vx;
       e.y += e.vy;
       e.vx *= 0.8;
@@ -954,17 +1050,48 @@
 
       if (e.isBoss) {
         updateBossAI(e, p, room);
+        collideObstacles(room, e);
         return;
       }
 
       const d = dist(e.x, e.y, p.x, p.y);
       const a = Math.atan2(p.y - e.y, p.x - e.x);
 
-      if (e.ai === 'turret') {
-        e.atkCd--;
-        if (e.atkCd <= 0) {
-          for (let i = 0; i < 4; i++) enemyShoot(e, a + (i * Math.PI) / 2, 3.6, 1, e.bulletColor);
-          e.atkCd = 82;
+      if (e.ai === 'bomber') {
+        // Rushes the player, fuses up close, then explodes
+        if (e.fuseTimer > 0) {
+          e.fuseTimer--;
+          e.x += (Math.random() - 0.5) * 2;
+          e.y += (Math.random() - 0.5) * 2;
+          if (e.fuseTimer <= 0) { explodeBomber(e, room); return; }
+        } else {
+          e.x += Math.cos(a) * e.speed * slowMul;
+          e.y += Math.sin(a) * e.speed * slowMul;
+          if (d < 76 + e.r) {
+            e.fuseTimer = 34;
+            bus.emit('sfx', 'fuse');
+          }
+        }
+      } else if (e.ai === 'summoner') {
+        // Keeps its distance and summons minions
+        if (e.telegraph > 0) {
+          e.telegraph--;
+          if (e.telegraph === 0 && room.enemies.length < 9) {
+            const minionId = e.minion || 'mossling';
+            for (let i = 0; i < 2; i++) {
+              spawnEnemyEntity(minionId, e.x + rng.range(-46, 46), e.y + rng.range(-40, 40), room, { weak: true });
+            }
+            spawnParticles(e.x, e.y, '#ce93d8', 16, 4, 4);
+            bus.emit('sfx', 'summon');
+          }
+        } else {
+          if (d < 150) { e.x -= Math.cos(a) * e.speed * slowMul; e.y -= Math.sin(a) * e.speed * slowMul; }
+          else if (d > 250) { e.x += Math.cos(a) * e.speed * slowMul; e.y += Math.sin(a) * e.speed * slowMul; }
+          e.atkCd--;
+          if (e.atkCd <= 0 && d < 320) {
+            e.telegraph = 32;
+            e.atkCd = 135;
+          }
         }
       } else if (e.ai === 'charger') {
         if (e.chargeTimer > 0) {
@@ -996,43 +1123,201 @@
           e.atkCd = 78;
           if (e.teleport && Math.random() < 0.35) {
             spawnParticles(e.x, e.y, '#e040fb', 10, 3, 3);
-            e.x = rng.range(90, ROOM_W - 90);
-            e.y = rng.range(90, ROOM_H - 90);
+            e.x = rng.range(90, room.w - 90);
+            e.y = rng.range(90, room.h - 90);
           }
         }
-      } else if (e.ai === 'elite') {
-        e.x += Math.cos(a) * e.speed * slowMul;
-        e.y += Math.sin(a) * e.speed * slowMul;
-        e.atkCd--;
-        if (e.atkCd <= 0) {
-          for (let i = -1; i <= 1; i++) enemyShoot(e, a + i * 0.28, 4.2, 1, e.bulletColor);
-          e.atkCd = 72;
-        }
       } else {
-        // Rusher
+        // Rusher (melee attacker)
         e.x += Math.cos(a) * e.speed * slowMul;
         e.y += Math.sin(a) * e.speed * slowMul;
-        if (e.lavaTrail) {
-          e.lavaTick = (e.lavaTick || 0) + 1;
-          if (e.lavaTick % 90 === 0) state.hazards.push({ x: e.x, y: e.y, r: 22, timer: 10, life: 95, color: '#ff6430' });
-        }
       }
 
-      e.x = clamp(e.x, TILE + e.r, ROOM_W - TILE - e.r);
-      e.y = clamp(e.y, TILE + e.r, ROOM_H - TILE - e.r);
+      e.x = clamp(e.x, TILE + e.r, room.w - TILE - e.r);
+      e.y = clamp(e.y, TILE + e.r, room.h - TILE - e.r);
+      collideObstacles(room, e);
 
       // Contact damage
-      if (d < e.r + p.r) {
+      if (e.ai !== 'bomber' && d < e.r + p.r) {
         damagePlayer(e.dmg);
-        if (e.slowHit) p.slowTimer = 60;
       }
     }
+
+    /* ---------------- Environment: obstacles & traps ---------------- */
+
+    function obstacleAt(room, tx, ty) {
+      for (const o of room.obstacles) {
+        if (o.alive && o.tx === tx && o.ty === ty) return o;
+      }
+      return null;
+    }
+
+    function collideObstacles(room, ent) {
+      const tx0 = Math.floor(ent.x / TILE);
+      const ty0 = Math.floor(ent.y / TILE);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dy = -1; dy <= 1; dy++) {
+          const o = obstacleAt(room, tx0 + dx, ty0 + dy);
+          if (!o) continue;
+          const minX = o.tx * TILE, minY = o.ty * TILE;
+          const cx = clamp(ent.x, minX, minX + TILE);
+          const cy = clamp(ent.y, minY, minY + TILE);
+          let ddx = ent.x - cx;
+          let ddy = ent.y - cy;
+          const d2 = ddx * ddx + ddy * ddy;
+          if (d2 < ent.r * ent.r) {
+            if (d2 > 0.001) {
+              const d = Math.sqrt(d2);
+              const push = ent.r - d;
+              ent.x += (ddx / d) * push;
+              ent.y += (ddy / d) * push;
+            } else {
+              // Center inside the tile — eject along the shallowest axis
+              const left = ent.x - minX, right = minX + TILE - ent.x;
+              const top = ent.y - minY, bot = minY + TILE - ent.y;
+              const m = Math.min(left, right, top, bot);
+              if (m === left) ent.x = minX - ent.r;
+              else if (m === right) ent.x = minX + TILE + ent.r;
+              else if (m === top) ent.y = minY - ent.r;
+              else ent.y = minY + TILE + ent.r;
+            }
+            ddx = 0; ddy = 0;
+          }
+        }
+      }
+    }
+
+    function hitObstacle(room, bx, by) {
+      const o = obstacleAt(room, Math.floor(bx / TILE), Math.floor(by / TILE));
+      if (!o) return null;
+      if (o.kind === 'crate') {
+        o.alive = false;
+        spawnParticles(o.tx * TILE + 20, o.ty * TILE + 20, '#bd7d3e', 12, 3.6, 4);
+        bus.emit('sfx', 'break');
+        // Crates sometimes hide loot
+        if (rng.chance(0.45)) {
+          state.orbs.push({ kind: 'coin', x: o.tx * TILE + 20, y: o.ty * TILE + 20, val: 3, life: 600 });
+        }
+        if (rng.chance(0.3)) {
+          state.orbs.push({ kind: 'energy', x: o.tx * TILE + 20, y: o.ty * TILE + 20, val: 8, life: 600 });
+        }
+        return 'broken';
+      }
+      if (o.kind === 'barrel') {
+        o.alive = false;
+        // Explosive barrel: damages everyone nearby
+        const cx = o.tx * TILE + 20, cy = o.ty * TILE + 20;
+        spawnParticles(cx, cy, '#ff9100', 24, 5.5, 6);
+        state.fxAnims.push({ kind: 'explosion', x: cx, y: cy, life: 12, maxLife: 12, size: 120 });
+        addShake(7, 10);
+        bus.emit('sfx', 'explosion');
+        const p = state.player;
+        if (p && dist(cx, cy, p.x, p.y) < 92 + p.r) damagePlayer(2);
+        for (let i = room.enemies.length - 1; i >= 0; i--) {
+          const en = room.enemies[i];
+          if (!en.isBoss && dist(cx, cy, en.x, en.y) < 92) damageEnemy(en, 26, false);
+        }
+        return 'exploded';
+      }
+      // Pillar: bullets stop
+      spawnParticles(bx, by, '#cfd8e0', 5, 2.5, 3);
+      return 'blocked';
+    }
+
+    function playerOnTrapTile(t) {
+      const p = state.player;
+      const cx = (t.tx + 0.5) * TILE;
+      const cy = (t.ty + 0.5) * TILE;
+      return Math.abs(p.x - cx) < TILE / 2 + p.r * 0.55 && Math.abs(p.y - cy) < TILE / 2 + p.r * 0.55;
+    }
+
+    function updateTraps(room) {
+      const p = state.player;
+      if (!p) return;
+      for (const t of room.traps) {
+        t.phase = (t.phase + 1) % 120;
+        if (t.kind === 'spike') {
+          if (t.phase < 60 && playerOnTrapTile(t) && state.tick % 20 === 0) damagePlayer(1);
+        } else if (t.kind === 'poison') {
+          if (playerOnTrapTile(t) && state.tick % 26 === 0) {
+            damagePlayer(1);
+            p.slowTimer = Math.max(p.slowTimer, 45);
+            spawnParticles(p.x, p.y, '#7ef059', 5, 2.2, 3);
+          }
+        } else if (t.kind === 'lava') {
+          if (playerOnTrapTile(t) && state.tick % 30 === 0) {
+            damagePlayer(1);
+            spawnParticles(p.x, p.y, '#ff7043', 6, 2.6, 3);
+          }
+        }
+      }
+    }
+
+    /* ---------------- Waves ---------------- */
+
+    function updateWaves(room) {
+      if (!room.locked) return;
+
+      for (let i = room.spawnQueue.length - 1; i >= 0; i--) {
+        const s = room.spawnQueue[i];
+        s.timer--;
+        if (s.timer <= 0) {
+          spawnEnemyEntity(s.type, s.x, s.y, room, { elite: s.elite });
+          spawnParticles(s.x, s.y, '#ff5252', 10, 3.2, 4);
+          room.spawnQueue.splice(i, 1);
+        }
+      }
+
+      if (room.waveDelay > 0) {
+        room.waveDelay--;
+        if (room.waveDelay === 0) startWave(room);
+        return;
+      }
+
+      if (room.enemies.length === 0 && room.spawnQueue.length === 0) {
+        if (room.waves.length === 0) return; // boss rooms unlock via onEnemyDeath
+        if (room.waveIdx < room.waves.length - 1) {
+          room.waveIdx++;
+          room.waveDelay = 55;
+        } else {
+          room.locked = false;
+          room.cleared = true;
+          bus.emit('sfx', 'door_open');
+          dropRewardBurst(room, room.type === 'challenge');
+          if (room.type === 'challenge') {
+            room.chests.push({ x: room.w / 2, y: room.h / 2, tier: 'gold', opened: false });
+            spawnText(room.w / 2, room.h / 2 - 30, 'CHALLENGE CLEAR!', '#ffd54f', 1.2);
+          }
+        }
+      }
+    }
+
+    function dropRewardBurst(room, rich) {
+      const p = state.player;
+      if (!p) return;
+      const nCoins = rich ? 14 : 6 + rng.int(0, 5);
+      for (let i = 0; i < nCoins; i++) {
+        const ang = rng.range(0, Math.PI * 2);
+        const d = 28 + rng.range(0, 62);
+        state.orbs.push({ kind: 'coin', x: p.x + Math.cos(ang) * d, y: p.y + Math.sin(ang) * d, val: 2, life: 600 });
+      }
+      const nEnergy = rich ? 4 : 2;
+      for (let i = 0; i < nEnergy; i++) {
+        const ang = rng.range(0, Math.PI * 2);
+        const d = 30 + rng.range(0, 55);
+        state.orbs.push({ kind: 'energy', x: p.x + Math.cos(ang) * d, y: p.y + Math.sin(ang) * d, val: 10, life: 600 });
+      }
+      if (rng.chance(0.35) || rich) {
+        state.orbs.push({ kind: 'heart', x: p.x + rng.range(-40, 40), y: p.y + rng.range(-40, 40), val: 1, life: 600 });
+      }
+    }
+
+    /* ---------------- Interaction ---------------- */
 
     function checkInteract() {
       const p = state.player;
       state.interactTarget = null;
       if (state.scene === 'hub') {
-        // Dungeon portal at top center
         if (dist(p.x, p.y, ROOM_W / 2, 115) < 58) {
           state.interactTarget = { kind: 'portal', label: 'Enter Dungeon', labelAr: 'دخول الدنجن' };
           return;
@@ -1048,26 +1333,36 @@
 
       const room = currentRoom();
       if (!room) return;
-      // Portal after boss
-      if (room.portalActive && dist(p.x, p.y, ROOM_W / 2, 115) < 56) {
-        state.interactTarget = { kind: 'next_biome', label: 'Next Floor', labelAr: 'الطابق التالي' };
+      // Portal (next stage / next world) — in portal rooms or after a boss dies
+      if (room.portalActive && dist(p.x, p.y, room.w / 2, 110) < 60) {
+        const isWorldEnd = room.type === 'boss';
+        state.interactTarget = {
+          kind: 'next_stage',
+          label: isWorldEnd ? 'Next World' : 'Next Stage',
+          labelAr: isWorldEnd ? 'العالم التالي' : 'المرحلة التالية'
+        };
         return;
       }
-      // Chests
       for (const c of room.chests) {
         if (!c.opened && dist(p.x, p.y, c.x, c.y) < 50) {
           state.interactTarget = { kind: 'chest', chest: c, label: 'Open Chest', labelAr: 'افتح الصندوق' };
           return;
         }
       }
-      // Shop items
       for (const s of room.shopItems) {
         if (!s.bought && dist(p.x, p.y, s.x, s.y) < 46) {
-          state.interactTarget = { kind: 'shop', item: s, label: s.name + ' (' + s.price + '◈)', labelAr: s.name + ' (' + s.price + '◈)' };
+          state.interactTarget = { kind: 'shop', item: s, label: s.name + ' (' + s.price + '◈)', labelAr: (s.nameAr || s.name) + ' (' + s.price + '◈)' };
           return;
         }
       }
-      // Dropped weapon
+      if (room.statue && !room.statue.used && dist(p.x, p.y, room.statue.x, room.statue.y) < 54) {
+        state.interactTarget = { kind: 'statue', label: 'Pray (30◈)', labelAr: 'التمثال — قدرة (30◈)' };
+        return;
+      }
+      if (room.fountain && !room.fountain.used && dist(p.x, p.y, room.fountain.x, room.fountain.y) < 54) {
+        state.interactTarget = { kind: 'fountain', label: 'Drink (Heal)', labelAr: 'نافورة الشفاء' };
+        return;
+      }
       for (const g of state.groundLoot) {
         if (dist(p.x, p.y, g.x, g.y) < 44) {
           const w = Data.getWeapon(g.weaponId);
@@ -1086,14 +1381,8 @@
         bus.emit('hubEnterDungeon');
       } else if (t.kind === 'npc') {
         bus.emit('hubNpc', t.id);
-      } else if (t.kind === 'next_biome') {
-        if (state.biomeIdx < Data.BIOMES.length - 1) {
-          enterBiome(state.biomeIdx + 1);
-        } else {
-          state.scene = 'victory';
-          bus.emit('sfx', 'victory');
-          bus.emit('victory', { kills: state.kills, coins: state.runCoins, time: state.runTime, bossKills: state.bossKills, ngPlus: state.newGamePlus });
-        }
+      } else if (t.kind === 'next_stage') {
+        advanceStage();
       } else if (t.kind === 'chest') {
         t.chest.opened = true;
         bus.emit('sfx', 'chest');
@@ -1101,7 +1390,7 @@
         const coins = t.chest.tier === 'gold' ? 28 : t.chest.tier === 'boss' ? 45 : 16;
         state.runCoins += coins;
         spawnText(t.chest.x, t.chest.y - 18, '+' + coins + ' ◈', '#ffd54f', 1.2);
-        const w = randomWeaponByTier(t.chest.tier === 'boss' ? 'gold' : t.chest.tier);
+        const w = randomWeaponByTier(t.chest.tier === 'boss' || t.chest.tier === 'gold' ? 'gold' : t.chest.tier);
         state.groundLoot.push({ x: t.chest.x, y: t.chest.y + 30, weaponId: w.id });
       } else if (t.kind === 'shop') {
         if (state.runCoins < t.item.price) {
@@ -1114,14 +1403,41 @@
         if (t.item.kind === 'heal') {
           p.hp = p.maxHp;
           spawnText(p.x, p.y - 20, 'FULL HP!', '#ff5252', 1.2);
+        } else if (t.item.kind === 'energy') {
+          p.energy = Math.min(p.maxEnergy, p.energy + 80);
+          spawnText(p.x, p.y - 20, '+80 ENERGY', '#42c8ff', 1.1);
         } else {
+          const old = p.weapons[p.activeSlot];
           p.weapons[p.activeSlot] = t.item.weaponId;
+          if (old) state.groundLoot.push({ x: p.x + 30, y: p.y, weaponId: old });
           spawnText(p.x, p.y - 20, t.item.name, '#ffd54f', 1.1);
         }
+      } else if (t.kind === 'statue') {
+        const room = currentRoom();
+        if (state.runCoins < 30) {
+          spawnText(p.x, p.y - 18, 'Need 30◈', '#ff5252', 1.0);
+          return;
+        }
+        state.runCoins -= 30;
+        room.statue.used = true;
+        const avail = Data.BUFFS.filter((b) => state.buffs.indexOf(b.id) < 0);
+        const buff = rng.pick(avail.length > 0 ? avail : Data.BUFFS);
+        state.buffs.push(buff.id);
+        applyBuffImmediate(buff.id);
+        spawnText(p.x, p.y - 24, buff.icon + ' ' + buff.nameAr, '#c06eff', 1.15);
+        spawnParticles(room.statue.x, room.statue.y - 20, '#c06eff', 24, 4.5, 5);
+      } else if (t.kind === 'fountain') {
+        const room = currentRoom();
+        room.fountain.used = true;
+        p.hp = p.maxHp;
+        p.armor = p.maxArmor;
+        bus.emit('sfx', 'heal');
+        spawnText(p.x, p.y - 22, 'FULL HEAL!', '#4fc3f7', 1.2);
+        spawnParticles(room.fountain.x, room.fountain.y - 14, '#4fc3f7', 26, 4.5, 5);
       } else if (t.kind === 'loot') {
         const old = p.weapons[p.activeSlot];
         p.weapons[p.activeSlot] = t.loot.weaponId;
-        t.loot.weaponId = old;
+        if (old) t.loot.weaponId = old; else state.groundLoot.splice(state.groundLoot.indexOf(t.loot), 1);
         bus.emit('sfx', 'swap');
         spawnText(p.x, p.y - 18, Data.getWeapon(p.weapons[p.activeSlot]).name, '#ffd54f', 1.05);
       }
@@ -1131,13 +1447,15 @@
       const room = currentRoom();
       const p = state.player;
       if (!room || room.locked) return;
-      const mx = ROOM_W / 2;
-      const my = ROOM_H / 2;
-      if (room.doors.N && Math.abs(p.x - mx) < 42 && p.y < TILE + 12) loadRoom(room.neighbors.N, 'N');
-      else if (room.doors.S && Math.abs(p.x - mx) < 42 && p.y > ROOM_H - TILE - 12) loadRoom(room.neighbors.S, 'S');
-      else if (room.doors.W && Math.abs(p.y - my) < 42 && p.x < TILE + 12) loadRoom(room.neighbors.W, 'W');
-      else if (room.doors.E && Math.abs(p.y - my) < 42 && p.x > ROOM_W - TILE - 12) loadRoom(room.neighbors.E, 'E');
+      const mx = room.w / 2;
+      const my = room.h / 2;
+      if (room.doors.N && Math.abs(p.x - mx) < 46 && p.y < TILE + 12) loadRoom(room.neighbors.N, 'N');
+      else if (room.doors.S && Math.abs(p.x - mx) < 46 && p.y > room.h - TILE - 12) loadRoom(room.neighbors.S, 'S');
+      else if (room.doors.W && Math.abs(p.y - my) < 46 && p.x < TILE + 12) loadRoom(room.neighbors.W, 'W');
+      else if (room.doors.E && Math.abs(p.y - my) < 46 && p.x > room.w - TILE - 12) loadRoom(room.neighbors.E, 'E');
     }
+
+    /* ---------------- Main step ---------------- */
 
     function step(input, worldMouseX, worldMouseY) {
       if (state.paused || state.scene === 'gameover' || state.scene === 'victory' || state.buffChoices) return;
@@ -1168,14 +1486,14 @@
       if (p.recoil > 0) p.recoil = Math.max(0, p.recoil - 1.4);
       if (p.swingTimer > 0) p.swingTimer--;
 
-      // Auto-regen armor after 4s out of hit (Soul Knight core mechanic!)
+      // Shield regen after 4s out of combat hits (Soul Knight core mechanic)
       if (p.armorDelay > 0) p.armorDelay--;
       else if (p.armor < p.maxArmor && state.tick % 24 === 0) {
         p.armor++;
         spawnParticles(p.x, p.y, '#9ab6cf', 4, 2, 3);
       }
 
-      // Passive Energy Regen (+50% with buff)
+      // Passive energy regen
       const eRegen = hasBuff('energy_50') ? 0.12 : 0.08;
       p.energyAcc += eRegen;
       if (p.energyAcc >= 1) {
@@ -1184,12 +1502,16 @@
       }
       if (hasBuff('auto_heal') && state.tick % 240 === 0 && p.hp < p.maxHp) p.hp++;
 
-      // Weapon swap (Q / 1-2)
+      // Weapon swap
       if (input.swap) { p.activeSlot = p.activeSlot === 0 ? 1 : 0; bus.emit('sfx', 'swap'); }
       if (input.slot0 && p.activeSlot !== 0) { p.activeSlot = 0; bus.emit('sfx', 'swap'); }
       if (input.slot1 && p.activeSlot !== 1) { p.activeSlot = 1; bus.emit('sfx', 'swap'); }
 
-      // Movement with smooth accel/decel
+      const room = currentRoom();
+      const RW = room ? room.w : ROOM_W;
+      const RH = room ? room.h : ROOM_H;
+
+      // Movement
       const spdMul = p.slowTimer > 0 ? 0.6 : 1.0;
       if (p.dashTimer > 0) {
         p.x += p.dashDx;
@@ -1211,7 +1533,7 @@
         }
       }
 
-      // Dash button
+      // Dash
       if (input.dash && p.dashCd <= 0) {
         const da = Math.hypot(input.moveX, input.moveY) > 0.2 ? Math.atan2(input.moveY, input.moveX) : p.aim;
         p.dashDx = Math.cos(da) * 9.5;
@@ -1223,12 +1545,11 @@
         spawnParticles(p.x, p.y, '#ffffff', 6, 2.5, 3);
       }
 
-      // Room boundaries
-      p.x = clamp(p.x, TILE + p.r, ROOM_W - TILE - p.r);
-      p.y = clamp(p.y, TILE + p.r, ROOM_H - TILE - p.r);
+      p.x = clamp(p.x, TILE + p.r, RW - TILE - p.r);
+      p.y = clamp(p.y, TILE + p.r, RH - TILE - p.r);
+      if (room) collideObstacles(room, p);
 
-      // Aiming (Touch > Auto-Aim > Mouse)
-      const room = currentRoom();
+      // Aiming: touch > auto-aim > mouse
       if (input.touchAimActive) {
         p.aim = Math.atan2(input.touchAimY, input.touchAimX);
       } else if (state.autoAim && room && room.enemies.length > 0 && !input.mouseSeen) {
@@ -1244,7 +1565,7 @@
       if (Math.cos(p.aim) > 0.1) p.facing = 1;
       else if (Math.cos(p.aim) < -0.1) p.facing = -1;
 
-      // Blade storm active spin
+      // Blade storm spin
       if (p.bladeStormTimer > 0) {
         p.bladeStormTimer--;
         if (p.bladeStormTimer % 8 === 0) {
@@ -1259,7 +1580,7 @@
         }
       }
 
-      // Skill & Firing (allowed in dungeon; skill disabled in hub to keep hub peaceful)
+      // Skill & firing
       if (state.scene === 'dungeon') {
         if (input.skill) useSkill(p);
         if (input.fire && p.fireCd <= 0) {
@@ -1271,7 +1592,7 @@
       if (input.interact) doInteract();
       if (state.scene === 'dungeon') checkDoors();
 
-      // Update Pet companion
+      // Pet companion
       if (state.pet) {
         const pet = state.pet;
         pet.anim += 0.15;
@@ -1301,7 +1622,7 @@
         }
       }
 
-      // Update Turrets
+      // Turrets
       for (let i = state.turrets.length - 1; i >= 0; i--) {
         const t = state.turrets[i];
         t.life--;
@@ -1318,23 +1639,30 @@
         }
       }
 
-      // Update Bullets
+      // Bullets
       bulletPool.forEach((b, idx) => {
         b.x += b.vx;
         b.y += b.vy;
         b.life--;
-        if (b.life <= 0 || b.x < TILE || b.x > ROOM_W - TILE || b.y < TILE || b.y > ROOM_H - TILE) {
-          if (b.explosive && b.owner === 'player') {
+        if (b.life <= 0 || b.x < TILE || b.x > RW - TILE || b.y < TILE || b.y > RH - TILE) {
+          if (b.explosive && b.owner === 'player' && room) {
             spawnParticles(b.x, b.y, '#ff7043', 14, 4, 4);
             addShake(4, 6);
-            if (room) {
-              room.enemies.forEach((e) => {
-                if (dist(b.x, b.y, e.x, e.y) <= b.explosive) damageEnemy(e, b.dmg, false);
-              });
-            }
+            room.enemies.forEach((e) => {
+              if (dist(b.x, b.y, e.x, e.y) <= b.explosive) damageEnemy(e, b.dmg, false);
+            });
           }
           bulletPool.releaseAt(idx);
           return;
+        }
+
+        // Bullets stop on walls-of-room handled above; check obstacles now
+        if (room) {
+          const obResult = hitObstacle(room, b.x, b.y);
+          if (obResult) {
+            bulletPool.releaseAt(idx);
+            return;
+          }
         }
 
         if (b.owner === 'enemy') {
@@ -1387,26 +1715,19 @@
         }
       });
 
-      // Update Enemies
+      // Enemies + wave logic
       if (state.scene === 'dungeon' && room) {
+        updateWaves(room);
         for (let i = room.enemies.length - 1; i >= 0; i--) {
           const e = room.enemies[i];
           if (e.hp <= 0) { room.enemies.splice(i, 1); continue; }
           updateEnemy(e, p, room);
           if (e.hp <= 0) room.enemies.splice(i, 1);
         }
-        // Unlock doors when room is cleared!
-        if (room.locked && room.enemies.length === 0) {
-          room.locked = false;
-          room.cleared = true;
-          bus.emit('sfx', 'door_open');
-          if (room.type === 'combat') {
-            room.chests.push({ x: ROOM_W / 2, y: ROOM_H / 2, tier: rng.chance(0.25) ? 'silver' : 'wooden', opened: false });
-          }
-        }
+        updateTraps(room);
       }
 
-      // Hazards (boss AoE / lava)
+      // Hazards (boss AoE)
       for (let i = state.hazards.length - 1; i >= 0; i--) {
         const h = state.hazards[i];
         h.life--;
@@ -1415,7 +1736,7 @@
         if (h.life <= 0) state.hazards.splice(i, 1);
       }
 
-      // Orbs (with magnet!)
+      // Orbs (magnet pickup)
       const magRange = hasBuff('magnet') ? 220 : 95;
       for (let i = state.orbs.length - 1; i >= 0; i--) {
         const o = state.orbs[i];
@@ -1435,7 +1756,7 @@
         if (o.life <= 0) state.orbs.splice(i, 1);
       }
 
-      // FX updates
+      // FX
       particlePool.forEach((pt, idx) => {
         pt.x += pt.vx; pt.y += pt.vy;
         pt.vx *= 0.9; pt.vy *= 0.9;
@@ -1461,11 +1782,12 @@
     }
 
     return {
-      ROOM_W, ROOM_H, TILE, ROOM_COLS, ROOM_ROWS,
+      ROOM_W, ROOM_H, TILE, ROOM_COLS, ROOM_ROWS, STAGES_PER_WORLD,
       state, bus, hubNPCs,
       bulletPool, particlePool, textPool,
-      currentRoom, enterHub, startRun, enterBiome, loadRoom,
-      step, pickBuff, doInteract, damagePlayer, damageEnemy
+      currentRoom, enterHub, startRun, enterStage, enterBiome, advanceStage, goToNextStage, loadRoom,
+      step, pickBuff, doInteract, damagePlayer, damageEnemy,
+      startWave, dropRewardBurst, hitObstacle, explodeBomber, updateWaves
     };
   }
 
