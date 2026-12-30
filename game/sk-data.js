@@ -82,6 +82,42 @@
       skillCd: 9.5, unlockCost: 1000,
       desc: 'Places a temporary auto-firing turret.',
       descAr: 'يضع برجاً آلياً مؤقتاً يطلق النار على الأعداء.'
+    },
+    {
+      id: 'marksman', name: 'Marksman', nameAr: 'القناصة',
+      hp: 5, armor: 4, energy: 220, crit: 0.30, speed: 3.2,
+      color: '#6b8a4f', startWeapon: 'marksman_dmr', secondWeapon: 'crossbow',
+      skillId: 'sniper_volley', skillName: 'Sniper Volley', skillNameAr: 'رشقة القناص',
+      skillCd: 8.0, unlockCost: 900,
+      desc: 'Fires 5 piercing tracer shots in a spread.',
+      descAr: 'تطلق 5 طلقات خارقة متفرقة تصل للأبعد.'
+    },
+    {
+      id: 'necromancer', name: 'Necromancer', nameAr: 'مستدعي الهياكل',
+      hp: 5, armor: 5, energy: 240, crit: 0.10, speed: 3.0,
+      color: '#4a3a66', startWeapon: 'summon_staff', secondWeapon: 'poison_staff',
+      skillId: 'raise_skeletons', skillName: 'Raise Skeletons', skillNameAr: 'استدعاء الهياكل',
+      skillCd: 10.0, unlockCost: 1200,
+      desc: 'Summons 2 skeleton archers that fight beside you.',
+      descAr: 'يستدعي هيكلين برماحيين يقاتلان بجانبك.'
+    },
+    {
+      id: 'chrono', name: 'Chrono', nameAr: 'ساحر الزمن',
+      hp: 5, armor: 5, energy: 260, crit: 0.08, speed: 3.1,
+      color: '#2e6ea8', startWeapon: 'void_staff', secondWeapon: 'glacier_bow',
+      skillId: 'time_field', skillName: 'Time Field', skillNameAr: 'حقل الزمن',
+      skillCd: 11.0, unlockCost: 1500,
+      desc: 'Slows every enemy in the room for 5 seconds.',
+      descAr: 'يبطئ كل أعداء الغرفة لخمس ثوانٍ.'
+    },
+    {
+      id: 'phantom', name: 'Phantom', nameAr: 'الشبح',
+      hp: 4, armor: 5, energy: 220, crit: 0.18, speed: 3.6,
+      color: '#a8b8d0', startWeapon: 'shadow_fang', secondWeapon: 'viper_smg',
+      skillId: 'vanish', skillName: 'Vanish', skillNameAr: 'الاختفاء',
+      skillCd: 9.0, unlockCost: 1500,
+      desc: 'Vanish for 3.5s: enemies lose track of you.',
+      descAr: 'تختفي 3.5 ثوانٍ فيفقد الأعداء أثرك.'
     }
   ];
 
@@ -294,6 +330,17 @@
   const HERO_MAP = {};
   SK_HEROES.forEach(function (h) { HERO_MAP[h.id] = h; });
 
+  const SKILL_TREE_NODES = [
+    { id: 'dmg',  icon: '⚔', maxLv: 3, cost: function (lv) { return 80 + lv * 90; },  nameAr: 'قوة المهارة (+30% لكل مستوى)',  nameEn: 'Skill Power (+30%/lv)' },
+    { id: 'cd',   icon: '⚡', maxLv: 3, cost: function (lv) { return 70 + lv * 80; },  nameAr: 'تبريد أسرع (-10% لكل مستوى)',   nameEn: 'Faster Cooldown (-10%/lv)' },
+    { id: 'stat', icon: '❤', maxLv: 3, cost: function (lv) { return 60 + lv * 70; },  nameAr: 'صحة البطل (+1 لكل مستوى)',      nameEn: 'Hero HP (+1/lv)' }
+  ];
+  const SECOND_SKILLS = [
+    { id: 'lifeguard', icon: '✚', nameAr: 'المراقب — شفاء 1 كل دقيقة',   nameEn: 'Lifeguard — heal 1/min', cost: 250 },
+    { id: 'thorns',    icon: '🌵', nameAr: 'الأشواك — من يلمسك يتلقى ضرر', nameEn: 'Thorns — touchers take damage', cost: 220 },
+    { id: 'scavenge',  icon: '◈', nameAr: 'الكَشّ — +10% عملات',          nameEn: 'Scavenge — +10% coins', cost: 200 }
+  ];
+
   const SKData = {
     RARITIES,
     HEROES: SK_HEROES,
@@ -310,6 +357,8 @@
     TRAILS: TRAILS,
     ACCESSORIES: ACCESSORIES,
     FRAMES: FRAMES,
+    SKILL_TREE_NODES: SKILL_TREE_NODES,
+    SECOND_SKILLS: SECOND_SKILLS,
     WEAPON_PRICES: WEAPON_PRICES,
     PETS: SK_PETS,
     getHero: function (id) { return HERO_MAP[id] || HERO_MAP.knight; },

@@ -262,6 +262,83 @@
     return true;
   }
 
+  /* ---------------- Skill tree (شجرة المهارات) ---------------- */
+
+  function openSkillTree(heroId) {
+    const body = $('sk-skills-body');
+    if (!body) return;
+    const h = Data.getHero(heroId);
+    const su = Save.data.skillUpgrades[heroId] || { dmg: 0, cd: 0, stat: 0, second: null };
+    const lv = Save.heroLevel(heroId);
+    const xp = Save.heroXpIntoLevel(heroId);
+    let html = '<div class="sk-skill-hero">' +
+      '<canvas width="56" height="56" id="sk-skills-face"></canvas>' +
+      '<div><b>' + esc(tr(h.nameAr, h.name)) + '</b>' +
+      '<small>' + tr('المستوى', 'Level') + ' ' + lv + ' — ' + xp.into + '/' + xp.need + ' XP</small>' +
+      '<small class="sk-skill-line">' + esc(tr(h.skillNameAr, h.skillName)) + '</small></div></div>';
+    html += '<h3 class="sk-shop-sub">' + tr('عقد المهارة', 'Skill nodes') + '</h3>';
+    Data.SKILL_TREE_NODES.forEach(function (node) {
+      const cur = su[node.id] || 0;
+      const maxed = cur >= node.maxLv;
+      const cost = node.cost(cur);
+      html += '<div class="sk-quest-row' + (maxed ? ' ready' : '') + '">' +
+        '<span class="sk-quest-ico">' + node.icon + '</span>' +
+        '<div class="sk-quest-info"><b>' + esc(tr(node.nameAr, node.nameEn)) + '</b>' +
+        '<small>Lv.' + cur + '/' + node.maxLv + '</small></div>' +
+        (maxed
+          ? '<button class="sk-btn-sm" disabled>' + tr('الأقصى', 'MAX') + '</button>'
+          : '<button class="sk-btn-sm" data-node="' + node.id + '" data-cost="' + cost + '">' + tr('ترقية', 'Upgrade') + ' ' + cost + '◈</button>') +
+        '</div>';
+    });
+    html += '<h3 class="sk-shop-sub">' + tr('مهارة سلبية ثانية', 'Second passive skill') + '</h3>';
+    html += '<div id="sk-second-skills" class="sk-cos-row">';
+    Data.SECOND_SKILLS.forEach(function (sk) {
+      const sel = su.second === sk.id;
+      const owned = su.second === sk.id;
+      html += '<div class="sk-cos-chip' + (sel ? ' selected' : '') + '">' +
+        '<span class="sk-quest-ico">' + sk.icon + '</span>' +
+        '<b>' + esc(tr(sk.nameAr, sk.nameEn)) + '</b>' +
+        (owned
+          ? '<button class="sk-btn-sm equipped" data-second="' + sk.id + '">' + tr('نشطة', 'Active') + '</button>'
+          : '<button class="sk-btn-sm" data-secondbuy="' + sk.id + '" data-price="' + sk.cost + '">' + sk.cost + ' ◆</button>') +
+        '</div>';
+    });
+    html += '</div>';
+    body.innerHTML = html;
+    drawHeroPortrait($('sk-skills-face'), heroId, Save.data.selectedSkin[heroId]);
+    body.querySelectorAll('[data-node]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (!Save.skillUp(heroId, btn.getAttribute('data-node'), Number(btn.getAttribute('data-cost')))) {
+          toast(tr('العملات غير كافية', 'Not enough coins'));
+          return;
+        }
+        toast(tr('تمت الترقية!', 'Upgraded!'));
+        refreshCurrencies();
+        openSkillTree(heroId);
+      });
+    });
+    body.querySelectorAll('[data-secondbuy]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (!Save.spendGems(Number(btn.getAttribute('data-price')))) {
+          toast(tr('الجواهر غير كافية', 'Not enough gems'));
+          return;
+        }
+        Save.setSecondSkill(heroId, btn.getAttribute('data-secondbuy'));
+        toast(tr('المهارة السلبية نشطة!', 'Passive unlocked!'));
+        refreshCurrencies();
+        openSkillTree(heroId);
+      });
+    });
+    body.querySelectorAll('[data-second]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        Save.setSecondSkill(heroId, btn.getAttribute('data-second'));
+        toast(tr('تم التفعيل', 'Activated'));
+        openSkillTree(heroId);
+      });
+    });
+    openModal('sk-modal-skills');
+  }
+
   /* ---------------- Workshop (الورشة — ترقيات دائمة) ---------------- */
 
   const WORKSHOP_KEYS = [
@@ -550,17 +627,22 @@
     grid.innerHTML = Data.HEROES.map(function (h) {
       const owned = Save.data.characterUnlocks.indexOf(h.id) >= 0;
       const sel = Save.data.selectedHero === h.id;
+      const lv = Save.heroLevel(h.id);
       const btn = sel
         ? '<button class="sk-btn-sm equipped" disabled>' + tr('مُختار', 'Selected') + '</button>'
         : owned
           ? '<button class="sk-btn-sm" data-selh="' + h.id + '">' + tr('اختيار', 'Select') + '</button>'
-          : '<button class="sk-btn-sm" data-buyh="' + h.id + '">' + h.unlockCost + ' ◈</button>';
+          : '<button class="sk-btn-sm" data-buyh="' + h.id + '">' + h.unlockCost + ' ◈</button>' +
+            '<button class="sk-btn-sm" data-trialh="' + h.id + '">' + tr('تجربة', 'Trial') + '</button>';
       return '<div class="sk-skin-card' + (sel ? ' selected' : '') + '">' +
         '<canvas width="56" height="56" data-heroface="' + h.id + '"></canvas>' +
         '<b>' + esc(tr(h.nameAr, h.name)) + '</b>' +
         '<small>❤' + h.hp + ' 🛡' + h.armor + ' ★' + h.energy + '</small>' +
         '<small class="sk-skill-line">' + esc(tr(h.skillNameAr, h.skillName)) + '</small>' +
-        btn + '</div>';
+        '<small>Lv.' + lv + '</small>' +
+        btn +
+        (owned ? '<button class="sk-btn-sm" data-skills="' + h.id + '">' + tr('شجرة المهارات', 'Skill Tree') + '</button>' : '') +
+        '</div>';
     }).join('');
     grid.querySelectorAll('canvas[data-heroface]').forEach(function (c) { drawHeroPortrait(c, c.getAttribute('data-heroface'), Save.data.selectedSkin[c.getAttribute('data-heroface')]); });
     grid.querySelectorAll('[data-selh]').forEach(function (btn) {
@@ -580,6 +662,18 @@
         if (DL.SKGameAPI && DL.SKGameAPI.onHeroChanged) DL.SKGameAPI.onHeroChanged();
         refreshCurrencies();
         renderShopHeroes();
+      });
+    });
+    grid.querySelectorAll('[data-trialh]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const heroId = btn.getAttribute('data-trialh');
+        closeModal('sk-modal-shop');
+        if (DL.SKGameAPI && DL.SKGameAPI.startTrial) DL.SKGameAPI.startTrial(heroId);
+      });
+    });
+    grid.querySelectorAll('[data-skills]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        openSkillTree(btn.getAttribute('data-skills'));
       });
     });
   }
@@ -736,6 +830,7 @@
     on('sk-btn-quests-close', function () { closeModal('sk-modal-quests'); });
     on('sk-btn-ach-close', function () { closeModal('sk-modal-achievements'); });
     on('sk-btn-wk-close', function () { closeModal('sk-modal-workshop'); });
+    on('sk-btn-skills-close', function () { closeModal('sk-modal-skills'); });
     on('sk-btn-tutorial-skip', skipTutorial);
   }
 
@@ -746,6 +841,7 @@
     openQuests: openQuests,
     openAchievements: openAchievements,
     openWorkshop: openWorkshop,
+    openSkillTree: openSkillTree,
     ensureQuests: ensureQuests,
     progress: questProgress,
     claimQuest: claimQuest,

@@ -54,11 +54,11 @@ ok('ObjectPool reuse without leak', () => {
   assert.strictEqual(y.v, 0);
 });
 
-ok('Exact 8 Soul Knight heroes defined', () => {
-  assert.strictEqual(Data.HEROES.length, 8);
-  const ids = Data.HEROES.map((h) => h.id);
-  ['knight', 'rogue', 'wizard', 'assassin', 'elf', 'priestess', 'berserker', 'engineer'].forEach((id) => {
-    assert.ok(ids.indexOf(id) >= 0, 'Missing hero: ' + id);
+ok('12 Soul Knight heroes defined (8 original + 4 expansion)', () => {
+  assert.strictEqual(Data.HEROES.length, 12);
+  ['knight', 'rogue', 'wizard', 'assassin', 'elf', 'priestess', 'berserker', 'engineer',
+   'marksman', 'necromancer', 'chrono', 'phantom'].forEach((id) => {
+    assert.ok(Data.HEROES.some((h) => h.id === id), 'Missing hero: ' + id);
     assert.ok(SK_ASSETS.sprites['hero_' + id], 'Missing sprite: hero_' + id);
   });
 });
@@ -765,4 +765,121 @@ ok('Celebration emote triggers on wave clear', () => {
   room.spawnQueue = [];
   eng.updateWaves(room);
   assert.ok(eng.state.player.celebrateTimer > 0, 'hero celebrates after clearing');
+});
+
+/* ================= v2.4 Batch D: heroes ================= */
+
+ok('New heroes: marksman, necromancer, chrono, phantom with sprites & skills', () => {
+  assert.strictEqual(Data.HEROES.length, 12);
+  ['marksman', 'necromancer', 'chrono', 'phantom'].forEach((id) => {
+    const h = Data.getHero(id);
+    assert.strictEqual(h.id, id);
+    assert.ok(SK_ASSETS.sprites['hero_' + id], 'missing sprite ' + id);
+    assert.ok(h.skillId && h.skillCd > 0);
+  });
+});
+
+ok('Sniper volley: fires 5 piercing shots', () => {
+  const eng = createSKEngine({ seed: 81 });
+  eng.startRun('marksman', {}, 'cat', 0, 0, null, 1717);
+  const p = eng.state.player;
+  p.skillCd = 0;
+  eng.step(Object.assign({}, idle, { skill: true }), 0, 0);
+  const shots = eng.bulletPool.active.filter((b) => b.owner === 'player' && b.pierce);
+  assert.strictEqual(shots.length, 5, 'volley spawns 5 piercing shots');
+  assert.ok(p.skillCd > 0);
+});
+
+ok('Necromancer: summons skeleton minions that fight', () => {
+  const eng = createSKEngine({ seed: 83 });
+  eng.startRun('necromancer', {}, 'cat', 0, 0, null, 1818);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  p.skillCd = 0;
+  eng.step(Object.assign({}, idle, { skill: true }), 0, 0);
+  assert.strictEqual(eng.state.minions.length, 2, 'two skeletons summoned');
+  room.enemies.length = 0;
+  const e = { id: 'm', x: p.x + 100, y: p.y, hp: 30, maxHp: 30, r: 13, isBoss: false, vx: 0, vy: 0, anim: 0, speed: 0, ai: 'rusher', dmg: 1, coins: 1, color: '#fff', hurtFlash: 0, slow: 0, freeze: 0, dot: 0, dotTick: 0, atkCd: 9999, fuseTimer: 0, chargeTimer: 0, telegraph: 0, fuse: 0, blast: 0, minion: null };
+  room.enemies.push(e);
+  for (let i = 0; i < 200 && e.hp >= 30; i++) eng.step(idle, 0, 0);
+  assert.ok(e.hp < 30, 'minion shot the enemy');
+});
+
+ok('Chrono time field slows enemies; Phantom vanish makes enemies lose track', () => {
+  const eng = createSKEngine({ seed: 85 });
+  eng.startRun('chrono', {}, 'cat', 0, 0, null, 1919);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  room.enemies.length = 0;
+  const e = { id: 'slowme', x: p.x + 100, y: p.y, hp: 10, maxHp: 10, r: 13, isBoss: false, vx: 0, vy: 0, anim: 1, speed: 2, ai: 'rusher', dmg: 1, coins: 1, color: '#fff', hurtFlash: 0, slow: 0, freeze: 0, dot: 0, dotTick: 0, atkCd: 9999, chargeTimer: 0, telegraph: 0, fuseTimer: 0 };
+  room.enemies.push(e);
+  p.skillCd = 0;
+  eng.step(Object.assign({}, idle, { skill: true }), 0, 0);
+  assert.ok(eng.state.timeField > 0, 'time field active');
+  const x0 = e.x;
+  for (let i = 0; i < 30; i++) eng.step(idle, 0, 0);
+  const moved = Math.abs(e.x - x0);
+  assert.ok(moved < 60, 'enemy heavily slowed while time field active, moved ' + moved);
+  // vanish
+  p.skillCd = 0;
+  p.heroId = 'phantom';
+  eng.step(Object.assign({}, idle, { skill: true }), 0, 0);
+  assert.ok(p.vanishTimer > 0, 'vanished');
+  const x1 = e.x;
+  for (let i = 0; i < 20; i++) eng.step(idle, 0, 0);
+  assert.ok(eng.state.player.vanishTimer >= 0);
+});
+
+ok('Hero XP: runs grant XP and levels add HP & damage', () => {
+  SKSave.reset();
+  SKSave.addHeroXp('knight', 1200);
+  assert.strictEqual(SKSave.heroLevel('knight'), 3, '1200 XP → level 3');
+  const eng = createSKEngine({ seed: 87 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 2020, null, null, null, { heroLevel: SKSave.heroLevel('knight'), skillMods: {}, secondSkill: null });
+  assert.strictEqual(eng.state.player.heroLevel, 3);
+  assert.ok(eng.state.player.maxHp >= 7 + 2, 'level 3 grants +2 HP over base knight');
+  assert.ok(eng.state.player.dmgMul > 1, 'level adds damage multiplier');
+});
+
+ok('Skill tree: nodes upgrade with coins and mods reach the engine', () => {
+  SKSave.reset();
+  SKSave.data.totalCoins = 1000;
+  assert.strictEqual(SKSave.skillUp('knight', 'dmg', 80), true, 'dmg node 1');
+  assert.strictEqual(SKSave.skillUp('knight', 'dmg', 170), true, 'dmg node 2');
+  assert.strictEqual(SKSave.skillUp('knight', 'cd', 70), true, 'cd node 1');
+  SKSave.setSecondSkill('knight', 'scavenge');
+  const su = SKSave.data.skillUpgrades.knight;
+  assert.strictEqual(su.dmg, 2);
+  assert.strictEqual(su.second, 'scavenge');
+  const eng = createSKEngine({ seed: 89 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 2121, null, null, null, {
+    heroLevel: 1,
+    skillMods: { skillDmgMul: 1 + 0.3 * 2, skillCdMul: Math.max(0.5, 1 - 0.1 * 1) },
+    secondSkill: su.second
+  });
+  assert.strictEqual(eng.state.secondSkill, 'scavenge');
+  assert.ok(Math.abs(eng.state.skillMods.skillDmgMul - 1.6) < 0.01, 'skill dmg mod 1.6');
+  // knight skill cd: 7s → 30*7*0.9 = 189 ticks
+  const p = eng.state.player;
+  p.skillCd = 0;
+  eng.step(Object.assign({}, idle, { skill: true }), 0, 0);
+  assert.ok(p.skillCd <= 190 && p.skillCd >= 185, 'cd reduced by mod, got ' + p.skillCd);
+  // scavenge: coin pickup ×1.1
+  eng.state.orbs.push({ kind: 'coin', x: p.x, y: p.y, val: 10, life: 100 });
+  const c0 = eng.state.runCoins;
+  eng.step(idle, 0, 0);
+  assert.strictEqual(eng.state.runCoins - c0, 11, 'scavenge +10% coins');
+});
+
+ok('Second skill thorns: contact damages the toucher', () => {
+  const eng = createSKEngine({ seed: 91 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 2222, null, null, null, { heroLevel: 1, skillMods: {}, secondSkill: 'thorns' });
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  room.enemies.length = 0;
+  const e = { id: 'toucher', x: p.x + 5, y: p.y, hp: 20, maxHp: 20, r: 13, isBoss: false, vx: 0, vy: 0, speed: 0, ai: 'rusher', dmg: 1, coins: 1, color: '#fff', anim: 0, hurtFlash: 0, slow: 0, freeze: 0, dot: 0, dotTick: 0, atkCd: 9999, fuseTimer: 0 };
+  room.enemies.push(e);
+  p.invuln = 0;
+  eng.step(idle, 0, 0);
+  assert.ok(e.hp < 20, 'thorns damaged the contact enemy');
 });

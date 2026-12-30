@@ -657,3 +657,8 @@ html, body { margin: 0; padding: 0; background: #0e1120; overscroll-behavior: no
 .sk-cos-chip b { font-size: 11px; }
 .sk-cos-chip canvas { image-rendering: pixelated; }
 .sk-cos-swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.35); display: inline-block; }
+
+/* ================= Skill tree ================= */
+.sk-skill-hero { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.sk-skill-hero canvas { image-rendering: pixelated; }
+.sk-skill-hero small { display: block; color: #a5b4cf; }

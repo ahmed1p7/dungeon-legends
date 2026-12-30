@@ -50,6 +50,8 @@
       quests: 'Daily Quests', achievements: 'Achievements', workshop: 'Workshop — Permanent Upgrades',
       skipTraining: 'Skip Training ⏭',
       aimMode: 'Aiming', aimAuto: 'Auto', aimSemi: 'Semi (stick)', aimManual: 'Manual',
+      trialActive: 'Free trial — one stage only!', trialEnded: 'Trial over — unlock the hero to keep playing!',
+      skillTree: 'Skill Tree', heroLv: 'Level', buyNode: 'Upgrade', skillSecond: 'Passive skill',
       navWeapons: 'Weapons', navSkins: 'Skins', navHeroes: 'Heroes', navQuests: 'Quests',
       navAch: 'Achievements', navWorkshop: 'Workshop', navDaily: 'Daily'
     },
@@ -74,6 +76,8 @@
       quests: 'المهام اليومية', achievements: 'الإنجازات', workshop: 'الورشة — ترقيات دائمة',
       skipTraining: 'تخطي التدريب ⏭',
       aimMode: 'التصويب', aimAuto: 'تلقائي', aimSemi: 'نصف تلقائي', aimManual: 'يدوي',
+      trialActive: 'تجربة مجانية — مرحلة واحدة فقط!', trialEnded: 'انتهت التجربة — أزلق البطل للاستمرار!',
+      skillTree: 'شجرة المهارات', heroLv: 'المستوى', buyNode: 'ترقية', skillSecond: 'مهارة سلبية',
       navWeapons: 'الأسلحة', navSkins: 'السكنات', navHeroes: 'الأبطال', navQuests: 'المهام',
       navAch: 'الإنجازات', navWorkshop: 'الورشة', navDaily: 'اليومي'
     }
@@ -266,17 +270,69 @@
     });
     engine.bus.on('gameover', function (stats) {
       Save.recordRun({ kills: stats.kills, coins: stats.coins, gems: stats.gems, time: stats.time, bossKills: stats.bossKills, won: false, roomsCleared: stats.roomsCleared, stagesCleared: stats.stagesCleared });
+      Save.addHeroXp(engine.state.player.heroId, stats.kills * 2 + stats.stagesCleared * 25);
       Audio.stopMusic();
       SKUI.refreshCurrencies();
       showEndOverlay('gameover', stats);
     });
     engine.bus.on('victory', function (stats) {
       Save.recordRun({ kills: stats.kills, coins: stats.coins, gems: stats.gems, time: stats.time, bossKills: stats.bossKills, won: true, roomsCleared: stats.roomsCleared, stagesCleared: stats.stagesCleared });
+      Save.addHeroXp(engine.state.player.heroId, stats.kills * 2 + stats.stagesCleared * 25);
       startConfetti();
       SKUI.refreshCurrencies();
       showEndOverlay('victory', stats);
     });
+    // Hero trial: one stage only
+    engine.bus.on('stageCompleted', function () {
+      if (engine.state.trialHero) {
+        const heroId = engine.state.trialHero;
+        engine.state.trialHero = null;
+        Audio.stopMusic();
+        showSKScreen('screen-sk-menu');
+        applyI18n();
+        SKUI.toast(tr('trialEnded', 'انتهت التجربة — أزلق البطل للاستمرار!'));
+        if (Audio) Audio.playMusic('menu');
+      }
+    });
     return engine;
+  }
+
+  function buildMeta(heroId) {
+    const su = Save.data.skillUpgrades[heroId] || {};
+    return {
+      heroLevel: Save.heroLevel(heroId),
+      skillMods: {
+        skillDmgMul: 1 + 0.3 * (su.dmg || 0),
+        skillCdMul: Math.max(0.5, 1 - 0.1 * (su.cd || 0))
+      },
+      secondSkill: su.second || null
+    };
+  }
+
+  function startTrialRun(heroId) {
+    Audio.unlock();
+    Audio.playSfx('click');
+    const eng = ensureEngine();
+    showSKScreen('screen-sk-play');
+    resizeCanvas();
+    eng.state.autoAim = Save.data.settings.autoAim;
+    eng.state.shakeEnabled = Save.data.settings.shake;
+    eng.state.aimMode = Save.data.settings.aimMode || 'auto';
+    eng.startRun(heroId, Save.data.permanentUpgrades, Save.data.selectedPet, 0, 0, null, undefined, Save.data.loadout, Save.data.selectedSkin[heroId] || null, buildCosmetics(), buildMeta(heroId));
+    eng.state.trialHero = heroId;
+    eng.state.pendingAdvance = false;
+    eng.state.buffChoices = null;
+    closeModal('sk-modal-pause');
+    closeModal('sk-modal-end');
+    closeModal('sk-modal-shop');
+    startLoop();
+    showBannerPlaceholder();
+    if (Audio) Audio.playMusic(Data.getBiome(0).music);
+  }
+
+  function showBannerPlaceholder() {
+    // trial banner drawn via toast
+    SKUI.toast(tr('trialActive', 'تجربة مجانية — مرحلة واحدة فقط!'));
   }
 
   function buildCosmetics() {
@@ -315,7 +371,7 @@
     eng.state.autoAim = Save.data.settings.autoAim;
     eng.state.shakeEnabled = Save.data.settings.shake;
     eng.state.aimMode = Save.data.settings.aimMode || 'auto';
-    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, ngPlus || 0, activeBonusBuff, undefined, Save.data.loadout, Save.data.selectedSkin[Save.data.selectedHero] || null, buildCosmetics());
+    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, ngPlus || 0, activeBonusBuff, undefined, Save.data.loadout, Save.data.selectedSkin[Save.data.selectedHero] || null, buildCosmetics(), buildMeta(Save.data.selectedHero));
     activeBonusBuff = null;
     closeModal('sk-modal-pause');
     closeModal('sk-modal-end');
@@ -519,7 +575,7 @@
     eng.state.autoAim = Save.data.settings.autoAim;
     eng.state.shakeEnabled = Save.data.settings.shake;
     eng.state.aimMode = Save.data.settings.aimMode || 'auto';
-    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, 0, activeBonusBuff, seed, Save.data.loadout, Save.data.selectedSkin[Save.data.selectedHero] || null, buildCosmetics());
+    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, 0, activeBonusBuff, seed, Save.data.loadout, Save.data.selectedSkin[Save.data.selectedHero] || null, buildCosmetics(), buildMeta(Save.data.selectedHero));
     activeBonusBuff = null;
     closeModal('sk-modal-pause');
     closeModal('sk-modal-end');

@@ -336,6 +336,17 @@
         ctx.drawImage(heroImg, fr[0], fr[1], fr[2], fr[3], st.pet.x - 16, st.pet.y - 16, 32, 32);
       }
     }
+    st.minions.forEach(function (m) {
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath(); ctx.ellipse(m.x, m.y + 12, 12, 5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ce93d8';
+      ctx.fillRect(m.x - 8, m.y - 14, 16, 22);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(m.x - 5, m.y - 10, 4, 4);
+      ctx.fillRect(m.x + 2, m.y - 10, 4, 4);
+      ctx.fillStyle = '#4a3a66';
+      ctx.fillRect(m.x - 10, m.y - 16, 20, 5);
+    });
     st.turrets.forEach(function (t) {
       const tm = Art && Art.sprite('turret');
       if (heroImg && tm) {
@@ -474,6 +485,7 @@
       ctx.save();
       ctx.translate(p.x, p.y);
       if (p.invuln > 0 && Math.floor(st.tick / 3) % 2 === 0) ctx.globalAlpha = 0.55;
+      if (p.vanishTimer > 0) ctx.globalAlpha = 0.25;
       // Celebration emote: quick spin + sparkles
       if (p.celebrateTimer > 0) {
         ctx.rotate((44 - p.celebrateTimer) * 0.35);

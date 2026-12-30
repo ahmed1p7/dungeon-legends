@@ -84,6 +84,9 @@
       // Player
       player: null,
       pet: null,
+      minions: [],
+      timeField: 0,
+      secondSkill: null,
       turrets: [],
       slashes: [],
       fxAnims: [],
@@ -159,12 +162,17 @@
       return 1 + state.worldIdx * 0.32 + (state.stageNum - 1) * 0.09 + state.newGamePlus * 0.45;
     }
 
-    function initPlayer(heroId, upgrades, petId, loadout, skinId, cosmetics) {
+    function initPlayer(heroId, upgrades, petId, loadout, skinId, cosmetics, meta) {
       const h = Data.getHero(heroId);
       const up = upgrades || {};
       const lo = loadout || {};
       const cos = cosmetics || {};
-      const maxHp = h.hp + (up.maxHp || 0);
+      const mt = meta || {};
+      const heroLv = mt.heroLevel || 1;
+      const mods = mt.skillMods || {};
+      state.skillMods = { skillDmgMul: mods.skillDmgMul || 1, skillCdMul: mods.skillCdMul || 1 };
+      state.secondSkill = mt.secondSkill || null;
+      const maxHp = h.hp + (up.maxHp || 0) + Math.max(0, heroLv - 1);
       const maxArmor = h.armor + (up.armor || 0);
       const maxEnergy = h.energy + (up.energy || 0) * 20;
 
@@ -195,12 +203,13 @@
         energyAcc: 0,
         crit: h.crit + (up.crit || 0) * 0.03,
         baseSpeed: h.speed * (1 + (hasBuff('speed_15') ? 0.15 : 0)),
-        dmgMul: 1 + (up.damage || 0) * 0.08,
+        dmgMul: (1 + (up.damage || 0) * 0.08) * (1 + Math.max(0, heroLv - 1) * 0.02),
         weapons: [lo.slot0 || h.startWeapon, lo.slot1 || h.secondWeapon],
         activeSlot: 0,
         fireCd: 0,
         skillCd: 0,
         skillMaxCd: h.skillCd,
+        heroLevel: heroLv,
         dashCd: 0,
         dashTimer: 0,
         dashDx: 0,
@@ -210,6 +219,7 @@
         rageTimer: 0,
         bladeStormTimer: 0,
         slowTimer: 0,
+        vanishTimer: 0,
         extraLives: 0,
         hurtFlash: 0,
         anim: 0,
@@ -242,6 +252,7 @@
       particlePool.releaseAll();
       textPool.releaseAll();
       state.turrets = [];
+      state.minions = [];
       state.slashes = [];
       state.hazards = [];
       state.orbs = [];
@@ -249,6 +260,7 @@
       state.afterimages = [];
       state.buffChoices = null;
       state.pendingAdvance = false;
+      state.timeField = 0;
       state.scene = 'hub';
       state.paused = false;
       state.runGems = 0;
@@ -258,7 +270,7 @@
       bus.emit('scene', { scene: 'hub' });
     }
 
-    function startRun(heroId, upgrades, petId, startWorldIdx, ngPlus, bonusBuff, customSeed, loadout, skinId, cosmetics) {
+    function startRun(heroId, upgrades, petId, startWorldIdx, ngPlus, bonusBuff, customSeed, loadout, skinId, cosmetics, meta) {
       state.newGamePlus = ngPlus || 0;
       state.kills = 0;
       state.runCoins = 0;
@@ -271,7 +283,7 @@
       state.buffChoices = null;
       state.pendingAdvance = false;
       state.seed = Number.isFinite(customSeed) ? customSeed : Math.floor(Math.random() * 999999);
-      initPlayer(heroId, upgrades, petId, loadout, skinId, cosmetics);
+      initPlayer(heroId, upgrades, petId, loadout, skinId, cosmetics, meta);
       if (bonusBuff) applyBuffImmediate(bonusBuff);
       enterStage(startWorldIdx || 0, 1);
     }
@@ -508,6 +520,7 @@
 
     function loadRoom(roomId, fromDir) {
       bulletPool.releaseAll();
+      state.minions = [];
       state.currentTarget = null;
       state.lockTargetId = null;
       state.softTargetId = null;
@@ -906,7 +919,8 @@
     function useSkill(p) {
       if (p.skillCd > 0) return;
       const h = Data.getHero(p.heroId);
-      p.skillCd = Math.round(h.skillCd * 30);
+      const cdMul = (state.skillMods && state.skillMods.skillCdMul) || 1;
+      p.skillCd = Math.max(30, Math.round(h.skillCd * 30 * cdMul));
       p.skillMaxCd = p.skillCd;
       bus.emit('sfx', 'skill');
 
@@ -980,8 +994,43 @@
         spawnParticles(p.x, p.y, '#ff3d00', 24, 5, 5);
         spawnText(p.x, p.y - 22, 'RAGE x2!', '#ff7043', 1.3);
       } else if (h.skillId === 'turret') {
-        state.turrets.push({ x: p.x + Math.cos(p.aim) * 32, y: p.y + Math.sin(p.aim) * 32, life: 360, atkCd: 10, color: '#f5b83d' });
+        const tMul = (state.skillMods && state.skillMods.skillDmgMul) || 1;
+        state.turrets.push({ x: p.x + Math.cos(p.aim) * 32, y: p.y + Math.sin(p.aim) * 32, life: 420, atkCd: 10, color: '#f5b83d', dmg: 7 * tMul });
         spawnParticles(p.x + Math.cos(p.aim) * 32, p.y + Math.sin(p.aim) * 32, '#f5b83d', 16, 3.5, 4);
+      } else if (h.skillId === 'sniper_volley') {
+        const dmgMul = (state.skillMods && state.skillMods.skillDmgMul) || 1;
+        for (let i = -2; i <= 2; i++) {
+          const b = bulletPool.acquire();
+          const a = p.aim + i * 0.12;
+          b.x = p.x + Math.cos(a) * 16; b.y = p.y + Math.sin(a) * 16;
+          b.vx = Math.cos(a) * 15; b.vy = Math.sin(a) * 15;
+          b.dmg = 16 * dmgMul; b.r = 4; b.life = 60; b.maxLife = 60;
+          b.owner = 'player'; b.color = '#d8f0a0'; b.crit = true; b.pierce = true; b.laser = true;
+        }
+        addShake(4, 6);
+        spawnParticles(p.x + Math.cos(p.aim) * 20, p.y + Math.sin(p.aim) * 20, '#d8f0a0', 10, 3, 4);
+      } else if (h.skillId === 'raise_skeletons') {
+        const dmgMul = (state.skillMods && state.skillMods.skillDmgMul) || 1;
+        for (let i = 0; i < 2; i++) {
+          state.minions.push({
+            x: p.x + (i === 0 ? -34 : 34), y: p.y + 12, life: 640, atkCd: 20,
+            dmg: 6 * dmgMul, color: '#ce93d8'
+          });
+        }
+        spawnParticles(p.x, p.y + 14, '#ce93d8', 20, 4, 4);
+        bus.emit('sfx', 'summon');
+      } else if (h.skillId === 'time_field') {
+        state.timeField = 150;
+        state.slowMo = 8;
+        spawnParticles(p.x, p.y, '#42f5ff', 30, 5, 5);
+        showBanner('TIME FIELD!', 'حقل الزمن!', 60);
+        bus.emit('sfx', 'skill');
+      } else if (h.skillId === 'vanish') {
+        p.vanishTimer = 105;
+        p.invuln = Math.max(p.invuln, 40);
+        spawnParticles(p.x, p.y, '#ce93d8', 24, 4.5, 4);
+        showBanner('VANISH!', 'اختفاء!', 50);
+        bus.emit('sfx', 'dash');
       }
     }
 
@@ -1157,8 +1206,16 @@
         if (e.hp <= 0) return;
       }
       if (e.freeze > 0) { e.freeze--; return; }
-      const slowMul = e.slow > 0 ? 0.5 : 1.0;
+      let slowMul = e.slow > 0 ? 0.5 : 1.0;
       if (e.slow > 0) e.slow--;
+      if (state.timeField > 0) slowMul *= 0.4;
+      if (p.vanishTimer > 0) {
+        e.x += Math.cos(e.anim * 1.7) * e.speed * 0.5;
+        e.y += Math.sin(e.anim * 1.3) * e.speed * 0.5;
+        e.x = clamp(e.x, TILE + e.r, room.w - TILE - e.r);
+        e.y = clamp(e.y, TILE + e.r, room.h - TILE - e.r);
+        return;
+      }
 
       e.x += e.vx;
       e.y += e.vy;
@@ -1257,6 +1314,7 @@
       // Contact damage
       if (e.ai !== 'bomber' && d < e.r + p.r) {
         damagePlayer(e.dmg);
+        if (state.secondSkill === 'thorns') damageEnemy(e, 2, false);
       }
     }
 
@@ -1611,6 +1669,12 @@
       if (p.recoil > 0) p.recoil = Math.max(0, p.recoil - 1.4);
       if (p.swingTimer > 0) p.swingTimer--;
       if (p.celebrateTimer > 0) p.celebrateTimer--;
+      if (p.vanishTimer > 0) p.vanishTimer--;
+      if (state.timeField > 0) state.timeField--;
+      if (state.secondSkill === 'lifeguard' && state.tick % 1800 === 0 && p.hp < p.maxHp) {
+        p.hp = Math.min(p.maxHp, p.hp + 1);
+        spawnText(p.x, p.y - 20, '+1', '#ff5252', 1.0);
+      }
 
       // Shield regen after 4s out of combat hits (Soul Knight core mechanic)
       if (p.armorDelay > 0) p.armorDelay--;
@@ -1781,9 +1845,37 @@
           const a = Math.atan2(e.y - t.y, e.x - t.x);
           const b = bulletPool.acquire();
           b.x = t.x; b.y = t.y; b.vx = Math.cos(a) * 10; b.vy = Math.sin(a) * 10;
-          b.dmg = 7 * p.dmgMul; b.r = 4; b.life = 60; b.maxLife = 60;
+          b.dmg = (t.dmg || 7) * p.dmgMul; b.r = 4; b.life = 60; b.maxLife = 60;
           b.owner = 'player'; b.color = '#ffd54f';
           t.atkCd = 16;
+        }
+      }
+
+      // Skeleton minions (friendly ranged fighters)
+      for (let i = state.minions.length - 1; i >= 0; i--) {
+        const m = state.minions[i];
+        m.life--;
+        if (m.life <= 0) { spawnParticles(m.x, m.y, '#ce93d8', 8, 2.5, 3); state.minions.splice(i, 1); continue; }
+        const mdx = p.x - 34 * p.facing - m.x;
+        const mdy = p.y + 16 - m.y;
+        const md = Math.hypot(mdx, mdy);
+        if (md > 18) { m.x += (mdx / md) * 2.4; m.y += (mdy / md) * 2.4; }
+        m.atkCd--;
+        if (room && room.enemies.length > 0 && m.atkCd <= 0 && p.vanishTimer <= 0) {
+          let near = null, nd = 240;
+          for (const e of room.enemies) {
+            const ed = dist(m.x, m.y, e.x, e.y);
+            if (ed < nd) { nd = ed; near = e; }
+          }
+          if (near) {
+            const a = Math.atan2(near.y - m.y, near.x - m.x);
+            const b = bulletPool.acquire();
+            b.x = m.x; b.y = m.y;
+            b.vx = Math.cos(a) * 8; b.vy = Math.sin(a) * 8;
+            b.dmg = m.dmg; b.r = 4; b.life = 50; b.maxLife = 50;
+            b.owner = 'player'; b.color = '#ce93d8';
+            m.atkCd = 26;
+          }
         }
       }
 
@@ -1936,7 +2028,12 @@
           o.y += ((p.y - o.y) / Math.max(1, d)) * 5.2;
         }
         if (d < p.r + 12) {
-          if (o.kind === 'coin') { state.runCoins += o.val; bus.emit('sfx', 'coin'); bus.emit('coinsGained', o.val); }
+          if (o.kind === 'coin') {
+            const gain = state.secondSkill === 'scavenge' ? Math.ceil(o.val * 1.1) : o.val;
+            state.runCoins += gain;
+            bus.emit('sfx', 'coin');
+            bus.emit('coinsGained', gain);
+          }
           else if (o.kind === 'gem') { state.runGems += o.val; bus.emit('sfx', 'coin'); bus.emit('gemsGained', o.val); }
           else if (o.kind === 'energy') { p.energy = Math.min(p.maxEnergy, p.energy + o.val); bus.emit('sfx', 'energy'); }
           else if (o.kind === 'heart') { p.hp = Math.min(p.maxHp, p.hp + o.val); bus.emit('sfx', 'heal'); }

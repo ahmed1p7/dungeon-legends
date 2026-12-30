@@ -32,6 +32,7 @@
       daily: { lastClaim: null, streak: 0, freeBox: { lastOpen: 0 } },
       time: { lastSeen: 0 },
       skillUpgrades: {},
+      heroXp: {},
       stats: { totalKills: 0, totalRuns: 0, wins: 0, bestTime: 0, bossKills: [], stagesCleared: 0, roomsCleared: 0 },
       settings: {
         music: true,
@@ -79,6 +80,8 @@
         time: Object.assign({}, base.time, parsed.time || {}),
         daily: Object.assign({}, base.daily, parsed.daily || {}),
         quests: Object.assign({}, base.quests, parsed.quests || {}),
+        heroXp: Object.assign({}, base.heroXp, parsed.heroXp || {}),
+        skillUpgrades: Object.assign({}, base.skillUpgrades, parsed.skillUpgrades || {}),
         selectedSkin: Object.assign({}, base.selectedSkin, parsed.selectedSkin || {}),
         ownedCosmetics: (function () {
           const baseC = base.ownedCosmetics, got = parsed.ownedCosmetics || {};
@@ -203,6 +206,32 @@
     },
     setSetting: function (k, v) {
       this.data.settings[k] = v;
+      this.save();
+    },
+    addHeroXp: function (heroId, n) {
+      this.data.heroXp[heroId] = (this.data.heroXp[heroId] || 0) + Math.max(0, Math.floor(n));
+      this.save();
+    },
+    heroLevel: function (heroId) {
+      return 1 + Math.min(9, Math.floor((this.data.heroXp[heroId] || 0) / 500));
+    },
+    heroXpIntoLevel: function (heroId) {
+      const xp = this.data.heroXp[heroId] || 0;
+      return { into: xp % 500, need: 500 };
+    },
+    skillUp: function (heroId, nodeKey, cost) {
+      if (!this.data.skillUpgrades[heroId]) this.data.skillUpgrades[heroId] = { dmg: 0, cd: 0, stat: 0, second: null };
+      const su = this.data.skillUpgrades[heroId];
+      if (su[nodeKey] === undefined) return false;
+      if (su[nodeKey] >= 3) return false;
+      if (!this.spendCoins(cost)) return false;
+      su[nodeKey]++;
+      this.save();
+      return true;
+    },
+    setSecondSkill: function (heroId, id) {
+      if (!this.data.skillUpgrades[heroId]) this.data.skillUpgrades[heroId] = { dmg: 0, cd: 0, stat: 0, second: null };
+      this.data.skillUpgrades[heroId].second = id;
       this.save();
     },
     markTutorialDone: function () {

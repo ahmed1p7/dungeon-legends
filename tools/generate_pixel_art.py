@@ -256,6 +256,10 @@ HERO_SPECS = {
     'priestess': dict(head='#f7e7b8', body='#fff6dc', accent='#ffd15c', face='open', eye='#3a64c8', hat='halo', cape='#7ec8ff', blush=True),
     'berserker': dict(head='#6e252e', body='#b8323f', accent='#ffae42', face='open', eye='#ffea61', hat='horns', cape='#4a171e', boot='#2b1815'),
     'engineer':  dict(head='#f5b83d', body='#d47f2a', accent='#5ce1ff', face='goggles', hat='helmet_eng', boot='#3e2d24'),
+    'marksman':  dict(head='#4a5d3a', body='#6b8a4f', accent='#ffd54f', face='goggles', eye='#a8ff60', hat='elf', boot='#2d2418'),
+    'necromancer': dict(head='#2a2438', body='#4a3a66', accent='#ce93d8', face='open', eye='#9c6eff', hat='hood', cape='#1d1628'),
+    'chrono':    dict(head='#1e3a5e', body='#2e6ea8', accent='#42f5ff', face='visor', eye='#42f5ff', hat='wizard', cape='#12304d'),
+    'phantom':   dict(head='#d8e4f0', body='#a8b8d0', accent='#e040fb', face='mask', eye='#ce93d8', hat='hood', cape='#8a92c8'),
 }
 
 # Hero skins — palette-swapped variants drawn as extra sheet rows.
