@@ -330,7 +330,7 @@
 
     // 7. Pet & Turrets
     if (st.pet) {
-      const pm = Art && Art.sprite('pet_' + st.pet.id);
+      const pm = Art && Art.sprite(st.pet.skinKey || ('pet_' + st.pet.id));
       if (heroImg && pm) {
         const fr = pm.frames[Math.floor(st.pet.anim) % pm.frames.length];
         ctx.drawImage(heroImg, fr[0], fr[1], fr[2], fr[3], st.pet.x - 16, st.pet.y - 16, 32, 32);
@@ -474,6 +474,21 @@
       ctx.save();
       ctx.translate(p.x, p.y);
       if (p.invuln > 0 && Math.floor(st.tick / 3) % 2 === 0) ctx.globalAlpha = 0.55;
+      // Celebration emote: quick spin + sparkles
+      if (p.celebrateTimer > 0) {
+        ctx.rotate((44 - p.celebrateTimer) * 0.35);
+        if (st.tick % 4 === 0) {
+          const cp = engine.particlePool.acquire();
+          cp.x = p.x + (Math.random() - 0.5) * 30;
+          cp.y = p.y - 20 + (Math.random() - 0.5) * 20;
+          cp.vx = (Math.random() - 0.5) * 2;
+          cp.vy = -1.5;
+          cp.life = 18;
+          cp.maxLife = 18;
+          cp.size = 4;
+          cp.color = ['#ffd54f', '#ff425e', '#5ce1ff', '#7ef08a'][Math.floor(Math.random() * 4)];
+        }
+      }
       if (p.facing < 0) ctx.scale(-1, 1);
       if (heroImg && hm) {
         const fr = hm.frames[frameIdx];
@@ -483,6 +498,31 @@
         ctx.fillRect(-14, -18, 28, 34);
       }
       ctx.restore();
+
+      // Accessory over the hero's head
+      if (p.cosmetics && p.cosmetics.accessory) {
+        ctx.save();
+        ctx.translate(p.x, p.y - 34);
+        const acc = p.cosmetics.accessory;
+        if (acc === 'crown') {
+          ctx.fillStyle = '#ffd54f';
+          ctx.fillRect(-10, -4, 20, 5);
+          ctx.fillRect(-10, -8, 4, 5);
+          ctx.fillRect(-2, -9, 4, 6);
+          ctx.fillRect(6, -8, 4, 5);
+          ctx.fillStyle = '#ff425e';
+          ctx.fillRect(-1, -3, 2, 2);
+        } else if (acc === 'halo') {
+          ctx.strokeStyle = '#ffe66d';
+          ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.ellipse(0, -6, 10, 3.5, 0, 0, Math.PI * 2); ctx.stroke();
+        } else if (acc === 'scarf') {
+          ctx.fillStyle = '#e0405f';
+          ctx.fillRect(-9, 6, 18, 4);
+          ctx.fillRect(-2, 9, 4, 9 + Math.sin(st.tick * 0.2) * 2);
+        }
+        ctx.restore();
+      }
 
       const w = Data.getWeapon(p.weapons[p.activeSlot]);
       const wm = Art && Art.sprite('wpn_' + w.sprite);

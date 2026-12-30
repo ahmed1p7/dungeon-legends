@@ -40,12 +40,12 @@
     toastTimer = setTimeout(function () { el.classList.add('hidden'); }, 2200);
   }
 
-  function drawHeroPortrait(canvas, heroId, skinId) {
+  function drawHeroPortrait(canvas, heroId, skinId, petskinId) {
     if (!canvas || !Art) return;
     const cctx = canvas.getContext('2d');
     cctx.imageSmoothingEnabled = false;
     cctx.clearRect(0, 0, canvas.width, canvas.height);
-    const meta = Art.sprite('hero_' + heroId + (skinId ? '_' + skinId : ''));
+    const meta = petskinId ? Art.sprite('petskin_' + petskinId) : Art.sprite('hero_' + heroId + (skinId ? '_' + skinId : ''));
     const img = Art.images.sk_heroes;
     if (meta && img) {
       const fr = meta.frames[0];
@@ -173,6 +173,34 @@
     Save.save();
     toast(tr('مهمة مكتملة! ', 'Quest claimed! ') + rewardText(item.reward));
     return true;
+  }
+
+  /* ---------------- Weapon fusion (دمج سلاحين) ---------------- */
+
+  const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary'];
+  function fuseWeapons(idA, idB) {
+    if (!Save || !Data) return { ok: false, why: 'no-save' };
+    const a = Data.getWeapon(idA);
+    const b = Data.getWeapon(idB);
+    const owned = Save.data.unlockedWeapons;
+    if (!a || !b || a.id === b.id) return { ok: false, why: 'invalid' };
+    if (owned.indexOf(a.id) < 0 || owned.indexOf(b.id) < 0) return { ok: false, why: 'not-owned' };
+    if (a.rarity !== b.rarity) return { ok: false, why: 'rarity-mismatch' };
+    const lo = Save.data.loadout;
+    if (lo.slot0 === a.id || lo.slot0 === b.id || lo.slot1 === a.id || lo.slot1 === b.id) {
+      return { ok: false, why: 'equipped' };
+    }
+    const idx = RARITY_ORDER.indexOf(a.rarity);
+    const nextRarity = RARITY_ORDER[Math.min(RARITY_ORDER.length - 1, idx + 1)];
+    const pool = Data.WEAPONS.filter(function (w) {
+      return w.category === a.category && w.rarity === nextRarity;
+    });
+    if (pool.length === 0) return { ok: false, why: 'no-pool' };
+    const result = pool[Math.floor(Math.random() * pool.length)];
+    // consume both, add the result
+    Save.data.unlockedWeapons = owned.filter(function (id) { return id !== a.id && id !== b.id; });
+    Save.unlockWeapon(result.id);
+    return { ok: true, result: result.id, resultAr: result.nameAr, rarity: result.rarity };
   }
 
   /* ---------------- Achievements (الإنجازات) ---------------- */
@@ -370,13 +398,96 @@
       const w1 = Data.getWeapon(lo.slot1 || Data.getHero(Save.data.selectedHero).secondWeapon);
       note.textContent = tr('التجهيز الحالي: ', 'Current loadout: ') + tr(w0.nameAr, w0.name) + ' + ' + tr(w1.nameAr, w1.name);
     }
+
+    // Fusion block (دمج سلاحين)
+    const fusePane = $('sk-shop-fuse');
+    if (fusePane) {
+      const ownedList = Save.data.unlockedWeapons.map(function (id) { return Data.getWeapon(id); });
+      const opts = function (sel) {
+        return ownedList.map(function (w) {
+          return '<option value="' + w.id + '"' + (sel === w.id ? ' selected' : '') + '>' + esc(tr(w.nameAr, w.name)) + ' · ' + tr(Data.RARITIES[w.rarity].nameAr, Data.RARITIES[w.rarity].name) + '</option>';
+        }).join('');
+      };
+      fusePane.innerHTML =
+        '<h3 class="sk-shop-sub">' + tr('دمج سلاحين — نادر + نادر = ملحمي!', 'Fuse two weapons — same rarity → next tier!') + '</h3>' +
+        '<div class="sk-fuse-row">' +
+        '<select id="sk-fuse-a">' + opts(ownedList[0] && ownedList[0].id) + '</select>' +
+        '<span class="sk-fuse-plus">+</span>' +
+        '<select id="sk-fuse-b">' + opts(ownedList[1] && ownedList[1].id) + '</select>' +
+        '<button id="sk-btn-fuse" class="sk-btn-sm">' + tr('دمج!', 'Fuse!') + '</button>' +
+        '</div>';
+      $('sk-btn-fuse').addEventListener('click', function () {
+        const res = fuseWeapons($('sk-fuse-a').value, $('sk-fuse-b').value);
+        if (!res.ok) {
+          const why = { invalid: tr('اختر سلاحين مختلفين', 'Pick two different weapons'), 'not-owned': tr('غير مملوك', 'Not owned'), 'rarity-mismatch': tr('يجب أن تكون بنفس الندرة', 'Must be the same rarity'), equipped: tr('سلّح سلاحاً آخر أولاً', 'Unequip it first'), 'no-pool': tr('لا يوجد دمج متاح', 'No fusion available') };
+          toast(why[res.why] || tr('فشل الدمج', 'Fusion failed'));
+          return;
+        }
+        toast(tr('النتيجة: ', 'Result: ') + tr(res.resultAr, res.result) + '!');
+        renderShopWeapons();
+      });
+    }
   }
 
   /* --- Skins tab --- */
+  function renderCosmeticChips(container, list, kind, selectedId) {
+    const el = $(container);
+    if (!el) return;
+    el.innerHTML = list.map(function (item) {
+      const owned = Save.data.ownedCosmetics[kind] && Save.data.ownedCosmetics[kind].indexOf(item.id) >= 0;
+      const sel = selectedId === item.id;
+      const btn = !owned
+        ? '<button class="sk-btn-sm" data-cos="' + kind + '-' + item.id + '">' + item.price + ' ◆</button>'
+        : sel
+          ? '<button class="sk-btn-sm equipped" data-cossel="' + kind + '-' + item.id + '">' + tr('مُجهّز', 'On') + '</button>'
+          : '<button class="sk-btn-sm" data-cossel="' + kind + '-' + item.id + '">' + tr('تجهيز', 'Equip') + '</button>';
+      const swatch = item.color ? '<i class="sk-cos-swatch" style="background:' + item.color + '"></i>' : '';
+      const preview = kind === 'pets'
+        ? '<canvas width="40" height="40" data-petskin="' + item.id + '"></canvas>'
+        : swatch;
+      return '<div class="sk-cos-chip' + (sel ? ' selected' : '') + '">' + preview +
+        '<b>' + esc(tr(item.nameAr, item.name)) + '</b>' + btn + '</div>';
+    }).join('');
+    el.querySelectorAll('canvas[data-petskin]').forEach(function (c) {
+      drawHeroPortrait(c, '__petskin__', null, c.getAttribute('data-petskin'));
+    });
+    el.querySelectorAll('[data-cos]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const parts = btn.getAttribute('data-cos').split('-');
+        const item = list.find(function (x) { return x.id === parts[1]; });
+        if (!item) return;
+        if (!Save.unlockCosmetic(parts[0], item.id, item.price)) { toast(tr('الجواهر غير كافية', 'Not enough gems')); return; }
+        toast(tr('تم الشراء!', 'Purchased!'));
+        refreshCurrencies();
+        renderShopSkins();
+      });
+    });
+    el.querySelectorAll('[data-cossel]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const parts = btn.getAttribute('data-cossel').split('-');
+        const cur = Save.data.selectedCosmetics[parts[0]];
+        Save.selectCosmetic(parts[0], cur === parts[1] ? (parts[0] === 'frames' ? 'bronze' : null) : parts[1]);
+        renderShopSkins();
+      });
+    });
+  }
+
   function renderShopSkins() {
     const pane = $('sk-shop-skins');
     if (!pane) return;
-    pane.innerHTML = '<div class="sk-skin-grid"></div>';
+    pane.innerHTML =
+      '<h3 class="sk-shop-sub">' + tr('سكنات الأبطال', 'Hero skins') + '</h3>' +
+      '<div class="sk-skin-grid"></div>' +
+      '<h3 class="sk-shop-sub">' + tr('سكنات الأسلحة — تغيّر لون الرصاص والضربات', 'Weapon skins — recolor bullets & slashes') + '</h3>' +
+      '<div id="sk-cos-weapons" class="sk-cos-row"></div>' +
+      '<h3 class="sk-shop-sub">' + tr('سكنات المرافقين', 'Pet skins') + '</h3>' +
+      '<div id="sk-cos-pets" class="sk-cos-row"></div>' +
+      '<h3 class="sk-shop-sub">' + tr('أثر المشي', 'Walk trails') + '</h3>' +
+      '<div id="sk-cos-trails" class="sk-cos-row"></div>' +
+      '<h3 class="sk-shop-sub">' + tr('الإكسسوارات', 'Accessories') + '</h3>' +
+      '<div id="sk-cos-accessories" class="sk-cos-row"></div>' +
+      '<h3 class="sk-shop-sub">' + tr('إطارات الحساب', 'Account frames') + '</h3>' +
+      '<div id="sk-cos-frames" class="sk-cos-row"></div>';
     const grid = pane.querySelector('.sk-skin-grid');
     grid.innerHTML = Data.SKINS.map(function (sk) {
       const key = sk.heroId + '_' + sk.id;
@@ -422,6 +533,12 @@
         renderShopSkins();
       });
     });
+    const selC = Save.data.selectedCosmetics;
+    renderCosmeticChips('sk-cos-weapons', Data.WEAPON_SKINS, 'weapons', selC.weaponSkin);
+    renderCosmeticChips('sk-cos-pets', Data.PET_SKINS.filter(function (p) { return Save.data.pets.indexOf(p.basePet) >= 0; }), 'pets', selC.petSkin);
+    renderCosmeticChips('sk-cos-trails', Data.TRAILS, 'trails', selC.trail);
+    renderCosmeticChips('sk-cos-accessories', Data.ACCESSORIES, 'accessories', selC.accessory);
+    renderCosmeticChips('sk-cos-frames', Data.FRAMES, 'frames', selC.frame);
   }
 
   /* --- Heroes tab --- */
@@ -633,6 +750,7 @@
     progress: questProgress,
     claimQuest: claimQuest,
     claimAchievement: claimAchievement,
+    fuseWeapons: fuseWeapons,
     tutorialBusEvent: tutorialBusEvent,
     refreshCurrencies: refreshCurrencies,
     toast: toast,

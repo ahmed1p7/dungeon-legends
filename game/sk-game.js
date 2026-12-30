@@ -279,6 +279,20 @@
     return engine;
   }
 
+  function buildCosmetics() {
+    const sel = Save.data.selectedCosmetics || {};
+    const Data2 = DL.SKData;
+    const wSkin = sel.weaponSkin ? Data2.WEAPON_SKINS.find((x) => x.id === sel.weaponSkin) : null;
+    const trail = sel.trail ? Data2.TRAILS.find((x) => x.id === sel.trail) : null;
+    const petSkinDef = sel.petSkin ? Data2.PET_SKINS.find((x) => x.id === sel.petSkin) : null;
+    return {
+      weaponColor: wSkin ? wSkin.color : null,
+      trailColor: trail ? trail.color : null,
+      accessory: sel.accessory || null,
+      petSkin: (petSkinDef && Save.data.pets.indexOf(petSkinDef.basePet) >= 0) ? sel.petSkin : null
+    };
+  }
+
   function enterHubScreen() {
     Audio.unlock();
     Audio.playSfx('click');
@@ -301,7 +315,7 @@
     eng.state.autoAim = Save.data.settings.autoAim;
     eng.state.shakeEnabled = Save.data.settings.shake;
     eng.state.aimMode = Save.data.settings.aimMode || 'auto';
-    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, ngPlus || 0, activeBonusBuff, undefined, Save.data.loadout, Save.data.selectedSkin[Save.data.selectedHero] || null);
+    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, ngPlus || 0, activeBonusBuff, undefined, Save.data.loadout, Save.data.selectedSkin[Save.data.selectedHero] || null, buildCosmetics());
     activeBonusBuff = null;
     closeModal('sk-modal-pause');
     closeModal('sk-modal-end');
@@ -505,7 +519,7 @@
     eng.state.autoAim = Save.data.settings.autoAim;
     eng.state.shakeEnabled = Save.data.settings.shake;
     eng.state.aimMode = Save.data.settings.aimMode || 'auto';
-    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, 0, activeBonusBuff, seed, Save.data.loadout, Save.data.selectedSkin[Save.data.selectedHero] || null);
+    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, 0, activeBonusBuff, seed, Save.data.loadout, Save.data.selectedSkin[Save.data.selectedHero] || null, buildCosmetics());
     activeBonusBuff = null;
     closeModal('sk-modal-pause');
     closeModal('sk-modal-end');

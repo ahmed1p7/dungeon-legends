@@ -121,7 +121,7 @@
     { id: 'viper_smg', name: 'Viper SMG', nameAr: 'رشاش الأفعى', category: 'ranged', sprite: 'smg', rarity: 'epic', damage: 6, energy: 1, rate: 0.085, speed: 10.5, pellets: 1, spread: 0.16, crit: 0.14, color: '#a5ff73' },
     { id: 'rocket_launcher', name: 'Rocket Launcher', nameAr: 'قاذف صواريخ', category: 'ranged', sprite: 'rocket', rarity: 'epic', damage: 24, energy: 5, rate: 0.90, speed: 7.5, pellets: 1, spread: 0.03, explosive: 72, crit: 0.10, color: '#ff6e40' },
     { id: 'omega_launcher', name: 'Doom Bazooka', nameAr: 'بازوكا الدمار', category: 'ranged', sprite: 'rocket', rarity: 'legendary', damage: 36, energy: 6, rate: 0.85, speed: 8.5, pellets: 1, spread: 0.02, explosive: 96, crit: 0.16, color: '#ff3d00' },
-    { id: 'laser_gun', name: 'Laser Gun', nameAr: 'مسدس الليزر', category: 'ranged', sprite: 'laser', rarity: 'rare', damage: 4, energy: 1, rate: 0.09, speed: 18, pellets: 1, spread: 0.01, laser: true, pierce: true, crit: 0.12, color: '#42f5ff' },
+    { id: 'laser_gun', name: 'Laser Gun', nameAr: 'مسدس الليزر', category: 'ranged', sprite: 'laser', rarity: 'rare', damage: 5, energy: 1, rate: 0.085, speed: 19, pellets: 1, spread: 0.01, laser: true, pierce: true, crit: 0.14, color: '#42f5ff' },
 
     // MAGIC (10)
     { id: 'fire_staff', name: 'Fire Staff', nameAr: 'عصا النار', category: 'magic', sprite: 'fire_staff', rarity: 'common', damage: 8, energy: 3, rate: 0.44, speed: 8.5, pellets: 1, spread: 0.05, explosive: 48, crit: 0.10, color: '#ff7043' },
@@ -129,7 +129,7 @@
     { id: 'ice_staff', name: 'Ice Staff', nameAr: 'عصا الجليد', category: 'magic', sprite: 'ice_staff', rarity: 'common', damage: 6, energy: 3, rate: 0.40, speed: 9, pellets: 2, spread: 0.16, slow: 0.55, freezeChance: 0.30, crit: 0.10, color: '#6ee7ff' },
     { id: 'glacier_staff', name: 'Glacier Staff', nameAr: 'عصا الصقيع الأعظم', category: 'magic', sprite: 'ice_staff', rarity: 'epic', damage: 10, energy: 4, rate: 0.38, speed: 10, pellets: 4, spread: 0.30, slow: 0.65, freezeChance: 0.45, crit: 0.16, color: '#29b6f6' },
     { id: 'lightning_staff', name: 'Lightning Staff', nameAr: 'عصا البرق', category: 'magic', sprite: 'lightning_staff', rarity: 'rare', damage: 9, energy: 3, rate: 0.42, speed: 12, pellets: 1, spread: 0.04, chain: 3, crit: 0.18, color: '#ffea00' },
-    { id: 'storm_staff', name: 'Zeus Scepter', nameAr: 'صولجان الرعد', category: 'magic', sprite: 'lightning_staff', rarity: 'legendary', damage: 16, energy: 4, rate: 0.34, speed: 13, pellets: 1, spread: 0.03, chain: 4, crit: 0.25, color: '#fff176' },
+    { id: 'storm_staff', name: 'Zeus Scepter', nameAr: 'صولجان الرعد', category: 'magic', sprite: 'lightning_staff', rarity: 'legendary', damage: 17, energy: 4, rate: 0.32, speed: 13.5, pellets: 1, spread: 0.03, chain: 6, stun: true, crit: 0.26, color: '#fff176' },
     { id: 'poison_staff', name: 'Poison Staff', nameAr: 'عصا السم', category: 'magic', sprite: 'poison_staff', rarity: 'rare', damage: 6, energy: 3, rate: 0.42, speed: 8.5, pellets: 2, spread: 0.20, dot: 3, crit: 0.08, color: '#7ef059' },
     { id: 'summon_staff', name: 'Summon Staff', nameAr: 'عصا الاستدعاء', category: 'magic', sprite: 'summon_staff', rarity: 'epic', damage: 8, energy: 6, rate: 0.90, speed: 8, pellets: 1, spread: 0.0, summon: true, crit: 0.10, color: '#ce93d8' },
     { id: 'void_staff', name: 'Void Staff', nameAr: 'عصا الفراغ', category: 'magic', sprite: 'void_staff', rarity: 'epic', damage: 9, energy: 4, rate: 0.56, speed: 7.5, pellets: 1, spread: 0.0, pull: 90, crit: 0.16, color: '#b388ff' },
@@ -145,7 +145,16 @@
     { id: 'flare_launcher', name: 'Flare Launcher', nameAr: 'قاذف الشهب', category: 'ranged', sprite: 'rocket', rarity: 'legendary', damage: 42, energy: 6, rate: 0.88, speed: 8.5, pellets: 1, spread: 0.02, explosive: 104, crit: 0.18, color: '#ffab40' },
     { id: 'plasma_lancer', name: 'Plasma Lancer', nameAr: 'رماح البلازما', category: 'ranged', sprite: 'laser', rarity: 'epic', damage: 7, energy: 2, rate: 0.11, speed: 17, pellets: 1, spread: 0.02, laser: true, pierce: true, crit: 0.16, color: '#ff80ab' },
     { id: 'venom_mist_staff', name: 'Venom Mist Staff', nameAr: 'عصا ضباب السم', category: 'magic', sprite: 'poison_staff', rarity: 'epic', damage: 9, energy: 4, rate: 0.40, speed: 8, pellets: 4, spread: 0.34, dot: 4, crit: 0.12, color: '#a5ff73' },
-    { id: 'astral_orb', name: 'Astral Orb', nameAr: 'كرة النجوم', category: 'magic', sprite: 'holy_orb', rarity: 'legendary', damage: 14, energy: 3, rate: 0.34, speed: 11, pellets: 2, spread: 0.10, chain: 3, healOnCrit: true, crit: 0.22, color: '#b3e5fc' }
+    { id: 'astral_orb', name: 'Astral Orb', nameAr: 'كرة النجوم', category: 'magic', sprite: 'holy_orb', rarity: 'legendary', damage: 14, energy: 3, rate: 0.34, speed: 11, pellets: 2, spread: 0.10, chain: 3, healOnCrit: true, crit: 0.22, color: '#b3e5fc' },
+
+    // v2.3 — expansion batch: elemental & trick weapons
+    { id: 'glacier_bow', name: 'Glacier Bow', nameAr: 'قوس الجليدي', category: 'ranged', sprite: 'bow', rarity: 'epic', damage: 13, energy: 2, rate: 0.46, speed: 12, pellets: 2, spread: 0.14, slow: 0.65, freezeChance: 0.35, crit: 0.20, arrow: true, color: '#8ee9ff' },
+    { id: 'flamethrower', name: 'Flamethrower', nameAr: 'قاذفة اللهب', category: 'ranged', sprite: 'rocket', rarity: 'epic', damage: 4, energy: 1, rate: 0.07, speed: 6.5, pellets: 2, spread: 0.5, dot: 3, crit: 0.05, color: '#ff7043' },
+    { id: 'boomerang_spear', name: 'Returning Spear', nameAr: 'الرمح الذي يرجع', category: 'ranged', sprite: 'spear', rarity: 'rare', damage: 16, energy: 1, rate: 0.55, speed: 10, pellets: 1, spread: 0.02, returning: true, pierce: true, crit: 0.18, color: '#a8f0ff' },
+    { id: 'sticky_bombs', name: 'Sticky Bombs', nameAr: 'القنابل اللاصقة', category: 'ranged', sprite: 'rocket', rarity: 'rare', damage: 10, energy: 2, rate: 0.62, speed: 8, pellets: 1, spread: 0.05, sticky: true, crit: 0.12, color: '#ffa726' },
+    { id: 'reflect_shield', name: 'Aegis Shield', nameAr: 'درع الانعكاس', category: 'melee', sprite: 'dual_blades', rarity: 'epic', damage: 10, energy: 0, rate: 0.42, range: 58, arc: 2.4, knockback: 12, reflect: true, crit: 0.10, color: '#ffe082' },
+    { id: 'void_reaper', name: 'Void Reaper', nameAr: 'حاصد الفراغ', category: 'melee', sprite: 'scythe', rarity: 'legendary', damage: 30, energy: 2, rate: 0.5, range: 82, arc: 2.8, knockback: 16, lifesteal: true, pull: 110, crit: 0.24, color: '#9d4edd' },
+    { id: 'starfall_bow', name: 'Starfall Bow', nameAr: 'قوس نجمي', category: 'ranged', sprite: 'bow', rarity: 'legendary', damage: 20, energy: 3, rate: 0.5, speed: 14, pellets: 3, spread: 0.2, explosive: 60, crit: 0.28, arrow: true, color: '#ffe28a' }
   ];
 
   /* 15 enemies across 3 worlds — 5 archetypes each (melee rusher / shooter / dasher / bomber / summoner).
@@ -222,7 +231,48 @@
     { id: 'obsidian',  heroId: 'berserker', name: 'Obsidian Berserker', nameAr: 'الهائج الحجري',   price: 40 },
     { id: 'goldhide',  heroId: 'berserker', name: 'Golden Berserker',  nameAr: 'الهائج الذهبي',    price: 60 },
     { id: 'toxic',     heroId: 'engineer',  name: 'Toxic Engineer',    nameAr: 'المهندس السام',    price: 40 },
-    { id: 'arctic',    heroId: 'engineer',  name: 'Arctic Engineer',   nameAr: 'مهندس القطب',      price: 60 }
+    { id: 'arctic',    heroId: 'engineer',  name: 'Arctic Engineer',   nameAr: 'مهندس القطب',      price: 60 },
+    { id: 'blaze',     heroId: 'knight',    name: 'Blaze Knight',      nameAr: 'الفارس الملتهب',   price: 80 },
+    { id: 'ninja',     heroId: 'rogue',     name: 'Ninja',             nameAr: 'النينجا',          price: 80 },
+    { id: 'pharaoh',   heroId: 'priestess', name: 'Pharaoh',           nameAr: 'الفرعوني',         price: 80 },
+    { id: 'astro',      heroId: 'engineer',  name: 'Astronaut',         nameAr: 'رائد الفضاء',      price: 80 }
+  ];
+
+  /* Weapon skins — recolor bullets & slashes (cosmetic) */
+  const WEAPON_SKINS = [
+    { id: 'ember',  name: 'Ember',      nameAr: 'الجمر',    color: '#ff7043', price: 20 },
+    { id: 'venom',  name: 'Venom',      nameAr: 'السم',     color: '#a5ff73', price: 20 },
+    { id: 'frost',  name: 'Frost',      nameAr: 'الصقيع',   color: '#6ee7ff', price: 20 },
+    { id: 'aurum',  name: 'Aurum',      nameAr: 'الذهبي',   color: '#ffd54f', price: 35 },
+    { id: 'void',   name: 'Void',       nameAr: 'الفراغ',   color: '#9d4edd', price: 35 }
+  ];
+
+  /* Pet skins (tinted variants of the base pets) */
+  const PET_SKINS = [
+    { id: 'gold_cat',     basePet: 'cat',        name: 'Golden Cat',    nameAr: 'القط الذهبي',    price: 30 },
+    { id: 'shadow_slime', basePet: 'slime_pet',  name: 'Shadow Slime',  nameAr: 'سلايم الظل',     price: 30 },
+    { id: 'snow_whelp',   basePet: 'dragon_pet', name: 'Snow Whelp',    nameAr: 'تنين الثلج',     price: 30 }
+  ];
+
+  /* Walk trails (particles under the hero) */
+  const TRAILS = [
+    { id: 'spark', name: 'Sparks',  nameAr: 'الشرر',    color: '#ffd54f', price: 25 },
+    { id: 'frost', name: 'Frost',   nameAr: 'الجليد',   color: '#6ee7ff', price: 25 },
+    { id: 'flame', name: 'Flames',  nameAr: 'اللهب',    color: '#ff7043', price: 25 }
+  ];
+
+  /* Hero accessories (drawn over the sprite) */
+  const ACCESSORIES = [
+    { id: 'crown',  name: 'Crown',      nameAr: 'التاج',      price: 40 },
+    { id: 'halo',   name: 'Halo',       nameAr: 'الهالة',     price: 40 },
+    { id: 'scarf',  name: 'Red Scarf',  nameAr: 'الوشاح الأحمر', price: 25 }
+  ];
+
+  /* Account frames (menu portrait border) */
+  const FRAMES = [
+    { id: 'bronze', name: 'Bronze', nameAr: 'برونزي', color: '#cd7f32', price: 0 },
+    { id: 'gold',   name: 'Gold',   nameAr: 'ذهبي',   color: '#ffd54f', price: 30 },
+    { id: 'neon',   name: 'Neon',   nameAr: 'نيون',   color: '#42f5ff', price: 60 }
   ];
 
   /* Shop pricing — both currencies are earned purely from gameplay */
@@ -255,6 +305,11 @@
     BIOMES: SK_BIOMES,
     BUFFS: SK_BUFFS,
     SKINS: SK_SKINS,
+    WEAPON_SKINS: WEAPON_SKINS,
+    PET_SKINS: PET_SKINS,
+    TRAILS: TRAILS,
+    ACCESSORIES: ACCESSORIES,
+    FRAMES: FRAMES,
     WEAPON_PRICES: WEAPON_PRICES,
     PETS: SK_PETS,
     getHero: function (id) { return HERO_MAP[id] || HERO_MAP.knight; },

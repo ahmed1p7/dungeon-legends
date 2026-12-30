@@ -486,7 +486,7 @@ ok('Shop economy: weapon prices exist for every rarity & skins list matches spri
   Data.SKINS.forEach((sk) => {
     assert.ok(SK_ASSETS.sprites['hero_' + sk.heroId + '_' + sk.id], 'skin sprite missing: ' + sk.heroId + '_' + sk.id);
   });
-  assert.strictEqual(Data.SKINS.length, 16);
+  assert.strictEqual(Data.SKINS.length, 20);
 });
 
 ok('Save: skin unlock/select and loadout persistence', () => {
@@ -577,4 +577,192 @@ ok('Aim settings: aimMode persists and reaches the engine', () => {
   const eng = createSKEngine({ seed: 57 });
   eng.state.aimMode = SKSave.data.settings.aimMode;
   assert.strictEqual(eng.state.aimMode, 'auto');
+});
+
+/* ================= v2.3 Batch B: weapons ================= */
+
+ok('New weapons: glacier bow, flamethrower, returning spear, sticky bombs, reflect shield', () => {
+  ['glacier_bow', 'flamethrower', 'boomerang_spear', 'sticky_bombs', 'reflect_shield', 'void_reaper', 'starfall_bow'].forEach((id) => {
+    const w = Data.WEAPON_MAP[id];
+    assert.ok(w, 'missing weapon ' + id);
+    assert.ok(SK_ASSETS.sprites['wpn_' + w.sprite], 'missing sprite for ' + id);
+  });
+  assert.ok(Data.WEAPONS.length >= 55, ' arsenal grew to ' + Data.WEAPONS.length);
+  assert.ok(Data.WEAPONS.filter((w) => w.rarity === 'legendary').length >= 10, '10+ legendary weapons');
+});
+
+ok('Returning spear: bullet flies out then comes back to the player', () => {
+  const eng = createSKEngine({ seed: 61 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 1111);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  p.weapons[0] = 'boomerang_spear';
+  p.activeSlot = 0;
+  p.aim = 0;
+  p.x = 300; p.y = 300;
+  eng.step(Object.assign({}, idle, { fire: true }), 0, 0);
+  const b = eng.bulletPool.active[0];
+  assert.ok(b && b.returning, 'returning bullet spawned');
+  const outX0 = b.x;
+  // let it fly out (life ~70 ticks; apex ≈ 40)
+  for (let i = 0; i < 20; i++) eng.step(idle, 0, 0);
+  const going = b.x;
+  for (let i = 0; i < 45 && eng.bulletPool.active.length; i++) eng.step(idle, 0, 0);
+  const b2 = eng.bulletPool.active[0];
+  assert.ok(b2 && b2.x < going, 'spear turned back toward the player');
+  assert.ok(outX0 > 0);
+});
+
+ok('Sticky bombs: latch onto an enemy and detonate with AoE', () => {
+  const eng = createSKEngine({ seed: 63 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 1212);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  room.enemies.length = 0;
+  room.obstacles.length = 0;
+  room.traps.length = 0;
+  const e = { id: 'host', x: p.x + 90, y: p.y, hp: 60, maxHp: 60, r: 13, isBoss: false, vx: 0, vy: 0, ai: 'rusher', speed: 0, dmg: 1, coins: 1, color: '#fff', anim: 0, hurtFlash: 0, slow: 0, freeze: 0, dot: 0, dotTick: 0, atkCd: 9999 };
+  room.enemies.push(e);
+  p.weapons[0] = 'sticky_bombs';
+  p.activeSlot = 0;
+  p.aim = 0;
+  eng.step(Object.assign({}, idle, { fire: true }), 0, 0);
+  const b = eng.bulletPool.active[0];
+  assert.ok(b && b.sticky, 'sticky bomb spawned');
+  for (let i = 0; i < 40 && !b.stuckTo; i++) eng.step(idle, 0, 0);
+  assert.ok(b.stuckTo === e, 'bomb latched onto the enemy');
+  const hpBefore = e.hp;
+  for (let i = 0; i < 50 && e.hp >= hpBefore; i++) eng.step(idle, 0, 0);
+  assert.ok(e.hp < hpBefore, 'detonation damaged the host');
+});
+
+ok('Reflect shield: melee swing converts enemy bullets into counterattack', () => {
+  const eng = createSKEngine({ seed: 65 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 1313);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  room.enemies.length = 0;
+  room.obstacles.length = 0;
+  p.weapons[0] = 'reflect_shield';
+  p.activeSlot = 0;
+  // enemy bullet flying at the player
+  const b = eng.bulletPool.acquire();
+  b.x = p.x + 40; b.y = p.y;
+  b.vx = -4; b.vy = 0; b.dmg = 5; b.r = 5; b.life = 60; b.maxLife = 60;
+  b.owner = 'enemy'; b.color = '#f00';
+  eng.step(idle, 0, 0); // swing fires automatically? no — fire input needed
+  eng.step(Object.assign({}, idle, { fire: true }), 0, 0);
+  const reflectBullets = eng.bulletPool.active.filter((x) => x.owner === 'player');
+  assert.ok(reflectBullets.length >= 1, 'enemy bullet converted to player bullet');
+  const rb = reflectBullets[0];
+  assert.ok(rb.vx > 0, 'reflected toward the enemy side');
+  assert.ok(rb.dmg >= 4, 'reflected bullet carries damage');
+});
+
+ok('Lifesteal weapon heals the player on hit', () => {
+  const eng = createSKEngine({ seed: 67 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 1414);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  p.hp = 3;
+  room.enemies.length = 0;
+  const e = { id: 'victim', x: p.x + 30, y: p.y, hp: 500, maxHp: 500, r: 13, isBoss: false };
+  room.enemies.push(e);
+  let healed = false;
+  for (let i = 0; i < 25 && !healed; i++) {
+    eng.damageEnemy(e, 5, false, 0, 0, { lifesteal: true });
+    if (p.hp > 3) healed = true;
+  }
+  assert.ok(healed, 'lifesteal restored HP');
+  assert.ok(e.hp < 500, 'enemy took the damage too');
+});
+
+ok('Weapon fusion: same rarity → next tier, consumes both, blocks equipped', () => {
+  globalThis.DL = { SKData: Data, SKSave: SKSave, Daily: DailyCore };
+  delete require.cache[require.resolve('../game/sk-ui.js')];
+  const { SKUI } = require('../game/sk-ui.js');
+  SKSave.reset();
+  SKSave.unlockWeapon('dagger');   // common
+  SKSave.unlockWeapon('spear');    // common
+  SKSave.setLoadoutSlot(0, 'spear');
+  const bad = SKUI.fuseWeapons('dagger', 'spear');
+  assert.strictEqual(bad.ok, false, 'cannot fuse an equipped weapon');
+  SKSave.setLoadoutSlot(0, null);
+  const bad2 = SKUI.fuseWeapons('dagger', 'knight_blade'); // knight_blade is rare
+  assert.strictEqual(bad2.ok, false, 'rarity mismatch is rejected');
+  const res = SKUI.fuseWeapons('dagger', 'spear');
+  assert.strictEqual(res.ok, true, 'common + common fuses');
+  assert.strictEqual(res.rarity, 'rare', 'result climbs a tier');
+  const owned = SKSave.data.unlockedWeapons;
+  assert.ok(owned.indexOf('dagger') < 0 && owned.indexOf('spear') < 0, 'both consumed');
+  assert.ok(owned.indexOf(res.result) >= 0, 'result owned');
+});
+
+/* ================= v2.3 Batch C: cosmetics ================= */
+
+ok('Cosmetics: catalogs exist with sprites & prices', () => {
+  assert.ok(Data.SKINS.length >= 20, 'hero skins grew to ' + Data.SKINS.length);
+  assert.strictEqual(Data.WEAPON_SKINS.length, 5);
+  assert.strictEqual(Data.PET_SKINS.length, 3);
+  assert.strictEqual(Data.TRAILS.length, 3);
+  assert.strictEqual(Data.ACCESSORIES.length, 3);
+  assert.strictEqual(Data.FRAMES.length, 3);
+  ['hero_knight_blaze', 'hero_rogue_ninja', 'hero_priestess_pharaoh', 'hero_engineer_astro'].forEach((k) => {
+    assert.ok(SK_ASSETS.sprites[k], 'missing skin sprite ' + k);
+  });
+  ['petskin_gold_cat', 'petskin_shadow_slime', 'petskin_snow_whelp'].forEach((k) => {
+    assert.ok(SK_ASSETS.sprites[k], 'missing pet skin sprite ' + k);
+  });
+  Data.FRAMES.forEach((f) => assert.ok(f.color, 'frame needs color'));
+});
+
+ok('Cosmetics: unlock with gems, select, persist', () => {
+  SKSave.reset();
+  SKSave.data.totalGems = 100;
+  assert.strictEqual(SKSave.unlockCosmetic('trails', 'frost', 25), true);
+  assert.strictEqual(SKSave.data.totalGems, 75);
+  assert.strictEqual(SKSave.unlockCosmetic('trails', 'frost', 25), true, 'double-buy is a no-op');
+  assert.strictEqual(SKSave.data.totalGems, 75);
+  SKSave.selectCosmetic('trails', 'frost');
+  assert.strictEqual(SKSave.data.selectedCosmetics.trail, 'frost');
+  SKSave.unlockCosmetic('frames', 'gold', 30);
+  SKSave.selectCosmetic('frames', 'gold');
+  assert.strictEqual(SKSave.data.selectedCosmetics.frame, 'gold');
+});
+
+ok('Cosmetics in-run: trail particles spawn, weapon skin tints bullets, pet skin applies', () => {
+  const eng = createSKEngine({ seed: 71 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 1515, null, null, {
+    weaponColor: '#ff00ff', trailColor: '#00ffcc', accessory: 'crown', petSkin: 'gold_cat'
+  });
+  const p = eng.state.player;
+  assert.strictEqual(p.cosmetics.weaponColor, '#ff00ff');
+  assert.strictEqual(p.cosmetics.trailColor, '#00ffcc');
+  assert.strictEqual(p.cosmetics.accessory, 'crown');
+  assert.strictEqual(eng.state.pet.skinKey, 'petskin_gold_cat');
+  p.weapons[0] = 'pistol';
+  p.activeSlot = 0;
+  p.aim = 0;
+  eng.step(Object.assign({}, idle, { fire: true }), 0, 0);
+  const b = eng.bulletPool.active[0];
+  assert.ok(b && b.color === '#ff00ff', 'bullet tinted by weapon skin');
+  const before = eng.particlePool.active.length;
+  for (let i = 0; i < 8; i++) eng.step(Object.assign({}, idle, { moveX: 1 }), 0, 0);
+  assert.ok(eng.particlePool.active.length > before, 'trail particles spawned while moving');
+});
+
+ok('Celebration emote triggers on wave clear', () => {
+  const eng = createSKEngine({ seed: 73 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 1616);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  eng.loadRoom(room.id, null);
+  assert.strictEqual(eng.state.player.celebrateTimer, 0);
+  // force clear
+  room.enemies.length = 0;
+  room.locked = true;
+  room.waves = [[{ elite: false }]];
+  room.waveIdx = 0;
+  room.spawnQueue = [];
+  eng.updateWaves(room);
+  assert.ok(eng.state.player.celebrateTimer > 0, 'hero celebrates after clearing');
 });

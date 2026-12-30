@@ -623,3 +623,37 @@ html, body { margin: 0; padding: 0; background: #0e1120; overscroll-behavior: no
   cursor: pointer;
 }
 .sk-seg-btn.active { border-color: var(--sk-gold); color: var(--sk-gold); background: rgba(255, 213, 79, 0.1); }
+
+/* ================= Weapon fusion ================= */
+.sk-fuse-row { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; margin: 8px 0 4px; }
+.sk-fuse-row select {
+  background: #1d2340;
+  border: 2px solid #3c4566;
+  color: #dfe6f5;
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+  max-width: 190px;
+}
+.sk-fuse-plus { color: var(--sk-gold); font-weight: 900; font-size: 18px; }
+
+/* ================= Cosmetic chips ================= */
+.sk-cos-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.sk-cos-chip {
+  background: #222742;
+  border: 2px solid #3c4566;
+  border-radius: 8px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  min-width: 84px;
+  text-align: center;
+}
+.sk-cos-chip.selected { border-color: var(--sk-gold); background: #2d3458; }
+.sk-cos-chip b { font-size: 11px; }
+.sk-cos-chip canvas { image-rendering: pixelated; }
+.sk-cos-swatch { width: 22px; height: 22px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.35); display: inline-block; }

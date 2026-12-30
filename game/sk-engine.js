@@ -34,8 +34,8 @@
 
     // Zero-GC Object Pools
     const bulletPool = new ObjectPool(
-      () => ({ x: 0, y: 0, vx: 0, vy: 0, dmg: 1, r: 5, life: 0, maxLife: 60, owner: 'player', color: '#ffe58a', crit: false, pierce: false, explosive: 0, slow: 0, freeze: false, dot: 0, chain: 0, pull: 0, arrow: false, laser: false, hitIds: null }),
-      (b) => { b.hitIds = null; b.crit = false; b.pierce = false; b.explosive = 0; b.slow = 0; b.freeze = false; b.dot = 0; b.chain = 0; b.pull = 0; b.arrow = false; b.laser = false; },
+      () => ({ x: 0, y: 0, vx: 0, vy: 0, dmg: 1, r: 5, life: 0, maxLife: 60, owner: 'player', color: '#ffe58a', crit: false, pierce: false, explosive: 0, slow: 0, freeze: false, dot: 0, chain: 0, pull: 0, arrow: false, laser: false, hitIds: null, returning: false, sticky: false, fuse: 0, stuckTo: null, stickDX: 0, stickDY: 0, lifesteal: false }),
+      (b) => { b.hitIds = null; b.crit = false; b.pierce = false; b.explosive = 0; b.slow = 0; b.freeze = false; b.dot = 0; b.chain = 0; b.pull = 0; b.arrow = false; b.laser = false; b.returning = false; b.sticky = false; b.fuse = 0; b.stuckTo = null; b.stickDX = 0; b.stickDY = 0; b.lifesteal = false; },
       128, 600
     );
 
@@ -159,10 +159,11 @@
       return 1 + state.worldIdx * 0.32 + (state.stageNum - 1) * 0.09 + state.newGamePlus * 0.45;
     }
 
-    function initPlayer(heroId, upgrades, petId, loadout, skinId) {
+    function initPlayer(heroId, upgrades, petId, loadout, skinId, cosmetics) {
       const h = Data.getHero(heroId);
       const up = upgrades || {};
       const lo = loadout || {};
+      const cos = cosmetics || {};
       const maxHp = h.hp + (up.maxHp || 0);
       const maxArmor = h.armor + (up.armor || 0);
       const maxEnergy = h.energy + (up.energy || 0) * 20;
@@ -170,6 +171,13 @@
       state.player = {
         heroId: h.id,
         skinId: skinId || null,
+        cosmetics: {
+          weaponColor: cos.weaponColor || null,
+          trailColor: cos.trailColor || null,
+          accessory: cos.accessory || null,
+          petSkin: cos.petSkin || null
+        },
+        celebrateTimer: 0,
         x: ROOM_W / 2,
         y: ROOM_H / 2 + 40,
         vx: 0,
@@ -214,6 +222,7 @@
       const pDef = Data.PETS.find((p) => p.id === petId) || Data.PETS[0];
       state.pet = {
         id: pDef.id,
+        skinKey: cos.petSkin ? 'petskin_' + cos.petSkin : 'pet_' + pDef.id,
         x: ROOM_W / 2 - 36,
         y: ROOM_H / 2 + 46,
         dmg: pDef.dmg,
@@ -249,7 +258,7 @@
       bus.emit('scene', { scene: 'hub' });
     }
 
-    function startRun(heroId, upgrades, petId, startWorldIdx, ngPlus, bonusBuff, customSeed, loadout, skinId) {
+    function startRun(heroId, upgrades, petId, startWorldIdx, ngPlus, bonusBuff, customSeed, loadout, skinId, cosmetics) {
       state.newGamePlus = ngPlus || 0;
       state.kills = 0;
       state.runCoins = 0;
@@ -262,7 +271,7 @@
       state.buffChoices = null;
       state.pendingAdvance = false;
       state.seed = Number.isFinite(customSeed) ? customSeed : Math.floor(Math.random() * 999999);
-      initPlayer(heroId, upgrades, petId, loadout, skinId);
+      initPlayer(heroId, upgrades, petId, loadout, skinId, cosmetics);
       if (bonusBuff) applyBuffImmediate(bonusBuff);
       enterStage(startWorldIdx || 0, 1);
     }
@@ -682,6 +691,11 @@
         state.player.hp++;
         spawnText(state.player.x, state.player.y - 18, '+1', '#ff5252', 0.95);
       }
+      // Lifesteal weapons (e.g. Reaper Scythe): heal on hit
+      if (opts.lifesteal && state.player.hp < state.player.maxHp && Math.random() < 0.3) {
+        state.player.hp = Math.min(state.player.maxHp, state.player.hp + 1);
+        spawnText(state.player.x, state.player.y - 18, '+1', '#ff8fa3', 0.95);
+      }
 
       // Boss enrage phase under 50% HP
       if (e.isBoss && e.phase === 1 && e.hp > 0 && e.hp <= e.maxHp * 0.5) {
@@ -746,6 +760,7 @@
       }
 
       if (e.isBoss && room) {
+        if (state.player) state.player.celebrateTimer = 60;
         state.bossKills.push(e.type);
         room.chests.push({ x: room.w / 2, y: room.h / 2 + 20, tier: 'boss', opened: false });
         room.portalActive = true;
@@ -780,21 +795,39 @@
         const ang = p.aim;
         const arc = w.arc || 1.6;
         const range = w.range || 54;
+        const room = currentRoom();
         p.swingTimer = 9;
         p.swingDir = (p.swingDir || 1) * -1;
-        state.slashes.push({ x: p.x, y: p.y, ang: ang, arc: arc, range: range, color: rar.color, life: 9, maxLife: 9 });
+        state.slashes.push({ x: p.x, y: p.y, ang: ang, arc: arc, range: range, color: (p.cosmetics && p.cosmetics.weaponColor) || rar.color, life: 9, maxLife: 9 });
         if (w.dashStrike) {
           p.vx += Math.cos(ang) * 7;
           p.vy += Math.sin(ang) * 7;
         }
-        // Melee deflects enemy bullets (signature Soul Knight mechanic)
+        // Melee deflects enemy bullets (signature Soul Knight mechanic).
+        // Reflect shields turn them into player bullets fired back at the enemy.
         bulletPool.forEach((b, idx) => {
           if (b.owner === 'enemy' && dist(p.x, p.y, b.x, b.y) < range + 8) {
-            spawnParticles(b.x, b.y, '#ffffff', 4, 2.5, 3);
-            bulletPool.releaseAt(idx);
+            if (w.reflect) {
+              let tgt = null, tD = Infinity;
+              if (room) room.enemies.forEach((e) => {
+                const d = dist(b.x, b.y, e.x, e.y);
+                if (d < tD) { tD = d; tgt = e; }
+              });
+              const ang = tgt ? Math.atan2(tgt.y - b.y, tgt.x - b.x) : (b.vx > 0 ? Math.PI : 0);
+              b.owner = 'player';
+              b.vx = Math.cos(ang) * 7.5;
+              b.vy = Math.sin(ang) * 7.5;
+              b.dmg = Math.max(4, Math.round(b.dmg + 3));
+              b.color = '#ffe082';
+              b.crit = true;
+              spawnParticles(b.x, b.y, '#ffe082', 6, 3, 3);
+              bus.emit('sfx', 'crit');
+            } else {
+              spawnParticles(b.x, b.y, '#ffffff', 4, 2.5, 3);
+              bulletPool.releaseAt(idx);
+            }
           }
         });
-        const room = currentRoom();
         if (room) {
           for (let i = room.enemies.length - 1; i >= 0; i--) {
             const e = room.enemies[i];
@@ -806,7 +839,7 @@
               if (arc >= 6.0 || Math.abs(diff) <= arc / 2 + 0.3) {
                 const crit = Math.random() < critChance;
                 const ka = Math.atan2(e.y - p.y, e.x - p.x);
-                damageEnemy(e, dmgBase, crit, Math.cos(ka) * (w.knockback || 8), Math.sin(ka) * (w.knockback || 8), { slow: w.slow });
+                damageEnemy(e, dmgBase, crit, Math.cos(ka) * (w.knockback || 8), Math.sin(ka) * (w.knockback || 8), { slow: w.slow, lifesteal: !!w.lifesteal });
               }
             }
           }
@@ -841,7 +874,7 @@
         b.life = w.laser ? 32 : 70;
         b.maxLife = b.life;
         b.owner = 'player';
-        b.color = w.color || rar.color;
+        b.color = (p.cosmetics && p.cosmetics.weaponColor) || w.color || rar.color;
         b.crit = Math.random() < critChance;
         b.pierce = !!w.pierce || hasBuff('pierce');
         b.explosive = w.explosive || 0;
@@ -852,6 +885,10 @@
         b.pull = w.pull || 0;
         b.arrow = !!w.arrow;
         b.laser = !!w.laser;
+        b.lifesteal = !!w.lifesteal;
+        b.returning = !!w.returning;
+        b.sticky = !!w.sticky;
+        b.fuse = w.sticky ? 42 : 0;
       }
       p.recoil = Math.min(10, w.pellets >= 5 || w.explosive ? 9 : 5);
       state.fxAnims.push({
@@ -1363,6 +1400,7 @@
           room.locked = false;
           room.cleared = true;
           state.roomsCleared++;
+          if (state.player) state.player.celebrateTimer = 44;
           bus.emit('sfx', 'door_open');
           bus.emit('roomCleared', room);
           dropRewardBurst(room, room.type === 'challenge');
@@ -1572,6 +1610,7 @@
       if (p.slowTimer > 0) p.slowTimer--;
       if (p.recoil > 0) p.recoil = Math.max(0, p.recoil - 1.4);
       if (p.swingTimer > 0) p.swingTimer--;
+      if (p.celebrateTimer > 0) p.celebrateTimer--;
 
       // Shield regen after 4s out of combat hits (Soul Knight core mechanic)
       if (p.armorDelay > 0) p.armorDelay--;
@@ -1617,6 +1656,18 @@
         if (Math.hypot(input.moveX, input.moveY) > 0.2) {
           p.anim += 0.22;
           bus.emit('sfx', 'step');
+          // Cosmetic walk trail
+          if (p.cosmetics && p.cosmetics.trailColor && state.tick % 5 === 0) {
+            const tp = particlePool.acquire();
+            tp.x = p.x + (Math.random() - 0.5) * 8;
+            tp.y = p.y + 14 + (Math.random() - 0.5) * 6;
+            tp.vx = (Math.random() - 0.5) * 0.8;
+            tp.vy = -0.4;
+            tp.life = 16;
+            tp.maxLife = 16;
+            tp.size = 4;
+            tp.color = p.cosmetics.trailColor;
+          }
         }
       }
 
@@ -1738,6 +1789,38 @@
 
       // Bullets
       bulletPool.forEach((b, idx) => {
+        // Sticky bombs follow their host, then detonate
+        if (b.stuckTo) {
+          const host = b.stuckTo;
+          if (host.hp <= 0 || room.enemies.indexOf(host) < 0) b.stuckTo = null;
+          else { b.x = host.x + b.stickDX; b.y = host.y + b.stickDY; }
+          b.fuse--;
+          if (b.fuse <= 0) {
+            spawnParticles(b.x, b.y, '#ff9100', 20, 5, 5);
+            state.fxAnims.push({ kind: 'explosion', x: b.x, y: b.y, life: 12, maxLife: 12, size: 100 });
+            addShake(5, 8);
+            bus.emit('sfx', 'explosion');
+            if (room) room.enemies.forEach((e) => {
+              if (dist(b.x, b.y, e.x, e.y) <= 84) damageEnemy(e, Math.round(b.dmg * 1.6), false);
+            });
+            const pp = state.player;
+            if (pp && dist(b.x, b.y, pp.x, pp.y) < 84) damagePlayer(1);
+            bulletPool.releaseAt(idx);
+            return;
+          }
+          b.life = Math.max(b.life, 2);
+          return;
+        }
+        // Returning spears: halfway out they steer back and hit on the return pass
+        if (b.returning && b.life < b.maxLife / 2) {
+          const ang = Math.atan2(p.y - b.y, p.x - b.x);
+          b.vx = Math.cos(ang) * 8.5;
+          b.vy = Math.sin(ang) * 8.5;
+          if (dist(b.x, b.y, p.x, p.y) < p.r + b.r + 4) {
+            bulletPool.releaseAt(idx);
+            return;
+          }
+        }
         b.x += b.vx;
         b.y += b.vy;
         b.life--;
@@ -1773,7 +1856,16 @@
             if (b.hitIds && b.hitIds.indexOf(e.id) >= 0) continue;
             if (dist(b.x, b.y, e.x, e.y) < e.r + b.r) {
               const ka = Math.atan2(b.vy, b.vx);
-              damageEnemy(e, b.dmg, b.crit, Math.cos(ka) * 4, Math.sin(ka) * 4, { slow: b.slow, freeze: b.freeze, dot: b.dot });
+              if (b.sticky && !b.stuckTo) {
+                b.stuckTo = e;
+                b.stickDX = b.x - e.x;
+                b.stickDY = b.y - e.y;
+                damageEnemy(e, Math.round(b.dmg * 0.5), false);
+                spawnText(e.x, e.y - 22, 'STUCK!', '#ff9100', 0.9);
+                bus.emit('sfx', 'fuse');
+                return;
+              }
+              damageEnemy(e, b.dmg, b.crit, Math.cos(ka) * 4, Math.sin(ka) * 4, { slow: b.slow, freeze: b.freeze, dot: b.dot, lifesteal: b.lifesteal });
               if (b.explosive) {
                 spawnParticles(b.x, b.y, b.color, 14, 4.2, 4);
                 addShake(4, 5);

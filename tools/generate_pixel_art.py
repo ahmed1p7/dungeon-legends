@@ -264,10 +264,12 @@ HERO_SKIN_SPECS = {
     'knight': [
         ('crimson', dict(head='#f0d0d0', body='#b8323f', accent='#ffd54f', face='visor', eye='#ff8a80', hat='plume', cape='#3a96ff')),
         ('jade',    dict(head='#d0f0dc', body='#2ea86e', accent='#ffe169', face='visor', eye='#a8ff60', hat='plume', cape='#1f5e46')),
+        ('blaze',   dict(head='#3d1a12', body='#e2582a', accent='#ffd54f', face='visor', eye='#ffcf4f', hat='plume', cape='#ff8a00')),
     ],
     'rogue': [
         ('shadow',  dict(head='#1c2230', body='#2b3450', accent='#5ce1ff', face='open', eye='#a8f0ff', hat='hood', cape='#3d2875', blush=True)),
         ('gilded',  dict(head='#3d2f18', body='#8a6a2f', accent='#ffd54f', face='open', eye='#ffe082', hat='hood', cape='#b8860b', blush=True)),
+        ('ninja',   dict(head='#1a1a24', body='#3d3d52', accent='#e0405f', face='mask', eye='#ff5d73', hat='hood', cape='#7a1c2e')),
     ],
     'wizard': [
         ('frost',   dict(head='#2a4a7a', body='#4f8ad6', accent='#d8f0ff', face='open', eye='#a8f0ff', hat='wizard', cape='#1f3d66')),
@@ -284,6 +286,7 @@ HERO_SKIN_SPECS = {
     'priestess': [
         ('dawn',    dict(head='#f7d0c0', body='#ffd8b0', accent='#ff9e80', face='open', eye='#c85c3a', hat='halo', cape='#ff8a65', blush=True)),
         ('twilight', dict(head='#c8b8f0', body='#e0d4ff', accent='#9c6eff', face='open', eye='#5a3ea8', hat='halo', cape='#7986cb', blush=True)),
+        ('pharaoh', dict(head='#e8d59a', body='#f2e6c2', accent='#2ea0a8', face='open', eye='#1d5a60', hat='merchant', cape='#2ea0a8', blush=True)),
     ],
     'berserker': [
         ('obsidian', dict(head='#26262e', body='#4a4a58', accent='#ff5252', face='open', eye='#ff8a80', hat='horns', cape='#181820', boot='#1a1a22')),
@@ -292,6 +295,7 @@ HERO_SKIN_SPECS = {
     'engineer': [
         ('toxic',   dict(head='#a8c84f', body='#7a9e2e', accent='#ffea00', face='goggles', hat='helmet_eng', boot='#2b3618')),
         ('arctic',  dict(head='#e0e8f0', body='#9fb3c8', accent='#42f5ff', face='goggles', hat='helmet_eng', boot='#3d4b5c')),
+        ('astro',   dict(head='#e8ecf4', body='#c8d4e6', accent='#ff7043', face='goggles', hat='helmet_eng', boot='#42506a')),
     ],
 }
 
@@ -1142,6 +1146,30 @@ def build_all():
             pframes.append([px_x, erow, 20, 20])
             px_x += 20
         manifest['sprites']['pet_' + pet] = {'sheet': 'sk_heroes', 'frames': pframes, 'w': 20, 'h': 20}
+
+    # Pet skins (tinted variants) on their own row
+    prow = erow + 24
+    def tint_pet(kind, frame, swap):
+        img = make_pet(kind, frame)
+        px = img.load()
+        for yy in range(img.height):
+            for xx in range(img.width):
+                r, g, b, a = px[xx, yy]
+                if a > 0:
+                    px[xx, yy] = (min(255, int(r * swap[0])), min(255, int(g * swap[1])), min(255, int(b * swap[2])), a)
+        return img
+    pet_skin_defs = [
+        ('cat', 'gold_cat', (1.7, 1.35, 0.55)),
+        ('slime_pet', 'shadow_slime', (0.5, 0.45, 0.75)),
+        ('dragon_pet', 'snow_whelp', (1.35, 1.5, 1.8)),
+    ]
+    for kind, skin_id, swap in pet_skin_defs:
+        pframes = []
+        for f in range(2):
+            hero_sheet.paste(tint_pet(kind, f, swap), (px_x, prow))
+            pframes.append([px_x, prow, 20, 20])
+            px_x += 20
+        manifest['sprites']['petskin_' + skin_id] = {'sheet': 'sk_heroes', 'frames': pframes, 'w': 20, 'h': 20}
 
     hero_sheet.save(os.path.join(OUT_DIR, 'sk_heroes.png'))
     manifest['sheets']['sk_heroes'] = 'assets/pixel/sheets/sk_heroes.png'

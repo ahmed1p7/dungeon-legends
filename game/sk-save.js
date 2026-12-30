@@ -17,6 +17,8 @@
       selectedPet: 'cat',
       selectedSkin: {},            // heroId -> skinId
       ownedSkins: [],              // ['knight_crimson', ...]
+      ownedCosmetics: { weapons: [], pets: [], trails: [], accessories: [], frames: ['bronze'] },
+      selectedCosmetics: { weaponSkin: null, petSkin: null, trail: null, accessory: null, frame: 'bronze' },
       loadout: { slot0: null, slot1: null }, // equipped weapon overrides (null = hero default)
       characterUnlocks: ['knight', 'rogue'],
       permanentUpgrades: { maxHp: 0, armor: 0, damage: 0, energy: 0, crit: 0 },
@@ -77,7 +79,14 @@
         time: Object.assign({}, base.time, parsed.time || {}),
         daily: Object.assign({}, base.daily, parsed.daily || {}),
         quests: Object.assign({}, base.quests, parsed.quests || {}),
-        selectedSkin: Object.assign({}, base.selectedSkin, parsed.selectedSkin || {})
+        selectedSkin: Object.assign({}, base.selectedSkin, parsed.selectedSkin || {}),
+        ownedCosmetics: (function () {
+          const baseC = base.ownedCosmetics, got = parsed.ownedCosmetics || {};
+          const out = {};
+          Object.keys(baseC).forEach(function (k) { out[k] = (got[k] || []).slice(); });
+          return out;
+        })(),
+        selectedCosmetics: Object.assign({}, base.selectedCosmetics, parsed.selectedCosmetics || {})
       });
     } catch (e) {
       return defaultData();
@@ -148,6 +157,21 @@
     selectSkin: function (heroId, skinId) {
       if (skinId === null) delete this.data.selectedSkin[heroId];
       else this.data.selectedSkin[heroId] = skinId;
+      this.save();
+    },
+    unlockCosmetic: function (kind, id, price) {
+      const list = this.data.ownedCosmetics[kind];
+      if (!list || list.indexOf(id) >= 0) return true;
+      if (!this.spendGems(price)) return false;
+      list.push(id);
+      this.save();
+      return true;
+    },
+    selectCosmetic: function (kind, id) {
+      /* owned lists use plural kinds; selected keys are singular */
+      const key = { weapons: 'weaponSkin', pets: 'petSkin', trails: 'trail', accessories: 'accessory', frames: 'frame' }[kind] || kind;
+      if (!this.data.selectedCosmetics.hasOwnProperty(key)) return;
+      this.data.selectedCosmetics[key] = id;
       this.save();
     },
     setLoadoutSlot: function (slot, weaponId) {
