@@ -43,6 +43,10 @@
    npm install
    npm start
    ```
+   أو للتشغيل المحلي السريع (خادم تطوير بدون كاش):
+   ```bash
+   npm run dev
+   ```
 3. سيطبع الخادم عناوين الشبكة، مثل:
    ```
    Dungeon Legends multiplayer server listening on 8080
