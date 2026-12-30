@@ -586,6 +586,44 @@ def make_enemy(kind, frame):
         px(d, 17, 24 + bob, acc)
         px(d, 20, 21 + bob, acc)
 
+    elif kind == 'grave_healer':
+        # Robed medic with a glowing green cross
+        robe = hex_c('#2e5e46')
+        rect(d, 9, 16 + bob, 23, 27 + bob, robe)
+        rect(d, 10, 17 + bob, 14, 20 + bob, shade(robe, 1.25))
+        rect(d, 8, 6 + bob, 24, 17 + bob, hex_c('#c8e6d0'))
+        rect(d, 8, 4 + bob, 24, 9 + bob, hex_c('#1d4a36'))
+        rect(d, 11, 12 + bob, 14, 15 + bob, hex_c('#7ef08a'))
+        rect(d, 18, 12 + bob, 21, 15 + bob, hex_c('#7ef08a'))
+        # Cross emblem
+        rect(d, 14, 19 + bob, 18, 26 + bob, hex_c('#7ef08a'))
+        rect(d, 12, 21 + bob, 20, 24 + bob, hex_c('#7ef08a'))
+        px(d, 15, 20 + bob, WHITE)
+    elif kind == 'shieldbearer':
+        # Tower-shield knight: big wall of steel
+        rect(d, 10, 17 + bob, 22, 26 + bob, hex_c('#4a5568'))
+        rect(d, 8, 6 + bob, 24, 18 + bob, hex_c('#8a99ad'))
+        rect(d, 10, 11 + bob, 22, 15 + bob, BLACK)
+        rect(d, 11, 12 + bob, 14, 14 + bob, hex_c('#ff5e5e'))
+        rect(d, 18, 12 + bob, 21, 14 + bob, hex_c('#ff5e5e'))
+        rect(d, 2, 8 + bob, 9, 27 + bob, hex_c('#6e7d92'))
+        rect(d, 2, 8 + bob, 9, 11 + bob, shade(hex_c('#6e7d92'), 1.3))
+        rect(d, 4, 14 + bob, 7, 21 + bob, hex_c('#ffd54f'))
+        px(d, 25, 13 + bob, WHITE)
+    elif kind == 'coin_thief':
+        # Sneaky imp with a coin sack
+        rect(d, 11, 18 + bob, 21, 26 + bob, hex_c('#7a4b2a'))
+        rect(d, 8, 8 + bob, 24, 18 + bob, hex_c('#9c6b3d'))
+        rect(d, 6, 3 + bob, 10, 7 + bob, hex_c('#3d2b18'))
+        rect(d, 22, 3 + bob, 26, 7 + bob, hex_c('#3d2b18'))
+        rect(d, 10, 12 + bob, 13, 15 + bob, hex_c('#ffe082'))
+        rect(d, 19, 12 + bob, 22, 15 + bob, hex_c('#ffe082'))
+        # Money sack on the back
+        oval(d, 22, 15 + bob, 29, 24 + bob, hex_c('#b8860b'))
+        rect(d, 24, 13 + bob, 27, 15 + bob, hex_c('#5b4a3a'))
+        oval(d, 24, 18 + bob, 27, 21 + bob, hex_c('#ffd54f'))
+        px(d, 12, 13 + bob, BLACK)
+        px(d, 20, 13 + bob, BLACK)
     elif kind == 'ember_caster':
         # Fire-robed volcano marksman
         robe = hex_c('#b03a1e')
@@ -621,6 +659,7 @@ ENEMY_LIST = [
     'bomber_castle', 'summoner_castle',
     'bomber_volcano', 'summoner_volcano',
     'ember_caster',
+    'grave_healer', 'shieldbearer', 'coin_thief',
 ]
 
 
@@ -699,7 +738,7 @@ def make_boss(kind, frame_idx):
         rect(d, 3, 21 + bob, 16, 46 + bob, gold)
         rect(d, 48, 16 + bob, 58, 50 + bob, hex_c('#e6f0ff'))
 
-    else:  # ancient_dragon
+    elif kind == 'ancient_dragon':  # bonus final boss
         body = hex_c('#d63638') if not phase2 else hex_c('#ff1744')
         belly = hex_c('#ffd166')
         wing = hex_c('#8c1d2c') if not phase2 else hex_c('#ff6d00')
@@ -716,10 +755,40 @@ def make_boss(kind, frame_idx):
         rect(d, 18, 50, 28, 59, shade(body, 0.7))
         rect(d, 36, 50, 46, 59, shade(body, 0.7))
 
+    elif kind == 'mirror_lord':
+        # Silver knight that mirrors the player
+        arm = hex_c('#c0ccdd') if not phase2 else hex_c('#9c6eff')
+        rect(d, 14, 16 + bob, 50, 52, arm)
+        rect(d, 18, 20 + bob, 44, 34 + bob, shade(arm, 1.2))
+        rect(d, 20, 22 + bob, 42, 30 + bob, BLACK)
+        eye = hex_c('#5ce1ff') if not phase2 else hex_c('#e040fb')
+        rect(d, 24, 24 + bob, 30, 28 + bob, eye)
+        rect(d, 34, 24 + bob, 40, 28 + bob, eye)
+        # Split mirror visor down the middle
+        rect(d, 31, 20 + bob, 33, 34 + bob, shade(arm, 0.7))
+        rect(d, 8, 18 + bob, 16, 44 + bob, shade(arm, 0.85))
+        rect(d, 48, 18 + bob, 56, 44 + bob, shade(arm, 0.85))
+    elif kind == 'secret_watcher':
+        # A giant mystical eye with tentacle lid
+        lid = hex_c('#3d2875') if not phase2 else hex_c('#7a1c2e')
+        oval(d, 8, 12 + bob, 56, 52 + bob, lid)
+        oval(d, 14, 18 + bob, 50, 46 + bob, WHITE)
+        iris = hex_c('#42f5ff') if not phase2 else hex_c('#ff3d5a')
+        oval(d, 24, 26 + bob, 40, 42 + bob, iris)
+        oval(d, 29, 31 + bob, 35, 37 + bob, BLACK)
+        px(d, 31, 33 + bob, WHITE)
+        # Lid spikes
+        for sx_ in (10, 22, 34, 46):
+            rect(d, sx_, 8 + bob, sx_ + 3, 14 + bob, lid)
+    else:
+        # Fallback blob boss
+        oval(d, 14, 16 + bob, 50, 50 + bob, hex_c('#5be36b'))
+        rect(d, 22, 24 + bob, 28, 30 + bob, BLACK)
+        rect(d, 36, 24 + bob, 42, 30 + bob, BLACK)
     return auto_outline(img, aura)
 
 
-BOSS_LIST = ['forest_warden', 'frozen_colossus', 'demon_lord', 'armored_king', 'ancient_dragon']
+BOSS_LIST = ['forest_warden', 'frozen_colossus', 'demon_lord', 'armored_king', 'ancient_dragon', 'mirror_lord', 'secret_watcher']
 
 
 def make_biome_tiles(biome_spec):

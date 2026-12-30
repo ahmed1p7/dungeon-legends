@@ -208,6 +208,11 @@
     gargoyle:       { id: 'gargoyle',       biome: 'castle',  ai: 'charger',  sprite: 'gargoyle',         hp: 42, dmg: 2, speed: 1.20, radius: 15, coins: 5, color: '#8a92a1' },
     keg_gremlin:    { id: 'keg_gremlin',    biome: 'castle',  ai: 'bomber',   sprite: 'bomber_castle',    hp: 18, dmg: 2, speed: 1.65, radius: 12, coins: 5, blast: 84, color: '#6d88a8' },
     grave_summoner: { id: 'grave_summoner', biome: 'castle',  ai: 'summoner', sprite: 'summoner_castle',  hp: 34, dmg: 2, speed: 1.00, radius: 14, coins: 7, minion: 'iron_squire',   color: '#9c6eff', bulletColor: '#ce93d8' },
+    grave_healer:   { id: 'grave_healer',   biome: 'castle',  ai: 'healer',   sprite: 'grave_healer',     hp: 40, dmg: 1, speed: 0.90, radius: 14, coins: 6, healAmount: 4, color: '#7ef08a' },
+    shieldbearer:   { id: 'shieldbearer',   biome: 'castle',  ai: 'shielder', sprite: 'shieldbearer',     hp: 60, dmg: 2, speed: 1.00, radius: 16, coins: 8, color: '#8a99ad' },
+    coin_thief:     { id: 'coin_thief',     biome: 'castle',  ai: 'thief',    sprite: 'coin_thief',       hp: 22, dmg: 1, speed: 2.30, radius: 12, coins: 6, color: '#ffd54f' },
+    split_squire:   { id: 'split_squire',   biome: 'castle',  ai: 'rusher',   sprite: 'armored_knight',   hp: 36, dmg: 2, speed: 1.30, radius: 14, coins: 4, split: true, color: '#97a6ba' },
+    cinder_split:   { id: 'cinder_split',   biome: 'volcano', ai: 'rusher',   sprite: 'imp',              hp: 32, dmg: 2, speed: 1.40, radius: 13, coins: 4, split: true, color: '#ff7043' },
     // ===== World 3 — جوف الحمم (Molten Hollow) =====
     cinder_imp:     { id: 'cinder_imp',     biome: 'volcano', ai: 'rusher',   sprite: 'imp',              hp: 30, dmg: 2, speed: 1.55, radius: 13, coins: 5, color: '#f04538' },
     ember_caster:   { id: 'ember_caster',   biome: 'volcano', ai: 'shooter',  sprite: 'ember_caster',     hp: 28, dmg: 2, speed: 1.10, radius: 14, coins: 5, color: '#ff8a50', bulletColor: '#ff7043' },
@@ -223,14 +228,16 @@
     frozen_colossus: { id: 'frozen_colossus', biome: 'ice',     name: 'Frozen Colossus', nameAr: 'عملاق الصقيع',       hp: 480, color: '#6ee7ff', summon: 'ice_slime' },
     demon_lord:      { id: 'demon_lord',      biome: 'volcano', name: 'Ash Sovereign',   nameAr: 'سيّد الرماد',        hp: 640, color: '#ff5722', summon: 'cinder_imp' },
     armored_king:    { id: 'armored_king',    biome: 'castle',  name: 'Stormhold King',  nameAr: 'ملك القلعة',         hp: 820, color: '#ffd54f', summon: 'iron_squire' },
-    ancient_dragon:  { id: 'ancient_dragon',  biome: 'volcano', name: 'Magma Dragon',    nameAr: 'تنين الحمم',         hp: 1080, color: '#ff1744', summon: 'cinder_imp' }
+    ancient_dragon:  { id: 'ancient_dragon',  biome: 'volcano', name: 'Magma Dragon',    nameAr: 'تنين الحمم',         hp: 1080, color: '#ff1744', summon: 'cinder_imp' },
+    mirror_lord:     { id: 'mirror_lord',     biome: 'castle',  name: 'Mirror Lord',     nameAr: 'سيّد المرايا',       hp: 760, color: '#5ce1ff', summon: null, mirror: true },
+    secret_watcher:  { id: 'secret_watcher',  biome: null,      name: 'The Watcher',     nameAr: 'المراقب السري',      hp: 920, color: '#42f5ff', summon: null, secret: true }
   };
 
   /* 3 Worlds × 5 Stages each (1-1 … 3-5). tileRow maps each world to its tile row in the sheet. */
   const SK_BIOMES = [
     { id: 'forest',  index: 0, tileRow: 0, stages: 5, name: 'Whispering Woods', nameAr: 'الغابة الهامسة', bossId: 'forest_warden', enemies: ['mossling', 'vine_archer', 'tusk_boar', 'spore_bomber', 'moss_shaman'], bg: '#16291e', accent: '#7ef08a', music: 'forest', trapKinds: ['spike', 'poison'] },
-    { id: 'castle',  index: 1, tileRow: 3, stages: 5, name: 'Stormhold Castle', nameAr: 'قلعة العاصفة',   bossId: 'armored_king',  enemies: ['iron_squire', 'hex_mage', 'gargoyle', 'keg_gremlin', 'grave_summoner'], bg: '#1c1d29', accent: '#ffd54f', music: 'castle', trapKinds: ['spike', 'poison'] },
-    { id: 'volcano', index: 2, tileRow: 2, stages: 5, name: 'Molten Hollow',    nameAr: 'جوف الحمم',      bossId: 'demon_lord',    enemies: ['cinder_imp', 'ember_caster', 'ash_hound', 'magma_bomber', 'flame_cultist'], bg: '#2b1212', accent: '#ff7043', music: 'inferno', trapKinds: ['lava', 'spike'], bonusBoss: 'ancient_dragon' }
+    { id: 'castle',  index: 1, tileRow: 3, stages: 5, name: 'Stormhold Castle', nameAr: 'قلعة العاصفة',   bossId: 'armored_king',  enemies: ['iron_squire', 'hex_mage', 'gargoyle', 'keg_gremlin', 'grave_summoner', 'grave_healer', 'shieldbearer', 'coin_thief', 'split_squire'], bg: '#1c1d29', accent: '#ffd54f', music: 'castle', trapKinds: ['spike', 'poison'] },
+    { id: 'volcano', index: 2, tileRow: 2, stages: 5, name: 'Molten Hollow',    nameAr: 'جوف الحمم',      bossId: 'demon_lord',    enemies: ['cinder_imp', 'ember_caster', 'ash_hound', 'magma_bomber', 'flame_cultist', 'coin_thief', 'cinder_split'], bg: '#2b1212', accent: '#ff7043', music: 'inferno', trapKinds: ['lava', 'spike'], bonusBoss: 'ancient_dragon' }
   ];
 
   /* 12 Run Buffs (Pick 1 of 3 after each boss) */

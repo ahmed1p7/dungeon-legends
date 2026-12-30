@@ -411,7 +411,8 @@
 
       const def = Data.ENEMIES[typeId] || Data.ENEMIES.mossling;
       const isElite = !!opts.elite;
-      const eliteMul = isElite ? 2.2 : 1;
+      const isMini = !!opts.mini;
+      const eliteMul = isElite ? (isMini ? 4.2 : 2.2) : 1;
       const weakMul = opts.weak ? 0.55 : 1;
       const hp = Math.max(4, Math.floor(def.hp * scale * eliteMul * weakMul));
       room.enemies.push({
@@ -421,7 +422,7 @@
         isBoss: false,
         isElite: isElite,
         x: x, y: y, vx: 0, vy: 0,
-        r: Math.round(def.radius * (isElite ? 1.3 : 1)),
+        r: Math.round(def.radius * (isElite ? (isMini ? 1.7 : 1.3) : 1)),
         hp: hp, maxHp: hp,
         shield: Math.round((def.shield || 0) * eliteMul),
         dmg: def.dmg + (isElite ? 1 : 0) + (scale >= 1.7 ? 1 : 0),
@@ -497,7 +498,8 @@
         bus.emit('sfx', 'door_lock');
       } else if (room.type === 'treasure') {
         const tier = rng.chance(0.35) ? 'gold' : 'silver';
-        room.chests.push({ x: room.w / 2, y: room.h / 2, tier: tier, opened: false });
+        const mimic = state.stageNum >= 2 && rng.chance(0.25);
+        room.chests.push({ x: room.w / 2, y: room.h / 2, tier: tier, opened: false, mimic: mimic });
       } else if (room.type === 'shop') {
         const w1 = randomWeaponByTier('wooden');
         const w2 = randomWeaponByTier('silver');
@@ -677,6 +679,19 @@
       let finalDmg = Math.max(1, Math.round(dmg));
       if (isCrit) finalDmg = Math.round(finalDmg * 2);
 
+      // Shield bearer: frontal block — 80% of damage stopped from the facing side
+      if (e.ai === 'shielder' && !opts.pierceShield && (kx !== undefined || ky !== undefined)) {
+        const incoming = Math.atan2(-(ky || 0), -(kx || 0));
+        let diff = incoming - (e.facingAngle || 0);
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        if (Math.abs(diff) < 1.1) {
+          const blocked = Math.round(finalDmg * 0.8);
+          finalDmg -= blocked;
+          spawnText(e.x, e.y - 16, 'BLOCK!', '#8a99ad', 0.9);
+          spawnParticles(e.x + Math.cos(e.facingAngle || 0) * e.r, e.y + Math.sin(e.facingAngle || 0) * e.r, '#8a99ad', 5, 2.5, 3);
+        }
+      }
       if (e.shield > 0) {
         const sTake = Math.min(e.shield, finalDmg);
         e.shield -= sTake;
@@ -722,6 +737,17 @@
         bus.emit('bossPhase2', e);
         spawnParticles(e.x, e.y, '#ff5252', 28, 5.5, 6);
       }
+      // Demon Lord phase 3 under 22% HP — berserk mode
+      if (e.isBoss && e.phase === 2 && e.type === 'demon_lord' && e.hp > 0 && e.hp <= e.maxHp * 0.22) {
+        e.phase = 3;
+        state.slowMo = 12;
+        state.flash = 16;
+        state.flashColor = '#ff1744';
+        addShake(16, 26);
+        showBanner('BERSERK!', 'الطور الأخير!', 90);
+        bus.emit('sfx', 'phase2');
+        spawnParticles(e.x, e.y, '#ff1744', 34, 6, 6);
+      }
 
       if (e.hp <= 0) {
         onEnemyDeath(e);
@@ -749,6 +775,14 @@
       if (rng.chance(0.14) || e.isBoss) {
         state.orbs.push({ kind: 'heart', x: e.x + rng.range(-12, 12), y: e.y + rng.range(-12, 12), val: e.isBoss ? 3 : 1, life: 600 });
       }
+      // Thieves drop what they stole — double
+      if (e.stolen > 0) {
+        const back = Math.min(6, Math.ceil((e.stolen * 2) / 2));
+        for (let i = 0; i < back; i++) {
+          state.orbs.push({ kind: 'coin', x: e.x + rng.range(-14, 14), y: e.y + rng.range(-14, 14), val: Math.ceil((e.stolen * 2) / back), life: 600 });
+        }
+        spawnText(e.x, e.y - 22, '+' + (e.stolen * 2) + ' ◈', '#ffd54f', 1.2);
+      }
       // Gem orbs (premium currency earned from gameplay): elites and bosses
       if (e.isElite) {
         state.orbs.push({ kind: 'gem', x: e.x + rng.range(-10, 10), y: e.y + rng.range(-10, 10), val: 2, life: 600 });
@@ -774,6 +808,13 @@
 
       if (e.isBoss && room) {
         if (state.player) state.player.celebrateTimer = 60;
+        if (room.secretBossActive) {
+          room.secretBossActive = false;
+          room.locked = false;
+          room.cleared = true;
+          state.runGems += 25;
+          spawnText(room.w / 2, room.h / 2 - 40, '+25 ◆ SECRET!', '#42f5ff', 1.3);
+        }
         state.bossKills.push(e.type);
         room.chests.push({ x: room.w / 2, y: room.h / 2 + 20, tier: 'boss', opened: false });
         room.portalActive = true;
@@ -1079,7 +1120,8 @@
 
       e.atkCd--;
       if (e.atkCd <= 0) {
-        const p2 = e.phase === 2;
+        const p2 = e.phase >= 2;
+        const p3 = e.phase >= 3;
         const pat = e.patternIdx % 3;
         e.patternIdx++;
         const toP = Math.atan2(p.y - e.y, p.x - e.x);
@@ -1125,7 +1167,7 @@
           }
         } else if (e.type === 'demon_lord') {
           if (pat === 0) {
-            const n = p2 ? 16 : 10;
+            const n = p3 ? 20 : p2 ? 16 : 10;
             for (let i = 0; i < n; i++) enemyShoot(e, (i / n) * Math.PI * 2, p2 ? 4.8 : 3.9, 1, '#ff7043');
             e.atkCd = p2 ? 44 : 68;
           } else if (pat === 1) {
@@ -1160,6 +1202,55 @@
             state.hazards.push({ x: p.x, y: p.y, r: 44, timer: 34, life: 95, color: '#ffd54f' });
             e.atkCd = p2 ? 50 : 72;
           }
+        } else if (e.type === 'mirror_lord') {
+          // Mirror boss: copies the player's weapon behavior
+          if (pat === 0) {
+            // Mirror volley: mimics the player's active weapon pellet count & color
+            const pw = Data.getWeapon(p.weapons[p.activeSlot]);
+            const pellets = Math.min(5, pw.pellets || 1);
+            const col = pw.color || '#5ce1ff';
+            for (let i = 0; i < pellets; i++) {
+              enemyShoot(e, toP + (i - (pellets - 1) / 2) * 0.18, p2 ? 5.2 : 4.4, 1, col);
+            }
+            e.atkCd = p2 ? 40 : 62;
+          } else if (pat === 1) {
+            // Mirror step: teleport to the player's mirrored position
+            spawnParticles(e.x, e.y, '#5ce1ff', 16, 4, 4);
+            e.x = clamp(p.x + (p.x - e.x) * 0.6, 110, room.w - 110);
+            e.y = clamp(p.y + (p.y - e.y) * 0.6, 90, room.h - 90);
+            for (let i = 0; i < 8; i++) enemyShoot(e, (i / 8) * Math.PI * 2, 4.2, 1, '#5ce1ff');
+            spawnParticles(e.x, e.y, '#5ce1ff', 16, 4, 4);
+            e.atkCd = p2 ? 46 : 70;
+          } else {
+            // Reflected slash ring
+            state.slashes.push({ x: e.x, y: e.y, ang: toP, arc: 2.4, range: 90, color: '#5ce1ff', life: 12, maxLife: 12 });
+            const tMul = p3 ? 1.5 : 1;
+            for (let i = -1; i <= 1; i++) enemyShoot(e, toP + i * 0.3, 5.4 * tMul, 1, '#e0f7ff');
+            e.atkCd = p2 ? 44 : 66;
+          }
+        } else if (e.type === 'secret_watcher') {
+          // Secret boss: gaze beams + sweeping blinks
+          if (pat === 0) {
+            // Gaze beam: fast aimed triplet
+            for (let i = -1; i <= 1; i++) enemyShoot(e, toP + i * 0.08, p2 ? 7 : 6, 1, p2 ? '#ff3d5a' : '#42f5ff');
+            e.atkCd = p2 ? 34 : 52;
+          } else if (pat === 1) {
+            // Blink around the player + point-blank ring
+            spawnParticles(e.x, e.y, '#42f5ff', 18, 4.5, 4);
+            const ang = rng.range(0, Math.PI * 2);
+            e.x = clamp(p.x + Math.cos(ang) * 130, 110, room.w - 110);
+            e.y = clamp(p.y + Math.sin(ang) * 130, 90, room.h - 90);
+            const n = p2 ? 12 : 8;
+            for (let i = 0; i < n; i++) enemyShoot(e, (i / n) * Math.PI * 2 + rng.range(0, 0.3), 4.6, 1, '#42f5ff');
+            e.atkCd = p2 ? 42 : 62;
+          } else {
+            // Lid slam: AoE hazards
+            for (let i = 0; i < (p2 ? 3 : 2); i++) {
+              state.hazards.push({ x: p.x + rng.range(-70, 70), y: p.y + rng.range(-50, 50), r: 44, timer: 30, life: 100, color: '#42f5ff' });
+            }
+            addShake(6, 10);
+            e.atkCd = p2 ? 48 : 70;
+          }
         } else {
           // ancient_dragon — bonus final boss
           if (pat === 0) {
@@ -1188,8 +1279,8 @@
       }
 
       const a = Math.atan2(p.y - e.y, p.x - e.x);
-      const spd = e.speed * (e.phase === 2 ? 1.35 : 0.92);
-      if (dist(e.x, e.y, p.x, p.y) > 115) {
+      const spd = e.speed * (e.phase >= 2 ? 1.35 : 0.92) * (e.phase >= 3 ? 1.3 : 1);
+      if (dist(e.x, e.y, p.x, p.y) > 115 && p.vanishTimer <= 0) {
         e.x += Math.cos(a) * spd;
         e.y += Math.sin(a) * spd;
       }
@@ -1299,6 +1390,53 @@
             spawnParticles(e.x, e.y, '#e040fb', 10, 3, 3);
             e.x = rng.range(90, room.w - 90);
             e.y = rng.range(90, room.h - 90);
+          }
+        }
+      } else if (e.ai === 'healer') {
+        if (d < 140) { e.x -= Math.cos(a) * e.speed * slowMul; e.y -= Math.sin(a) * e.speed * slowMul; }
+        else if (d > 260) { e.x += Math.cos(a) * e.speed * slowMul; e.y += Math.sin(a) * e.speed * slowMul; }
+        e.atkCd--;
+        if (e.telegraph > 0) {
+          e.telegraph--;
+          if (e.telegraph === 0) {
+            let target = null, missing = 0;
+            for (const o of room.enemies) {
+              if (o === e || o.hp <= 0 || o.hp >= o.maxHp) continue;
+              const miss = o.maxHp - o.hp;
+              if (miss > missing && dist(e.x, e.y, o.x, o.y) < 150) { missing = miss; target = o; }
+            }
+            if (target) {
+              const amount = Math.min(e.healAmount || 4, missing);
+              target.hp = Math.min(target.maxHp, target.hp + amount);
+              spawnText(target.x, target.y - 20, '+' + amount, '#7ef08a', 1.0);
+              spawnParticles(target.x, target.y, '#7ef08a', 10, 3, 3);
+              bus.emit('sfx', 'heal');
+            }
+            e.atkCd = 130;
+          }
+        } else if (e.atkCd <= 0) {
+          e.telegraph = 30;
+        }
+      } else if (e.ai === 'shielder') {
+        e.x += Math.cos(a) * e.speed * slowMul;
+        e.y += Math.sin(a) * e.speed * slowMul;
+        e.facingAngle = a;
+      } else if (e.ai === 'thief') {
+        if (e.fleeTimer > 0) {
+          e.fleeTimer--;
+          e.x -= Math.cos(a) * e.speed * slowMul;
+          e.y -= Math.sin(a) * e.speed * slowMul;
+          if (e.fleeTimer <= 0) { e.hp = 0; e.despawned = true; return; }
+        } else {
+          e.x += Math.cos(a) * e.speed * slowMul;
+          e.y += Math.sin(a) * e.speed * slowMul;
+          if (d < e.r + p.r + 4 && state.runCoins > 0) {
+            const steal = Math.min(10 + (e.isElite ? 10 : 0), state.runCoins);
+            state.runCoins -= steal;
+            e.stolen = steal;
+            e.fleeTimer = 420;
+            spawnText(p.x, p.y - 26, '-' + steal + ' ◈!', '#ffd54f', 1.2);
+            bus.emit('sfx', 'hurt');
           }
         }
       } else {
@@ -1437,8 +1575,9 @@
         const s = room.spawnQueue[i];
         s.timer--;
         if (s.timer <= 0) {
-          spawnEnemyEntity(s.type, s.x, s.y, room, { elite: s.elite });
-          spawnParticles(s.x, s.y, '#ff5252', 10, 3.2, 4);
+          spawnEnemyEntity(s.type, s.x, s.y, room, { elite: s.elite || s.mini, mini: s.mini });
+          spawnParticles(s.x, s.y, s.mini ? '#ff9100' : '#ff5252', s.mini ? 22 : 10, s.mini ? 4.5 : 3.2, s.mini ? 5 : 4);
+          if (s.mini) showBanner('MINI BOSS!', 'زعيم صغير!', 60);
           room.spawnQueue.splice(i, 1);
         }
       }
@@ -1465,6 +1604,15 @@
           if (room.type === 'challenge') {
             room.chests.push({ x: room.w / 2, y: room.h / 2, tier: 'gold', opened: false });
             spawnText(room.w / 2, room.h / 2 - 30, 'CHALLENGE CLEAR!', '#ffd54f', 1.2);
+            // Secret boss ambush: rare — more common in New Game+
+            if (state.newGamePlus > 0 || rng.chance(0.08)) {
+              room.locked = true;
+              room.cleared = false;
+              room.secretBossActive = true;
+              spawnEnemyEntity(null, room.w / 2, room.h / 2 - 30, room, { isBoss: true, bossId: 'secret_watcher' });
+              showBanner('SECRET BOSS!', 'الزعيم السري!', 90);
+              bus.emit('sfx', 'boss_roar');
+            }
           }
         }
       }
@@ -1562,6 +1710,16 @@
       } else if (t.kind === 'next_stage') {
         advanceStage();
       } else if (t.kind === 'chest') {
+        if (t.chest.mimic && !t.chest.mimicRevealed) {
+          t.chest.mimicRevealed = true;
+          bus.emit('sfx', 'boss_roar');
+          addShake(7, 10);
+          const bm = Data.getBiome(state.biomeIdx);
+          spawnEnemyEntity(bm.enemies[rng.int(0, bm.enemies.length - 1)], t.chest.x, t.chest.y + 10, currentRoom(), { elite: true, mini: true });
+          showBanner('MIMIC!', 'صندوق وحش!', 70);
+          spawnParticles(t.chest.x, t.chest.y, '#ff5252', 24, 5, 5);
+          return;
+        }
         t.chest.opened = true;
         bus.emit('sfx', 'chest');
         spawnParticles(t.chest.x, t.chest.y, '#ffd54f', 22, 4.5, 4);
@@ -2002,6 +2160,7 @@
         for (let i = room.enemies.length - 1; i >= 0; i--) {
           const e = room.enemies[i];
           if (e.hp <= 0) { room.enemies.splice(i, 1); continue; }
+          if (e.despawned) { room.enemies.splice(i, 1); continue; }
           updateEnemy(e, p, room);
           if (e.hp <= 0) room.enemies.splice(i, 1);
         }

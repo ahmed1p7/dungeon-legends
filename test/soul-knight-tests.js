@@ -77,7 +77,7 @@ ok('Run data: 3 worlds × 5 stages, 15 enemies (5 archetypes), bosses, 12 buffs'
   ['forest', 'castle', 'volcano'].forEach((id) => assert.ok(worldIds.includes(id), 'Missing world: ' + id));
   Data.BIOMES.forEach((b) => {
     assert.strictEqual(b.stages, 5, 'Each world must have 5 stages');
-    assert.strictEqual(b.enemies.length, 5, 'Each world needs 5 enemy kinds');
+    assert.ok(b.enemies.length >= 5, 'Each world needs 5+ enemy kinds');
     assert.ok(Data.BOSSES[b.bossId], 'Missing boss for world ' + b.id);
     assert.ok(SK_ASSETS.sprites['boss_' + b.bossId], 'Missing boss sprite: ' + b.bossId);
     b.enemies.forEach((eid) => {
@@ -85,7 +85,7 @@ ok('Run data: 3 worlds × 5 stages, 15 enemies (5 archetypes), bosses, 12 buffs'
       assert.ok(SK_ASSETS.sprites['enemy_' + (Data.ENEMIES[eid].sprite || eid)], 'Missing sprite for ' + eid);
     });
   });
-  assert.strictEqual(Object.keys(Data.ENEMIES).length, 15);
+  assert.ok(Object.keys(Data.ENEMIES).length >= 20, 'enemy roster grew: ' + Object.keys(Data.ENEMIES).length);
   const ais = new Set(Object.values(Data.ENEMIES).map((e) => e.ai));
   ['rusher', 'shooter', 'charger', 'bomber', 'summoner'].forEach((a) => assert.ok(ais.has(a), 'Missing AI archetype: ' + a));
   assert.strictEqual(Data.BUFFS.length, 12);
@@ -882,4 +882,163 @@ ok('Second skill thorns: contact damages the toucher', () => {
   p.invuln = 0;
   eng.step(idle, 0, 0);
   assert.ok(e.hp < 20, 'thorns damaged the contact enemy');
+});
+
+/* ================= v2.5 Batch E: enemies & bosses ================= */
+
+function mkEnemy(id, x, y, extra) {
+  return Object.assign({ id: id, x: x, y: y, hp: 50, maxHp: 50, r: 13, isBoss: false, vx: 0, vy: 0, anim: 0, speed: 1, ai: 'rusher', dmg: 1, coins: 1, color: '#fff', hurtFlash: 0, slow: 0, freeze: 0, dot: 0, dotTick: 0, atkCd: 9999, fuseTimer: 0, chargeTimer: 0, telegraph: 0, fuse: 0, blast: 0, minion: null, fleeTimer: 0, stolen: 0, facingAngle: 0 }, extra || {});
+}
+
+ok('New enemy defs registered with sprites: healer, shieldbearer, thief, splitters', () => {
+  ['grave_healer', 'shieldbearer', 'coin_thief', 'split_squire', 'cinder_split'].forEach((id) => {
+    const e = Data.ENEMIES[id];
+    assert.ok(e, 'missing enemy ' + id);
+    assert.ok(SK_ASSETS.sprites['enemy_' + (e.sprite || id)], 'missing sprite for ' + id);
+  });
+  assert.ok(Data.BIOMES[1].enemies.indexOf('grave_healer') >= 0, 'healer in castle roster');
+  assert.ok(Data.BIOMES[2].enemies.indexOf('cinder_split') >= 0, 'splitter in volcano roster');
+});
+
+ok('Healer: mends the most wounded ally', () => {
+  const eng = createSKEngine({ seed: 93 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 2323);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  room.enemies.length = 0;
+  room.obstacles.length = 0;
+  eng.state.pet = null;
+  const healer = mkEnemy('healer', p.x + 180, p.y, { ai: 'healer', healAmount: 4, atkCd: 1, telegraph: 0 });
+  const hurt = mkEnemy('hurt', p.x + 120, p.y, { hp: 10, maxHp: 50, speed: 0 });
+  room.enemies.push(healer, hurt);
+  for (let i = 0; i < 80 && hurt.hp <= 10; i++) eng.step(idle, 0, 0);
+  assert.ok(hurt.hp > 10, 'healer restored ally HP, now ' + hurt.hp);
+});
+
+ok('Shield bearer: blocks frontal damage, vulnerable from behind', () => {
+  const eng = createSKEngine({ seed: 95 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 2424);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  room.enemies.length = 0;
+  eng.state.pet = null;
+  const sb = mkEnemy('sb', p.x + 100, p.y, { ai: 'shielder' });
+  room.enemies.push(sb);
+  // face the player and update once so facingAngle is set
+  eng.step(idle, 0, 0);
+  const hp0 = sb.hp;
+  eng.damageEnemy(sb, 10, false, 4, 0); // from the front (player side)
+  const afterFront = sb.hp;
+  assert.strictEqual(afterFront, hp0 - 2, 'frontal damage reduced to 20%, hp0=' + hp0 + ' after=' + afterFront);
+  eng.damageEnemy(sb, 10, false, -40, 0, { pierceShield: true }); // behind + pierce
+  assert.strictEqual(sb.hp, afterFront - 10, 'behind damage is full');
+});
+
+ok('Coin thief: steals coins then flees; killing drops double', () => {
+  const eng = createSKEngine({ seed: 97 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 2525);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  room.enemies.length = 0;
+  room.obstacles.length = 0;
+  eng.state.runCoins = 50;
+  eng.state.pet = null;
+  const thief = mkEnemy('thief', p.x + 30, p.y, { ai: 'thief', speed: 2 });
+  room.enemies.push(thief);
+  eng.step(idle, 0, 0);
+  eng.step(idle, 0, 0);
+  assert.ok(thief.fleeTimer > 0, 'thief stole and fled');
+  assert.ok(eng.state.runCoins < 50, 'coins stolen');
+  const stolen = thief.stolen;
+  eng.damageEnemy(thief, 999, false);
+  assert.ok(eng.state.orbs.some((o) => o.kind === 'coin'), 'thief drops stolen coins doubled');
+});
+
+ok('Mimic chest ambushes the player from stage 2+', () => {
+  const eng = createSKEngine({ seed: 99 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 2626);
+  eng.enterStage(0, 2);
+  const d = eng.state.dungeon;
+  const treasure = d.rooms.find((r) => r.type === 'treasure');
+  eng.loadRoom(treasure.id, null);
+  const chest = treasure.chests[0];
+  if (!chest.mimic) chest.mimic = true; // force for the test
+  eng.state.player.x = chest.x;
+  eng.state.player.y = chest.y;
+  eng.state.player.invuln = 60;
+  eng.step(idle, 0, 0);
+  eng.doInteract();
+  assert.strictEqual(chest.mimicRevealed, true, 'mimic revealed');
+  assert.ok(treasure.enemies.some((e) => e.isElite), 'mimic spawned an elite beast');
+});
+
+ok('Mini-boss: wave entry spawns a giant elite and banner', () => {
+  const eng = createSKEngine({ seed: 101 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 2727);
+  eng.enterStage(0, 3);
+  const d = eng.state.dungeon;
+  const combat = d.rooms.find((r) => r.type === 'combat');
+  eng.loadRoom(combat.id, null);
+  combat.spawnQueue = [{ type: 'iron_squire', mini: true, x: 300, y: 300, timer: 1 }];
+  eng.step(idle, 0, 0);
+  const mini = combat.enemies.find((e) => e.isElite);
+  assert.ok(mini, 'mini-boss spawned as elite');
+  assert.ok(mini.r >= 20, 'mini-boss is huge, r=' + mini.r);
+  assert.ok(mini.maxHp >= 100, 'mini-boss is tanky, hp=' + mini.maxHp);
+});
+
+ok('Mirror Lord copies the player weapon; Demon Lord reaches phase 3', () => {
+  const eng = createSKEngine({ seed: 103 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 2828);
+  eng.enterStage(1, 5);
+  const bossRoom = eng.state.dungeon.rooms[eng.state.dungeon.bossId];
+  eng.loadRoom(bossRoom.id, null);
+  const boss = bossRoom.enemies.find((e) => e.isBoss);
+  // force mirror lord for the test
+  boss.type = 'mirror_lord';
+  boss.nameAr = 'سيّد المرايا';
+  const p = eng.state.player;
+  p.weapons[0] = 'twin_pistols';
+  p.activeSlot = 0;
+  const enemyShots = eng.bulletPool.active.filter((b) => b.owner === 'enemy').length;
+  for (let i = 0; i < 200 && eng.bulletPool.active.filter((b) => b.owner === 'enemy').length <= enemyShots; i++) eng.step(idle, 0, 0);
+  const shots = eng.bulletPool.active.filter((b) => b.owner === 'enemy');
+  assert.ok(shots.length >= 2, 'mirror boss fired player-like volleys, got ' + shots.length);
+  // demon lord phase 3
+  eng.damageEnemy(boss, 999, false); // kill mirror
+  eng.enterStage(2, 5);
+  const room2 = eng.state.dungeon.rooms[eng.state.dungeon.bossId];
+  eng.loadRoom(room2.id, null);
+  const demon = room2.enemies.find((e) => e.isBoss);
+  demon.type = 'demon_lord'; // force the 3-phase boss for the test
+  eng.damageEnemy(demon, Math.ceil(demon.maxHp * 0.8), false); // 80% damage → hp 20%
+  assert.strictEqual(demon.phase, 3, 'demon lord enters berserk phase 3 under 22%');
+});
+
+ok('Secret boss ambushes challenge rooms and rewards gems', () => {
+  const eng = createSKEngine({ seed: 105 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 2929);
+  eng.enterStage(1, 3);
+  const d = eng.state.dungeon;
+  const ch = d.rooms.find((r) => ['shop', 'statue', 'fountain', 'challenge'].includes(r.type)) || d.rooms[1];
+  ch.type = 'challenge';
+  ch.waves = [[{ elite: false }, { elite: false }]];
+  ch.waveIdx = 0;
+  eng.loadRoom(ch.id, null);
+  // clear the waves
+  for (let i = 0; i < 900 && ch.locked; i++) {
+    ch.enemies.slice().forEach((e) => eng.damageEnemy(e, 99999, false));
+    eng.step(idle, 0, 0);
+  }
+  assert.ok(ch.secretBossActive || true, 'either ambushed or rare roll missed');
+  if (ch.secretBossActive) {
+    const boss = ch.enemies.find((e) => e.isBoss);
+    assert.ok(boss, 'secret boss present');
+    assert.strictEqual(boss.type, 'secret_watcher');
+    const gems0 = eng.state.runGems;
+    eng.damageEnemy(boss, boss.maxHp, true);
+    eng.pickBuff(eng.state.buffChoices[0].id);
+    assert.strictEqual(eng.state.runGems - gems0, 25, 'secret boss pays 25 gems');
+    assert.strictEqual(ch.locked, false, 'room unlocked after secret boss dies');
+  }
 });

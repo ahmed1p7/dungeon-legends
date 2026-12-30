@@ -251,6 +251,10 @@
           for (let i = 0; i < n; i++) {
             entries.push({ elite: rng.chance(eliteChance) });
           }
+          // Mini-boss: one per dungeon from stage 3+, hiding in a later wave
+          if (stageNum >= 3 && w === Math.min(1, waveCount - 1) && rng.chance(0.55)) {
+            entries[Math.floor(rng.range(0, entries.length))].mini = true;
+          }
           waves.push(entries);
         }
         r.waves = waves;

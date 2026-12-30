@@ -686,7 +686,7 @@
     const bossBar = $('sk-boss-bar');
     if (layout.boss && layout.boss.hp > 0) {
       bossBar.classList.remove('hidden');
-      $('sk-boss-name').textContent = (lang === 'ar' ? layout.boss.nameAr : layout.boss.name) + (layout.boss.phase === 2 ? '  ★ P2' : '');
+      $('sk-boss-name').textContent = (lang === 'ar' ? layout.boss.nameAr : layout.boss.name) + (layout.boss.phase >= 2 ? '  ★ P' + layout.boss.phase : '');
       $('sk-boss-fill').style.width = (Math.max(0, layout.boss.hp / layout.boss.maxHp) * 100) + '%';
     } else {
       bossBar.classList.add('hidden');
