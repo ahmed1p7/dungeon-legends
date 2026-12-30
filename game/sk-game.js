@@ -60,7 +60,13 @@
       duelReady: 'Duel server available!', modesTitle: 'Game Modes', waveLbl: 'Wave', leaderboardTile: 'RANKING', playerName: 'Hero',
       skillTree: 'Skill Tree', heroLv: 'Level', buyNode: 'Upgrade', skillSecond: 'Passive skill',
       navWeapons: 'Weapons', navSkins: 'Skins', navHeroes: 'Heroes', navQuests: 'Quests',
-      navAch: 'Achievements', navWorkshop: 'Workshop', navDaily: 'Daily'
+      navAch: 'Achievements', navWorkshop: 'Workshop', navDaily: 'Daily',
+      battery: 'Battery Saver (30fps)', colorblind: 'Colorblind Assist', resumeRun: 'RESUME RUN', layoutEdit: 'Button Layout', layoutDone: 'Save & Close', layoutHint: 'Drag buttons to move them. The scale slider resizes them live.',
+      delAcc: 'Delete Account', account: 'Account',
+      delAccNote: 'Wipes ALL player data from this device (and the server if connected) after double confirmation.',
+      delAcc1: 'This permanently deletes ALL player data. Are you sure?',
+      delAcc2: 'Final confirm: press OK to wipe. No undo!', resumed: 'Run resumed!',
+      comboLbl: 'COMBO'
     },
     ar: {
       play: 'ادخل اللوبي (HUB)', quick: 'جولة سريعة', lan: 'لعب جماعي Wi-Fi',
@@ -87,7 +93,13 @@
       duelReady: 'خادم المبارزة متاح!', modesTitle: 'الأوضاع', waveLbl: 'الموجة', leaderboardTile: 'الترتيب', playerName: 'البطل',
       skillTree: 'شجرة المهارات', heroLv: 'المستوى', buyNode: 'ترقية', skillSecond: 'مهارة سلبية',
       navWeapons: 'الأسلحة', navSkins: 'السكنات', navHeroes: 'الأبطال', navQuests: 'المهام',
-      navAch: 'الإنجازات', navWorkshop: 'الورشة', navDaily: 'اليومي'
+      navAch: 'الإنجازات', navWorkshop: 'الورشة', navDaily: 'اليومي',
+      battery: 'توفير البطارية (30fps)', colorblind: 'وضع عمى الألوان', resumeRun: 'استئناف الجولة', layoutEdit: 'تخصيص الأزرار', layoutDone: 'تم — حفظ', layoutHint: 'اسحب الأزرار لتحريكها. شريط الحجم يغيّر مقاسها فوراً.',
+      delAcc: 'حذف الحساب', account: 'الحساب',
+      delAccNote: 'يمسح كل بيانات اللاعب من هذا الجهاز (ومن السيرفر إن وُجد) بعد تأكيد مزدوج.',
+      delAcc1: 'سيؤدي هذا إلى مسح كل بيانات اللاعب نهائياً. هل أنت متأكد؟',
+      delAcc2: 'تأكيد أخير: اضغط موافقاً للمسح النهائي. لا يمكن التراجع!', resumed: 'تم استئناف الجولة!',
+      comboLbl: 'متتالية'
     }
   };
 
@@ -332,6 +344,125 @@
       }
     });
     return engine;
+  }
+
+  function saveRunSnapshot() {
+    if (!engine || engine.state.scene !== 'dungeon' || engine.state.mode === 'endless' || engine.state.mode === 'towerdef') return;
+    const st = engine.state;
+    const p = st.player;
+    try {
+      Save.data.runSnapshot = {
+        worldIdx: st.worldIdx,
+        stageNum: st.stageNum,
+        mode: st.mode,
+        seed: st.seed,
+        heroId: p.heroId,
+        hp: p.hp, maxHp: p.maxHp,
+        armor: p.armor, maxArmor: p.maxArmor,
+        energy: p.energy, maxEnergy: p.maxEnergy,
+        runCoins: st.runCoins, runGems: st.runGems,
+        kills: st.kills, buffs: st.buffs.slice(),
+        weapons: p.weapons.slice(), activeSlot: p.activeSlot,
+        dmgMul: p.dmgMul,
+        savedAt: Date.now()
+      };
+      Save.save();
+    } catch (e) {}
+  }
+
+  function resumeRunSnapshot() {
+    const snap = Save.data.runSnapshot;
+    if (!snap) return;
+    const eng = ensureEngine();
+    showSKScreen('screen-sk-play');
+    resizeCanvas();
+    eng.state.autoAim = Save.data.settings.autoAim;
+    eng.state.shakeEnabled = Save.data.settings.shake;
+    eng.state.aimMode = Save.data.settings.aimMode || 'auto';
+    eng.startRun(snap.heroId, Save.data.permanentUpgrades, Save.data.selectedPet, snap.worldIdx, eng.state.newGamePlus || 0, null, snap.seed, Save.data.loadout, Save.data.selectedSkin[snap.heroId] || null, buildCosmetics(), buildMeta(snap.heroId));
+    eng.enterStage(snap.worldIdx, snap.stageNum);
+    const p = eng.state.player;
+    p.hp = snap.hp; p.maxHp = snap.maxHp;
+    p.armor = snap.armor; p.maxArmor = snap.maxArmor;
+    p.energy = snap.energy; p.maxEnergy = snap.maxEnergy;
+    p.weapons = snap.weapons.slice();
+    p.activeSlot = snap.activeSlot || 0;
+    p.dmgMul = snap.dmgMul || p.dmgMul;
+    eng.state.runCoins = snap.runCoins;
+    eng.state.runGems = snap.runGems;
+    eng.state.kills = snap.kills;
+    eng.state.buffs = snap.buffs.slice();
+    Save.data.runSnapshot = null;
+    Save.save();
+    closeModal('sk-modal-end');
+    startLoop();
+    SKUI.toast(tr('resumed', 'Run resumed!'));
+  }
+
+  /* Button layout editor: drag action buttons + size scale, persisted */
+  let layoutEditing = false;
+
+  function applyButtonLayout() {
+    const L = Save.data.uiLayout || { scale: 1, buttons: {} };
+    ['fire', 'skill', 'dash', 'swap', 'interact'].forEach(function (id) {
+      const el = $('sk-btn-' + id);
+      if (!el) return;
+      const b = (L.buttons && L.buttons[id]) || [0, 0];
+      el.style.transform = 'translate(' + b[0] + 'px,' + b[1] + 'px) scale(' + (L.scale || 1) + ')';
+    });
+  }
+
+  function setLayoutEditing(on) {
+    layoutEditing = on;
+    const ids = ['fire', 'skill', 'dash', 'swap', 'interact'];
+    ids.forEach(function (id) {
+      const el = $('sk-btn-' + id);
+      if (!el) return;
+      el.classList.toggle('layout-edit', on);
+      if (!on) { el.onpointerdown = null; el.onpointermove = null; el.onpointerup = null; return; }
+      let sx = 0, sy = 0, bx = 0, by = 0;
+      el.onpointerdown = function (e) {
+        e.preventDefault();
+        sx = e.clientX; sy = e.clientY;
+        const L = Save.data.uiLayout;
+        const b = (L.buttons && L.buttons[id]) || [0, 0];
+        bx = b[0]; by = b[1];
+        el.setPointerCapture(e.pointerId);
+      };
+      el.onpointermove = function (e) {
+        if (!layoutEditing || !el.hasPointerCapture || !el.hasPointerCapture(e.pointerId)) return;
+        const dx = bx + (e.clientX - sx);
+        const dy = by + (e.clientY - sy);
+        el.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(' + (Save.data.uiLayout.scale || 1) + ')';
+        el._dx = dx; el._dy = dy;
+      };
+      el.onpointerup = function () {
+        if (!layoutEditing) return;
+        if (!Save.data.uiLayout.buttons) Save.data.uiLayout.buttons = {};
+        Save.data.uiLayout.buttons[id] = [el._dx || bx, el._dy || by];
+        Save.save();
+      };
+    });
+  }
+
+  function refreshResumeButton() {
+    const btn = $('sk-btn-resume-run');
+    if (btn) btn.classList.toggle('hidden', !Save.data.runSnapshot);
+  }
+
+  function deleteAllData() {
+    try {
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.indexOf('dungeonLegends') >= 0) keys.push(k);
+      }
+      keys.forEach(function (k) { localStorage.removeItem(k); });
+    } catch (e) {}
+    if (DL.SKServerInfo && DL.SKServerInfo.leaderboard && location.protocol.startsWith('http')) {
+      fetch('/api/cloud/wipe', { method: 'POST' }).catch(function () {});
+    }
+    location.reload();
   }
 
   function startMode(modeId) {
@@ -782,8 +913,21 @@
     }
   }
 
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && engine && engine.state.scene === 'dungeon' && !engine.state.paused && !engine.state.buffChoices) {
+      engine.state.paused = true;
+      openModal('sk-modal-pause');
+    }
+  });
+
+  let batterySaverFrame = 0;
+
   function loop(ts) {
     rafId = requestAnimationFrame(loop);
+    if (Save.data.settings.batterySaver) {
+      batterySaverFrame = (batterySaverFrame + 1) % 2;
+      if (batterySaverFrame === 0) return;
+    }
     drawMenuArt();
 
     if (!$('screen-sk-play') || !$('screen-sk-play').classList.contains('active') || !engine) return;
@@ -791,6 +935,24 @@
     const dt = Math.min(80, ts - lastTs);
     lastTs = ts;
     acc += dt;
+
+    // Gamepad support (standard mapping)
+    if (navigator.getGamepads) {
+      const pads = navigator.getGamepads();
+      const pad = pads && pads[0];
+      if (pad) {
+        const dz = 0.25;
+        Input.touchMove.active = Math.abs(pad.axes[0]) > dz || Math.abs(pad.axes[1]) > dz;
+        Input.touchMove.x = Math.abs(pad.axes[0]) > dz ? pad.axes[0] : 0;
+        Input.touchMove.y = Math.abs(pad.axes[1]) > dz ? pad.axes[1] : 0;
+        Input.touchButtons.fire = !!(pad.buttons[0] && pad.buttons[0].pressed);
+        if (pad.buttons[1] && pad.buttons[1].pressed) Input.triggerEdge('dash');
+        if (pad.buttons[2] && pad.buttons[2].pressed) Input.triggerEdge('skill');
+        if (pad.buttons[3] && pad.buttons[3].pressed) Input.triggerEdge('swap');
+        if (pad.buttons[5] && pad.buttons[5].pressed) Input.triggerEdge('interact');
+        if (pad.buttons[9] && pad.buttons[9].pressed) Input.triggerEdge('pause');
+      }
+    }
 
     while (acc >= 33) {
       acc -= 33;
@@ -891,6 +1053,7 @@
     syncAudioSettings();
     applyI18n();
     if (SKUI) SKUI.bind();
+    refreshResumeButton();
     // Probe for server features — duel & leaderboard stay hidden until a real server answers
     if (location.protocol.startsWith('http')) {
       fetch('/api/cloud/ping', { cache: 'no-store' })
@@ -966,7 +1129,15 @@
     on('sk-btn-resume', () => { if (engine) engine.state.paused = false; closeModal('sk-modal-pause'); });
     on('sk-btn-pause-settings', openSettings);
     on('sk-btn-pause-hub', enterHubScreen);
-    on('sk-btn-pause-menu', () => { Audio.playMusic('menu'); closeModal('sk-modal-pause'); showSKScreen('screen-sk-menu'); applyI18n(); });
+    on('sk-btn-pause-menu', () => { saveRunSnapshot(); Audio.playMusic('menu'); closeModal('sk-modal-pause'); showSKScreen('screen-sk-menu'); applyI18n(); refreshResumeButton(); });
+    on('sk-btn-resume-run', () => { closeModal('sk-modal-end'); resumeRunSnapshot(); });
+    on('sk-btn-delete-account', () => {
+      const step1 = confirm(tr('delAcc1', 'This permanently deletes ALL player data. Are you sure?'));
+      if (!step1) return;
+      const step2 = confirm(tr('delAcc2', 'Final confirm: press OK to wipe. No undo!'));
+      if (!step2) return;
+      deleteAllData();
+    });
     on('sk-btn-retry', () => startDungeonRun(0));
     on('sk-btn-ngplus', () => startDungeonRun((engine ? engine.state.newGamePlus : 0) + 1));
     on('sk-btn-end-hub', enterHubScreen);
@@ -1022,6 +1193,9 @@
       $('sk-set-vib').checked = !!Save.data.settings.vibration;
       $('sk-set-shake').checked = !!Save.data.settings.shake;
       $('sk-set-autoaim').checked = !!Save.data.settings.autoAim;
+      $('sk-set-battery').checked = !!Save.data.settings.batterySaver;
+      $('sk-set-colorblind').checked = !!Save.data.settings.colorblind;
+      if ($('sk-set-btn-scale')) $('sk-set-btn-scale').value = Math.round((Save.data.uiLayout.scale || 1) * 100);
       const mode = Save.data.settings.aimMode || 'auto';
       document.querySelectorAll('#sk-aim-mode .sk-seg-btn').forEach(function (b) {
         b.classList.toggle('active', b.getAttribute('data-mode') === mode);
@@ -1029,6 +1203,8 @@
       openModal('sk-modal-settings');
     }
     on('sk-btn-close-settings', () => closeModal('sk-modal-settings'));
+    const close2 = $('sk-btn-settings-close-2');
+    if (close2) close2.addEventListener('click', function () { closeModal('sk-modal-settings'); });
     const bindSet = (id, key, cb) => {
       const el = $(id);
       if (el) el.addEventListener('change', () => { Save.setSetting(key, el.checked); if (cb) cb(el.checked); });
@@ -1038,6 +1214,29 @@
     bindSet('sk-set-vib', 'vibration');
     bindSet('sk-set-shake', 'shake', (v) => { if (engine) engine.state.shakeEnabled = v; });
     bindSet('sk-set-autoaim', 'autoAim', (v) => { if (engine) engine.state.autoAim = v; });
+    bindSet('sk-set-battery', 'batterySaver');
+    bindSet('sk-set-colorblind', 'colorblind', function (v) {
+      document.getElementById('sk-canvas').style.filter = v ? 'saturate(0.85) contrast(1.12) brightness(1.06)' : '';
+    });
+    // Button layout editor
+    const editBtn = $('sk-btn-layout-edit');
+    if (editBtn) {
+      editBtn.addEventListener('click', function () {
+        setLayoutEditing(!layoutEditing);
+        editBtn.textContent = layoutEditing ? tr('layoutDone', 'تم — حفظ') : tr('layoutEdit', 'تخصيص الأزرار');
+        if (!layoutEditing) applyButtonLayout();
+        else SKUI.toast(tr('layoutHint', 'Drag buttons, then close. Scale applies live.'));
+      });
+    }
+    const scaleSlider = $('sk-set-btn-scale');
+    if (scaleSlider) {
+      scaleSlider.addEventListener('input', function () {
+        Save.data.uiLayout.scale = Number(scaleSlider.value) / 100;
+        Save.save();
+        applyButtonLayout();
+      });
+    }
+    applyButtonLayout();
     document.querySelectorAll('#sk-aim-mode .sk-seg-btn').forEach(function (b) {
       b.addEventListener('click', function () {
         const mode = b.getAttribute('data-mode');

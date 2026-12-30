@@ -106,6 +106,10 @@
       kills: 0,
       runCoins: 0,
       runGems: 0,
+      combo: 0,
+      comboTimer: 0,
+      coinMul: 1,
+      fuseNext: false,
       roomsCleared: 0,
       stagesCleared: 0,
       bossKills: [],
@@ -349,6 +353,9 @@
       if (buffId === 'crit_10') { p.crit += 0.10; }
       if (buffId === 'speed_15') { p.baseSpeed *= 1.15; }
       if (buffId === 'extra_life') { p.extraLives += 1; }
+      if (buffId === 'cursed_glass') { p.dmgMul *= 1.4; p.maxHp = Math.max(2, p.maxHp - 2); p.hp = Math.min(p.hp, p.maxHp); }
+      if (buffId === 'cursed_sloth') { p.maxArmor += 2; p.armor += 2; p.baseSpeed *= 0.85; }
+      if (buffId === 'cursed_greed') { state.coinMul *= 1.5; p.maxArmor = Math.max(0, p.maxArmor - 1); p.armor = Math.min(p.armor, p.maxArmor); }
       spawnParticles(p.x, p.y, '#ffd54f', 18, 4.5, 5);
       bus.emit('sfx', 'buff');
     }
@@ -357,6 +364,12 @@
       if (!state.buffChoices) return;
       state.buffs.push(buffId);
       applyBuffImmediate(buffId);
+      if (state.fuseNext) {
+        // Buff fusion: the picked buff applies twice
+        applyBuffImmediate(buffId);
+        state.fuseNext = false;
+        spawnText(state.player.x, state.player.y - 30, 'FUSED ×2!', '#c06eff', 1.2);
+      }
       state.buffChoices = null;
       bus.emit('buffPicked', buffId);
       if (state.pendingAdvance) {
@@ -448,9 +461,13 @@
     function advanceStage() {
       const completed = state.worldIdx * STAGES_PER_WORLD + state.stageNum;
       if (completed % 2 === 0) {
-        const avail = Data.BUFFS.filter((b) => state.buffs.indexOf(b.id) < 0);
-        const pickPool = avail.length >= 3 ? avail : Data.BUFFS;
-        state.buffChoices = rng.shuffle(pickPool).slice(0, 3);
+        const nonCursed = Data.BUFFS.filter((b) => !b.cursed && state.buffs.indexOf(b.id) < 0);
+        const pickPool = nonCursed.length >= 3 ? nonCursed : Data.BUFFS.filter((b) => !b.cursed);
+        const choices = rng.shuffle(pickPool).slice(0, 3);
+        if (rng.chance(0.25)) {
+          choices[rng.int(0, 2)] = Data.CURSED_BUFFS[rng.int(0, Data.CURSED_BUFFS.length - 1)];
+        }
+        state.buffChoices = choices;
         state.pendingAdvance = true;
         bus.emit('buffOffer', state.buffChoices);
         return;
@@ -876,6 +893,15 @@
     function onEnemyDeath(e) {
       const room = currentRoom();
       state.kills++;
+      // Kill combo: chain kills within 6s → bonus coins
+      state.combo++;
+      state.comboTimer = 180;
+      if (state.combo >= 5 && state.combo % 5 === 0) {
+        const bonus = Math.ceil(state.combo / 5);
+        state.runCoins += bonus;
+        spawnText(e.x, e.y - 30, 'COMBO ×' + state.combo + ' +' + bonus + '◈', '#ff9f43', 1.15);
+        bus.emit('sfx', 'coin');
+      }
       bus.emit('enemyKilled', e);
       spawnParticles(e.x, e.y, e.color, e.isBoss ? 36 : 12, e.isBoss ? 5.8 : 3.8, e.isBoss ? 6 : 4);
       state.fxAnims.push({ kind: 'explosion', x: e.x, y: e.y, life: 12, maxLife: 12, size: e.isBoss ? 108 : 48 });
@@ -939,9 +965,14 @@
         room.portalActive = true;
         room.locked = false;
         room.cleared = true;
-        const avail = Data.BUFFS.filter((b) => state.buffs.indexOf(b.id) < 0);
-        const pickPool = avail.length >= 3 ? avail : Data.BUFFS;
-        state.buffChoices = rng.shuffle(pickPool).slice(0, 3);
+        const nonCursed = Data.BUFFS.filter((b) => !b.cursed && state.buffs.indexOf(b.id) < 0);
+        const pickPool = nonCursed.length >= 3 ? nonCursed : Data.BUFFS.filter((b) => !b.cursed);
+        const choices = rng.shuffle(pickPool).slice(0, 3);
+        // 25% chance one offer slot is a cursed trade
+        if (rng.chance(0.25)) {
+          choices[rng.int(0, 2)] = Data.CURSED_BUFFS[rng.int(0, Data.CURSED_BUFFS.length - 1)];
+        }
+        state.buffChoices = choices;
         bus.emit('buffOffer', state.buffChoices);
         bus.emit('bossDefeated', e);
       }
@@ -2034,6 +2065,7 @@
       if (p.swingTimer > 0) p.swingTimer--;
       if (p.celebrateTimer > 0) p.celebrateTimer--;
       if (p.vanishTimer > 0) p.vanishTimer--;
+      if (state.comboTimer > 0) { state.comboTimer--; if (state.comboTimer === 0) state.combo = 0; }
       if (state.timeField > 0) state.timeField--;
       if (state.secondSkill === 'lifeguard' && state.tick % 1800 === 0 && p.hp < p.maxHp) {
         p.hp = Math.min(p.maxHp, p.hp + 1);
@@ -2100,14 +2132,25 @@
         }
       }
 
-      // Dash
+      // Dash / Roll: pressing dash while stationary performs a defensive roll
       if (input.dash && p.dashCd <= 0) {
-        const da = Math.hypot(input.moveX, input.moveY) > 0.2 ? Math.atan2(input.moveY, input.moveX) : p.aim;
-        p.dashDx = Math.cos(da) * 9.5;
-        p.dashDy = Math.sin(da) * 9.5;
-        p.dashTimer = 8;
-        p.dashCd = 36;
-        p.invuln = Math.max(p.invuln, 14);
+        const moving2 = Math.hypot(input.moveX, input.moveY) > 0.2;
+        const da = moving2 ? Math.atan2(input.moveY, input.moveX) : p.aim;
+        if (moving2) {
+          p.dashDx = Math.cos(da) * 9.5;
+          p.dashDy = Math.sin(da) * 9.5;
+          p.dashTimer = 8;
+          p.dashCd = 36;
+          p.invuln = Math.max(p.invuln, 14);
+        } else {
+          // Roll: short hop, heavy invulnerability window
+          p.dashDx = Math.cos(da) * 5.5;
+          p.dashDy = Math.sin(da) * 5.5;
+          p.dashTimer = 6;
+          p.dashCd = 30;
+          p.invuln = Math.max(p.invuln, 26);
+          spawnText(p.x, p.y - 24, 'ROLL', '#5ce1ff', 0.95);
+        }
         bus.emit('sfx', 'dash');
         spawnParticles(p.x, p.y, '#ffffff', 6, 2.5, 3);
       }
@@ -2407,7 +2450,9 @@
         }
         if (d < p.r + 12) {
           if (o.kind === 'coin') {
-            const gain = state.secondSkill === 'scavenge' ? Math.ceil(o.val * 1.1) : o.val;
+            let gain = o.val * (state.coinMul || 1);
+            if (state.secondSkill === 'scavenge') gain = Math.ceil(gain * 1.1);
+            gain = Math.ceil(gain);
             state.runCoins += gain;
             bus.emit('sfx', 'coin');
             bus.emit('coinsGained', gain);

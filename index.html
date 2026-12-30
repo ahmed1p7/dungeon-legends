@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0d1420">
 <title>Dungeon Legends</title>
-<link rel="stylesheet" href="sk-style.css?v=2.1.0">
+<link rel="stylesheet" href="sk-style.css?v=3.0.0">
 </head>
 <body>
 
@@ -297,6 +297,20 @@
     <label class="sk-toggle"><span data-i18n="vibration">Vibration</span><input id="sk-set-vib" type="checkbox"></label>
     <label class="sk-toggle"><span data-i18n="shake">Screen Shake</span><input id="sk-set-shake" type="checkbox"></label>
     <label class="sk-toggle"><span data-i18n="autoAim">Auto-Aim</span><input id="sk-set-autoaim" type="checkbox"></label>
+    <label class="sk-toggle"><span data-i18n="battery">توفير البطارية (30fps)</span><input id="sk-set-battery" type="checkbox"></label>
+    <label class="sk-toggle"><span data-i18n="colorblind">وضع عمى الألوان</span><input id="sk-set-colorblind" type="checkbox"></label>
+    <div class="sk-setting-block">
+      <span data-i18n="layoutEdit">تخصيص الأزرار</span>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <input id="sk-set-btn-scale" type="range" min="80" max="140" value="100" style="width:90px;">
+        <button id="sk-btn-layout-edit" class="sk-btn-sm" type="button" data-i18n="layoutEdit">تخصيص الأزرار</button>
+      </div>
+    </div>
+    <div class="sk-setting-block">
+      <span style="color:#ff8a80;" data-i18n="delAcc">حذف الحساب</span>
+      <button id="sk-btn-delete-account" class="sk-btn-sm" type="button" style="background:#3a1a24;color:#ff8a80;border-color:#ff425e;">🗑</button>
+    </div>
+    <p class="sk-hint" data-i18n="delAccNote">يمسح كل بيانات اللاعب من هذا الجهاز (ومن السيرفر إن وُجد) بعد تأكيد مزدوج.</p>
     <div class="sk-setting-block">
       <span data-i18n="aimMode">التصويب</span>
       <div id="sk-aim-mode" class="sk-seg">
@@ -350,6 +364,7 @@
       <div class="sk-stat-box"><small data-i18n="bosses">Bosses</small><b id="sk-end-bosses">0</b></div>
     </div>
     <div class="sk-modal-actions">
+      <button id="sk-btn-resume-run" class="sk-btn-blue hidden" type="button" data-i18n="resumeRun">استئناف الجولة</button>
       <button id="sk-btn-retry" class="sk-btn-gold" type="button" data-i18n="retry">RETRY</button>
       <button id="sk-btn-ngplus" class="sk-btn-blue hidden" type="button" data-i18n="ngplus">NEW GAME+</button>
       <button id="sk-btn-end-hub" class="sk-btn-dark" type="button" style="padding:10px 16px;" data-i18n="hub">RETURN TO HUB</button>
@@ -370,20 +385,20 @@
 </div>
 
 <!-- Soul Knight Edition Core & Engine -->
-<script src="game/core/event-bus.js?v=2.1.0"></script>
-<script src="game/core/rng.js?v=2.1.0"></script>
-<script src="game/core/pool.js?v=2.1.0"></script>
-<script src="game/core/input.js?v=2.1.0"></script>
-<script src="game/audio/audio-manager.js?v=2.1.0"></script>
-<script src="game/sk-assets.js?v=2.1.0"></script>
-<script src="game/sk-data.js?v=2.1.0"></script>
-<script src="game/sk-save.js?v=2.1.0"></script>
-<script src="game/daily.js?v=2.1.0"></script>
-<script src="game/dungeon-gen.js?v=2.1.0"></script>
-<script src="game/sk-engine.js?v=2.1.0"></script>
-<script src="game/sk-renderer.js?v=2.1.0"></script>
-<script src="game/sk-coop.js?v=2.1.0"></script>
-<script src="game/sk-ui.js?v=2.1.0"></script>
-<script src="game/sk-game.js?v=2.1.0"></script>
+<script src="game/core/event-bus.js?v=3.0.0"></script>
+<script src="game/core/rng.js?v=3.0.0"></script>
+<script src="game/core/pool.js?v=3.0.0"></script>
+<script src="game/core/input.js?v=3.0.0"></script>
+<script src="game/audio/audio-manager.js?v=3.0.0"></script>
+<script src="game/sk-assets.js?v=3.0.0"></script>
+<script src="game/sk-data.js?v=3.0.0"></script>
+<script src="game/sk-save.js?v=3.0.0"></script>
+<script src="game/daily.js?v=3.0.0"></script>
+<script src="game/dungeon-gen.js?v=3.0.0"></script>
+<script src="game/sk-engine.js?v=3.0.0"></script>
+<script src="game/sk-renderer.js?v=3.0.0"></script>
+<script src="game/sk-coop.js?v=3.0.0"></script>
+<script src="game/sk-ui.js?v=3.0.0"></script>
+<script src="game/sk-game.js?v=3.0.0"></script>
 </body>
 </html>

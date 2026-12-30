@@ -88,7 +88,8 @@ ok('Run data: 8 worlds × 5 stages, 45 enemies (5 archetypes), bosses, 12 buffs'
   assert.ok(Object.keys(Data.ENEMIES).length >= 20, 'enemy roster grew: ' + Object.keys(Data.ENEMIES).length);
   const ais = new Set(Object.values(Data.ENEMIES).map((e) => e.ai));
   ['rusher', 'shooter', 'charger', 'bomber', 'summoner'].forEach((a) => assert.ok(ais.has(a), 'Missing AI archetype: ' + a));
-  assert.strictEqual(Data.BUFFS.length, 12);
+  assert.strictEqual(Data.BUFFS.filter((b) => !b.cursed).length, 12);
+  assert.strictEqual(Data.BUFFS.filter((b) => b.cursed).length, 3, 'cursed buffs exist');
 });
 
 ok('Dungeon generator: 6-9 rooms, all reachable, portal/boss farthest, one special room', () => {
@@ -1380,4 +1381,64 @@ ok('Leaderboard server: ping, submit & top ranking', () => {
   const sample = { name: 'Hero', kills: 40, coins: 200, time: 300, mode: 'stages', won: true };
   const score = sample.kills * 2 + sample.coins;
   assert.strictEqual(score, 280);
+});
+
+/* ================= v3.0 Batch J: fun & comfort ================= */
+
+ok('Kill combo: chains within 6s pay bonus coins', () => {
+  const eng = createSKEngine({ seed: 131 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 4242);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const coins0 = eng.state.runCoins;
+  for (let i = 0; i < 10; i++) {
+    const e = { id: 'c' + i, x: eng.state.player.x + 20 + i, y: eng.state.player.y, hp: 1, maxHp: 1, r: 13, isBoss: false, vx: 0, vy: 0, anim: 0, speed: 0, ai: 'rusher', dmg: 1, coins: 2, color: '#fff', hurtFlash: 0, slow: 0, freeze: 0, dot: 0, dotTick: 0, atkCd: 9999, fuseTimer: 0, chargeTimer: 0, telegraph: 0, fuse: 0, blast: 0, minion: null, fleeTimer: 0, stolen: 0, facingAngle: 0, split: false };
+    room.enemies.push(e);
+    eng.damageEnemy(e, 5, false);
+  }
+  assert.strictEqual(eng.state.combo, 10, 'combo reached 10');
+  assert.ok(eng.state.runCoins > coins0, 'combo bonus coins paid');
+});
+
+ok('Cursed buffs: apply their tradeoffs', () => {
+  const eng = createSKEngine({ seed: 133 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 4343);
+  const p = eng.state.player;
+  const hp0 = p.maxHp;
+  const dmg0 = p.dmgMul;
+  eng.applyBuffImmediate ? eng.applyBuffImmediate('cursed_glass') : null;
+  if (!eng.applyBuffImmediate) {
+    // pick path
+    eng.state.buffChoices = [Data.BUFFS.find((b) => b.id === 'cursed_glass')];
+    eng.pickBuff('cursed_glass');
+  }
+  assert.ok(p.dmgMul > dmg0 * 1.3, 'cursed glass boosts damage');
+  assert.strictEqual(p.maxHp, hp0 - 2, 'cursed glass costs max HP');
+});
+
+ok('Buff fusion: picked buff applies twice', () => {
+  const eng = createSKEngine({ seed: 135 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 4444);
+  eng.state.fuseNext = true;
+  eng.state.buffChoices = [Data.BUFFS[0]];
+  const armorBefore = eng.state.player.maxArmor;
+  eng.pickBuff('armor_1');
+  assert.strictEqual(eng.state.player.maxArmor, armorBefore + 2, 'armor_1 applied twice via fusion');
+  assert.strictEqual(eng.state.fuseNext, false, 'fusion consumed');
+});
+
+ok('Roll: stationary dash grants a bigger invulnerability window', () => {
+  const eng = createSKEngine({ seed: 137 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 4545);
+  const p = eng.state.player;
+  eng.step(Object.assign({}, idle, { dash: true }), 0, 0); // stationary → roll
+  assert.ok(p.invuln >= 20, 'roll i-frames are generous, invuln=' + p.invuln);
+});
+
+ok('One-time data wipe resets everything', () => {
+  SKSave.addCoins(500);
+  SKSave.unlockHero('wizard', 400);
+  SKSave.reset();
+  assert.strictEqual(SKSave.data.totalCoins, 150, 'coins back to default');
+  assert.strictEqual(SKSave.data.characterUnlocks.includes('wizard'), false, 'purchases wiped');
+  assert.strictEqual(SKSave.data.stats.totalRuns, 0, 'stats wiped');
 });

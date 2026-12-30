@@ -1,6 +1,6 @@
 {
   "name": "dungeon-legends",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "private": true,
   "description": "Dungeon Legends — offline-first dungeon crawler with local Wi-Fi co-op",
   "scripts": {

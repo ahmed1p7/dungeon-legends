@@ -691,3 +691,12 @@ html, body { margin: 0; padding: 0; background: #0e1120; overscroll-behavior: no
 .sk-wheel-pointer { position: absolute; top: -14px; left: 50%; transform: translateX(-50%); color: var(--sk-gold); font-size: 16px; }
 
 .sk-stat-val { color: var(--sk-gold); font-size: 16px; }
+
+/* ================= Button layout editor ================= */
+.sk-act.layout-edit {
+  outline: 3px dashed #5ce1ff;
+  outline-offset: 4px;
+  cursor: move;
+  z-index: 30;
+}
+.sk-setting-block input[type="range"] { accent-color: var(--sk-gold); }

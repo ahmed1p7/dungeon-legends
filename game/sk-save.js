@@ -30,6 +30,7 @@
       quests: { day: null, list: [] },
       achievements: [],            // claimed achievement ids
       selectedTitle: null,
+      uiLayout: { scale: 1, buttons: {} },
       homeUpgrades: { banner: false, trophy: false, fountain: false },
       daily: { lastClaim: null, streak: 0, freeBox: { lastOpen: 0 } },
       monthlyBonus: { lastMonth: null },
@@ -99,7 +100,8 @@
           Object.keys(baseC).forEach(function (k) { out[k] = (got[k] || []).slice(); });
           return out;
         })(),
-        selectedCosmetics: Object.assign({}, base.selectedCosmetics, parsed.selectedCosmetics || {})
+        selectedCosmetics: Object.assign({}, base.selectedCosmetics, parsed.selectedCosmetics || {}),
+        uiLayout: Object.assign({}, base.uiLayout, parsed.uiLayout || {})
       });
     } catch (e) {
       return defaultData();

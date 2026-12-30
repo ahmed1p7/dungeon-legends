@@ -277,6 +277,12 @@
 
   /* 12 Run Buffs (Pick 1 of 3 after each boss) */
   const SK_BUFFS = [
+    { id: 'cursed_glass',  name: '⚔ Blood Pact (CURSED)',      nameAr: '☠ عقد الدم — +40% ضرر، -2 صحة قصوى',   icon: '☠', cursed: true, apply: { dmg: 1.4, maxHp: -2 } },
+    { id: 'cursed_sloth',  name: '🛡 Iron Skin (CURSED)',      nameAr: '☠ جلد حديدي — +2 درع، -15% سرعة',      icon: '☠', cursed: true, apply: { armor: 2, speed: -0.15 } },
+    { id: 'cursed_greed',  name: '◈ Greed (CURSED)',           nameAr: '☠ الجشع — +50% عملات، -1 درع أقصى',    icon: '☠', cursed: true, apply: { coins: 1.5, maxArmor: -1 } },
+  ];
+  // Regular buffs (cursed ones appear rarely in offers)
+  const SK_BUFFS_MORE = [
     { id: 'dmg_20',     name: '+20% Damage',       nameAr: '+20% ضرر',             icon: '⚔' },
     { id: 'armor_1',    name: '+1 Armor',          nameAr: '+1 درع',               icon: '🛡' },
     { id: 'max_hp_3',   name: '+3 Max HP',         nameAr: '+3 أقصى صحة',          icon: '❤' },
@@ -392,7 +398,8 @@
     ENEMIES: SK_ENEMIES,
     BOSSES: SK_BOSSES,
     BIOMES: SK_BIOMES,
-    BUFFS: SK_BUFFS,
+    BUFFS: SK_BUFFS.concat(SK_BUFFS_MORE),
+    CURSED_BUFFS: SK_BUFFS,
     SKINS: SK_SKINS,
     WEAPON_SKINS: WEAPON_SKINS,
     PET_SKINS: PET_SKINS,
