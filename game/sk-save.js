@@ -29,6 +29,8 @@
       tutorialDone: false,
       quests: { day: null, list: [] },
       achievements: [],            // claimed achievement ids
+      selectedTitle: null,
+      homeUpgrades: { banner: false, trophy: false, fountain: false },
       daily: { lastClaim: null, streak: 0, freeBox: { lastOpen: 0 } },
       monthlyBonus: { lastMonth: null },
       wheel: { lastSpin: null },
@@ -88,6 +90,7 @@
         wheel: Object.assign({}, base.wheel, parsed.wheel || {}),
         quests: Object.assign({}, base.quests, parsed.quests || {}),
         heroXp: Object.assign({}, base.heroXp, parsed.heroXp || {}),
+        homeUpgrades: Object.assign({}, base.homeUpgrades, parsed.homeUpgrades || {}),
         skillUpgrades: Object.assign({}, base.skillUpgrades, parsed.skillUpgrades || {}),
         selectedSkin: Object.assign({}, base.selectedSkin, parsed.selectedSkin || {}),
         ownedCosmetics: (function () {
@@ -280,6 +283,17 @@
       this.data.dupesConverted++;
       this.addGems(10);
       this.save();
+    },
+    selectTitle: function (id) {
+      this.data.selectedTitle = id;
+      this.save();
+    },
+    buyHomeUpgrade: function (key, price) {
+      if (this.data.homeUpgrades[key]) return true;
+      if (!this.spendCoins(price)) return false;
+      this.data.homeUpgrades[key] = true;
+      this.save();
+      return true;
     },
     markTutorialDone: function () {
       this.data.tutorialDone = true;

@@ -19,6 +19,11 @@
   // Bridge used by SKUI (hero change inside the shop refreshes hub/menu art)
   DL.SKGameAPI = {
     startMode: startMode,
+    refreshHub: function () {
+      if (engine && engine.state.scene === 'hub') {
+        engine.enterHub(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, Save.data.selectedSkin[Save.data.selectedHero] || null);
+      }
+    },
     onHeroChanged: function () {
       applyI18n();
       if (engine && engine.state.scene === 'hub') {
@@ -52,7 +57,7 @@
       skipTraining: 'Skip Training ⏭',
       aimMode: 'Aiming', aimAuto: 'Auto', aimSemi: 'Semi (stick)', aimManual: 'Manual',
       trialActive: 'Free trial — one stage only!', trialEnded: 'Trial over — unlock the hero to keep playing!',
-      duelReady: 'Duel server available!', modesTitle: 'Game Modes', waveLbl: 'Wave',
+      duelReady: 'Duel server available!', modesTitle: 'Game Modes', waveLbl: 'Wave', leaderboardTile: 'RANKING', playerName: 'Hero',
       skillTree: 'Skill Tree', heroLv: 'Level', buyNode: 'Upgrade', skillSecond: 'Passive skill',
       navWeapons: 'Weapons', navSkins: 'Skins', navHeroes: 'Heroes', navQuests: 'Quests',
       navAch: 'Achievements', navWorkshop: 'Workshop', navDaily: 'Daily'
@@ -79,7 +84,7 @@
       skipTraining: 'تخطي التدريب ⏭',
       aimMode: 'التصويب', aimAuto: 'تلقائي', aimSemi: 'نصف تلقائي', aimManual: 'يدوي',
       trialActive: 'تجربة مجانية — مرحلة واحدة فقط!', trialEnded: 'انتهت التجربة — أزلق البطل للاستمرار!',
-      duelReady: 'خادم المبارزة متاح!', modesTitle: 'الأوضاع', waveLbl: 'الموجة',
+      duelReady: 'خادم المبارزة متاح!', modesTitle: 'الأوضاع', waveLbl: 'الموجة', leaderboardTile: 'الترتيب', playerName: 'البطل',
       skillTree: 'شجرة المهارات', heroLv: 'المستوى', buyNode: 'ترقية', skillSecond: 'مهارة سلبية',
       navWeapons: 'الأسلحة', navSkins: 'السكنات', navHeroes: 'الأبطال', navQuests: 'المهام',
       navAch: 'الإنجازات', navWorkshop: 'الورشة', navDaily: 'اليومي'
@@ -127,7 +132,14 @@
     const hn = $('sk-menu-hero-name');
     if (hn) hn.textContent = lang === 'ar' ? h.nameAr : h.name;
     const ht = $('sk-menu-hero-skill');
-    if (ht) ht.textContent = (lang === 'ar' ? h.skillNameAr : h.skillName);
+    if (ht) {
+      let titleText = (lang === 'ar' ? h.skillNameAr : h.skillName);
+      if (Save.data.selectedTitle && SKUI && SKUI.ACHIEVEMENTS) {
+        const ach = SKUI.ACHIEVEMENTS.find(function (a) { return a.id === Save.data.selectedTitle; });
+        if (ach) titleText = '🏅 ' + (lang === 'ar' ? ach.nameAr : ach.nameEn);
+      }
+      ht.textContent = titleText;
+    }
   }
 
   function showSKScreen(id) {
@@ -271,11 +283,29 @@
     engine.bus.on('buffOffer', function (choices) {
       showBuffPicker(choices);
     });
+    function submitScore(won) {
+      if (!DL.SKServerInfo || !DL.SKServerInfo.leaderboard) return;
+      const p = engine.state.player;
+      fetch('/api/cloud/leaderboard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: tr('playerName', 'البطل') + ' · ' + (p ? Data.getHero(p.heroId).name : 'Hero'),
+          kills: engine.state.kills,
+          coins: engine.state.runCoins,
+          time: Math.floor(engine.state.runTime),
+          mode: engine.state.mode,
+          won: !!won
+        })
+      }).catch(function () {});
+    }
+
     engine.bus.on('gameover', function (stats) {
       Save.recordRun({ kills: stats.kills, coins: stats.coins, gems: stats.gems, time: stats.time, bossKills: stats.bossKills, won: false, roomsCleared: stats.roomsCleared, stagesCleared: stats.stagesCleared });
       Save.addHeroXp(engine.state.player.heroId, stats.kills * 2 + stats.stagesCleared * 25);
       Audio.stopMusic();
       SKUI.refreshCurrencies();
+      submitScore(false);
       showEndOverlay('gameover', stats);
     });
     engine.bus.on('victory', function (stats) {
@@ -284,6 +314,7 @@
       if (engine.state.mode === 'daily' && engine.state.challengeKey) Save.data.dailyChallengeDone = engine.state.challengeKey;
       if (engine.state.mode === 'weekly' && engine.state.challengeKey) Save.data.weeklyChallengeDone = engine.state.challengeKey;
       if (engine.state.challengeKey) Save.save();
+      submitScore(true);
       startConfetti();
       SKUI.refreshCurrencies();
       showEndOverlay('victory', stats);
@@ -860,15 +891,25 @@
     syncAudioSettings();
     applyI18n();
     if (SKUI) SKUI.bind();
-    // Probe for a duel-capable server — the mode stays hidden until one answers
+    // Probe for server features — duel & leaderboard stay hidden until a real server answers
     if (location.protocol.startsWith('http')) {
       fetch('/api/cloud/ping', { cache: 'no-store' })
         .then(function (r) { return r.json(); })
         .then(function (info) {
           DL.SKServerInfo = info || {};
           if (info && info.duelCapable) SKUI.toast(tr('duelReady', 'Duel server available!'));
+          if (info && info.leaderboard) {
+            const encTile = document.createElement('button');
+            encTile.id = 'sk-nav-community';
+            encTile.className = 'sk-nav-tile gold';
+            encTile.type = 'button';
+            encTile.innerHTML = '🌍 <span>' + tr('leaderboardTile', 'الترتيب') + '</span>';
+            encTile.addEventListener('click', function () { SKUI.openCommunity(); });
+            const grid = document.querySelector('.sk-nav-grid');
+            if (grid) grid.appendChild(encTile);
+          }
         })
-        .catch(function () { /* no server — duel stays hidden */ });
+        .catch(function () { /* no server — community features stay hidden */ });
     }
 
     // Start menu background animation immediately
@@ -899,7 +940,9 @@
       ['sk-nav-quests', null, () => SKUI.openQuests()],
       ['sk-nav-achievements', null, () => SKUI.openAchievements()],
       ['sk-nav-workshop', null, () => SKUI.openWorkshop()],
-      ['sk-nav-modes', null, () => SKUI.openModes()]
+      ['sk-nav-modes', null, () => SKUI.openModes()],
+      ['sk-nav-encyclopedia', null, () => SKUI.openEncyclopedia('enemies')],
+      ['sk-nav-stats', null, () => SKUI.openStats()]
     ];
     shopNav.forEach(function (item) {
       on(item[0], () => {

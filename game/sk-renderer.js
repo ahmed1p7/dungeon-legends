@@ -121,6 +121,41 @@
       ctx.lineWidth = 4;
       ctx.strokeRect(264, 174, 272, 182);
 
+      // Upgradable home decorations (built in the Community screen)
+      const home = (root.DL && root.DL.SKSave) ? root.DL.SKSave.data.homeUpgrades : null;
+      if (home) {
+        if (home.banner) {
+          for (const bx of [70, 690]) {
+            ctx.fillStyle = '#8a2b3c';
+            ctx.fillRect(bx, 180, 34, 90);
+            ctx.fillStyle = '#ffd54f';
+            ctx.fillRect(bx + 4, 190, 26, 6);
+            ctx.fillRect(bx + 4, 202, 26, 6);
+            ctx.fillStyle = '#5b1a28';
+            ctx.fillRect(bx, 180, 34, 8);
+          }
+        }
+        if (home.trophy) {
+          ctx.fillStyle = 'rgba(0,0,0,0.3)';
+          ctx.beginPath(); ctx.ellipse(400, 470, 26, 8, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#ffd54f';
+          ctx.fillRect(388, 438, 24, 20);
+          ctx.fillRect(394, 458, 12, 8);
+          ctx.fillRect(384, 466, 32, 5);
+          ctx.fillStyle = '#fff59d';
+          ctx.fillRect(388, 438, 8, 20);
+        }
+        if (home.fountain) {
+          const fp = 1 + Math.sin(st.tick * 0.08) * 0.06;
+          ctx.fillStyle = 'rgba(79, 195, 247, 0.35)';
+          ctx.beginPath(); ctx.arc(690, 452, 26 * fp, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#5a6270';
+          ctx.fillRect(678, 448, 24, 10);
+          ctx.fillStyle = '#b3ecff';
+          ctx.fillRect(686, 436, 8, 12);
+        }
+      }
+
       const pulse = 1 + Math.sin(st.tick * 0.12) * 0.08;
       ctx.save();
       ctx.translate(engine.ROOM_W / 2, 108);

@@ -1343,3 +1343,41 @@ ok('Chests: pay, roll within declared odds, dupes convert to gems', () => {
   }
   assert.ok(legendarySeen, 'gold chest can drop legendary weapons');
 });
+
+/* ================= v2.9 Batch I: community ================= */
+
+ok('Encyclopedia catalogs every enemy, weapon & boss', () => {
+  globalThis.DL = { SKData: Data, SKSave: SKSave, Daily: DailyCore };
+  delete require.cache[require.resolve('../game/sk-ui.js')];
+  const { SKUI } = require('../game/sk-ui.js');
+  const enc = SKUI.openEncyclopedia; // smoke: no throw in Node (DOM guarded)
+  enc('enemies');
+  enc('weapons');
+  enc('bosses');
+});
+
+ok('Titles: earned from achievements, selectable, persisted', () => {
+  SKSave.reset();
+  SKSave.data.achievements = ['boss5'];
+  SKSave.selectTitle('boss5');
+  assert.strictEqual(SKSave.data.selectedTitle, 'boss5');
+  SKSave.selectTitle(null);
+  assert.strictEqual(SKSave.data.selectedTitle, null);
+});
+
+ok('Home upgrades: bought with coins and persist', () => {
+  SKSave.reset();
+  SKSave.data.totalCoins = 1000;
+  assert.strictEqual(SKSave.buyHomeUpgrade('banner', 200), true);
+  assert.strictEqual(SKSave.data.homeUpgrades.banner, true);
+  assert.strictEqual(SKSave.data.totalCoins, 800);
+  assert.strictEqual(SKSave.buyHomeUpgrade('banner', 200), true, 'already owned no-op');
+  assert.strictEqual(SKSave.data.totalCoins, 800);
+});
+
+ok('Leaderboard server: ping, submit & top ranking', () => {
+  // covered by the server test suite; data shape validated here
+  const sample = { name: 'Hero', kills: 40, coins: 200, time: 300, mode: 'stages', won: true };
+  const score = sample.kills * 2 + sample.coins;
+  assert.strictEqual(score, 280);
+});

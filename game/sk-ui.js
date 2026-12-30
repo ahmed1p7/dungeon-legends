@@ -514,6 +514,192 @@
     });
   }
 
+  /* ---------------- Encyclopedia (الموسوعة) ---------------- */
+
+  let encTab = 'enemies';
+  function openEncyclopedia(tab) {
+    encTab = tab || encTab;
+    const body = $('sk-enc-body');
+    if (!body) return;
+    const tabs = [['enemies', 'الأعداء'], ['weapons', 'الأسلحة'], ['bosses', 'الزعماء']];
+    let html = '<div class="sk-shop-tabs">' + tabs.map(function (t) {
+      return '<button class="sk-shop-tab' + (encTab === t[0] ? ' active' : '') + '" data-enctab="' + t[0] + '">' + t[1] + '</button>';
+    }).join('') + '</div>';
+    if (encTab === 'enemies') {
+      html += '<div class="sk-skin-grid">';
+      Object.keys(Data.ENEMIES).forEach(function (id) {
+        const e = Data.ENEMIES[id];
+        html += '<div class="sk-skin-card"><canvas width="44" height="44" data-enc="' + id + '"></canvas>' +
+          '<b>' + esc(tr(e.id, e.id)) + '</b><small>' + e.hp + ' HP · ' + e.dmg + ' DMG · ' + tr(aiNamesAr[e.ai] || e.ai, e.ai) + '</small></div>';
+      });
+      html += '</div>';
+    } else if (encTab === 'weapons') {
+      html += '<div class="sk-item-grid">';
+      Data.WEAPONS.forEach(function (w) {
+        const rar = Data.RARITIES[w.rarity];
+        html += '<div class="sk-item-card" style="border-color:' + rar.color + '">' +
+          '<canvas width="44" height="30" data-encw="' + w.id + '"></canvas>' +
+          '<div class="sk-item-info"><b style="color:' + rar.color + '">' + esc(tr(w.nameAr, w.name)) + '</b>' +
+          '<small>' + esc(tr(rar.nameAr, rar.name)) + ' · DMG ' + w.damage + (w.energy ? ' · ' + w.energy + '⚡' : '') + '</small></div></div>';
+      });
+      html += '</div>';
+    } else {
+      html += '<div class="sk-skin-grid">';
+      Object.keys(Data.BOSSES).forEach(function (id) {
+        const b = Data.BOSSES[id];
+        html += '<div class="sk-skin-card"><canvas width="56" height="56" data-encb="' + id + '"></canvas>' +
+          '<b>' + esc(tr(b.nameAr, b.name)) + '</b><small>' + b.hp + ' HP</small></div>';
+      });
+      html += '</div>';
+    }
+    body.innerHTML = html;
+    body.querySelectorAll('[data-enctab]').forEach(function (b) {
+      b.addEventListener('click', function () { openEncyclopedia(b.getAttribute('data-enctab')); });
+    });
+    body.querySelectorAll('canvas[data-enc]').forEach(function (c) {
+      const e = Data.ENEMIES[c.getAttribute('data-enc')];
+      drawSpriteTo(c, 'enemy_' + (e.sprite || e.id));
+    });
+    body.querySelectorAll('canvas[data-encw]').forEach(function (c) {
+      drawWeaponIcon(c, c.getAttribute('data-encw'));
+    });
+    body.querySelectorAll('canvas[data-encb]').forEach(function (c) {
+      drawSpriteTo(c, 'boss_' + c.getAttribute('data-encb'));
+    });
+    openModal('sk-modal-enc');
+  }
+
+  function drawSpriteTo(canvas, key) {
+    if (!canvas || !Art) return;
+    const cctx = canvas.getContext('2d');
+    cctx.imageSmoothingEnabled = false;
+    cctx.clearRect(0, 0, canvas.width, canvas.height);
+    const meta = Art.sprite(key);
+    const img = Art.images[meta && meta.sheet];
+    if (meta && img) {
+      const fr = meta.frames[0];
+      const scale = Math.min(canvas.width / fr[2], canvas.height / fr[3]);
+      const dw = fr[2] * scale, dh = fr[3] * scale;
+      cctx.drawImage(img, fr[0], fr[1], fr[2], fr[3], (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
+    }
+  }
+
+  const aiNamesAr = { rusher: 'مهاجم', shooter: 'رامي', charger: 'مندفع', bomber: 'مفجّر', summoner: 'مستدعي', healer: 'معالج', shielder: 'حامل درع', thief: 'سارق', boss: 'زعيم' };
+
+  /* ---------------- Stats (الإحصائيات) ---------------- */
+
+  function openStats() {
+    const body = $('sk-stats-body');
+    if (!body) return;
+    const st = Save.data.stats;
+    const rows = [
+      ['🎮', tr('الجولات', 'Runs'), st.totalRuns || 0],
+      ['⚔', tr('إجمالي القتلى', 'Total kills'), st.totalKills || 0],
+      ['👑', tr('زعماء أُسقطوا', 'Bosses slain'), st.bossKillsTotal || 0],
+      ['🏆', tr('انتصارات', 'Victories'), st.wins || 0],
+      ['🗺', tr('مراحل مكتملة', 'Stages cleared'), st.stagesCleared || 0],
+      ['🚪', tr('غرف ممسوحة', 'Rooms cleared'), st.roomsCleared || 0],
+      ['◈', tr('عملات مكتسبة', 'Coins earned'), st.coinsEarned || 0],
+      ['⏱', tr('أفضل زمن فوز', 'Best victory time'), st.bestTime ? Math.floor(st.bestTime / 60) + ':' + String(st.bestTime % 60).padStart(2, '0') : '—']
+    ];
+    body.innerHTML = rows.map(function (r) {
+      return '<div class="sk-quest-row"><span class="sk-quest-ico">' + r[0] + '</span>' +
+        '<div class="sk-quest-info"><b>' + r[1] + '</b></div>' +
+        '<b class="sk-stat-val">' + r[2] + '</b></div>';
+    }).join('');
+    openModal('sk-modal-stats');
+  }
+
+  /* ---------------- Titles (الألقاب) + Home (البيت) + Community ---------------- */
+
+  const HOME_UPGRADES = [
+    { key: 'banner',   icon: '🚩', nameAr: 'راية القاعة',    nameEn: 'Hall Banner',   price: 200 },
+    { key: 'trophy',   icon: '🏆', nameAr: 'كأس البطل',      nameEn: 'Champion Trophy', price: 500 },
+    { key: 'fountain', icon: '⛲', nameAr: 'نافورة اللوبي',  nameEn: 'Hub Fountain',  price: 800 }
+  ];
+
+  function openCommunity() {
+    const body = $('sk-community-body');
+    if (!body) return;
+    const lang = isAr();
+    const hasServer = DL.SKServerInfo && DL.SKServerInfo.leaderboard;
+    let html = '<h3 class="sk-shop-sub">' + tr('الألقاب — من الإنجازات', 'Titles — from achievements') + '</h3>';
+    const owned = Save.data.achievements || [];
+    if (owned.length === 0) {
+      html += '<p class="sk-hint">' + tr('أكمل إنجازات لتربح ألقاباً', 'Complete achievements to earn titles') + '</p>';
+    } else {
+      html += '<div class="sk-cos-row">';
+      owned.forEach(function (id) {
+        const ach = ACHIEVEMENTS.find(function (a) { return a.id === id; });
+        if (!ach) return;
+        const sel = Save.data.selectedTitle === id;
+        html += '<div class="sk-cos-chip' + (sel ? ' selected' : '') + '"><b>' + esc(tr(ach.nameAr, ach.nameEn)) + '</b>' +
+          '<button class="sk-btn-sm' + (sel ? ' equipped' : '') + '" data-title="' + id + '">' + (sel ? tr('مُرتدى', 'Worn') : tr('ارتداء', 'Wear')) + '</button></div>';
+      });
+      html += '</div>';
+    }
+
+    html += '<h3 class="sk-shop-sub">' + tr('البيت القابل للتطوير — يظهر في اللوبي', 'Upgradable home — visible in the hub') + '</h3>';
+    HOME_UPGRADES.forEach(function (u) {
+      const owned = Save.data.homeUpgrades[u.key];
+      html += '<div class="sk-quest-row"><span class="sk-quest-ico">' + u.icon + '</span>' +
+        '<div class="sk-quest-info"><b>' + esc(tr(u.nameAr, u.nameEn)) + '</b></div>' +
+        (owned
+          ? '<button class="sk-btn-sm equipped" disabled>' + tr('مملوك', 'Owned') + '</button>'
+          : '<button class="sk-btn-sm" data-home="' + u.key + '" data-price="' + u.price + '">' + u.price + ' ◈</button>') +
+        '</div>';
+    });
+
+    html += '<h3 class="sk-shop-sub">' + tr('المجتمع', 'Community') + '</h3>';
+    if (hasServer) {
+      html += '<div id="sk-leaderboard"><p class="sk-hint">' + tr('جارٍ تحميل الترتيب العالمي…', 'Loading leaderboard…') + '</p></div>';
+    }
+
+    body.innerHTML = html;
+
+    body.querySelectorAll('[data-title]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const id = btn.getAttribute('data-title');
+        Save.selectTitle(Save.data.selectedTitle === id ? null : id);
+        openCommunity();
+      });
+    });
+    body.querySelectorAll('[data-home]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const key = btn.getAttribute('data-home');
+        const u = HOME_UPGRADES.find(function (x) { return x.key === key; });
+        if (!Save.buyHomeUpgrade(key, u.price)) { toast(tr('العملات غير كافية', 'Not enough coins')); return; }
+        toast(tr('تم البناء!', 'Built!'));
+        refreshCurrencies();
+        if (DL.SKGameAPI && DL.SKGameAPI.refreshHub) DL.SKGameAPI.refreshHub();
+        openCommunity();
+      });
+    });
+
+    if (hasServer) {
+      fetch('/api/cloud/leaderboard', { cache: 'no-store' })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          const el = $('sk-leaderboard');
+          if (!el) return;
+          const entries = data.entries || [];
+          if (entries.length === 0) {
+            el.innerHTML = '<p class="sk-hint">' + tr('الترتيب فارغ — أرسل نتيجتك بفوز!', 'Leaderboard empty — win a run to post!') + '</p>';
+            return;
+          }
+          el.innerHTML = '<div class="sk-item-grid">' + entries.slice(0, 10).map(function (e, i) {
+            return '<div class="sk-item-card"><b style="color:' + (i === 0 ? '#ffd54f' : '#dfe6f5') + '">' + (i + 1) + '. ' + esc(e.name) + '</b>' +
+              '<div class="sk-item-info"><small>' + e.kills + ' ' + tr('قتلى', 'kills') + ' · ' + e.coins + ' ◈ · ' + (e.won ? '🏆' : '') + ' ' + e.mode + '</small></div></div>';
+          }).join('') + '</div>';
+        })
+        .catch(function () {
+          const el = $('sk-leaderboard');
+          if (el) el.innerHTML = '<p class="sk-hint">⚠ ' + tr('تعذر الوصول للترتيب', 'Leaderboard unreachable') + '</p>';
+        });
+    }
+    openModal('sk-modal-community');
+  }
+
   /* ---------------- Weapon fusion (دمج سلاحين) ---------------- */
 
   const RARITY_ORDER = ['common', 'rare', 'epic', 'legendary'];
@@ -1222,6 +1408,9 @@
     on('sk-btn-wk-close', function () { closeModal('sk-modal-workshop'); });
     on('sk-btn-skills-close', function () { closeModal('sk-modal-skills'); });
     on('sk-btn-modes-close', function () { closeModal('sk-modal-modes'); });
+    on('sk-btn-enc-close', function () { closeModal('sk-modal-enc'); });
+    on('sk-btn-stats-close', function () { closeModal('sk-modal-stats'); });
+    on('sk-btn-community-close', function () { closeModal('sk-modal-community'); });
     on('sk-btn-tutorial-skip', skipTutorial);
   }
 
@@ -1236,6 +1425,10 @@
     openModes: openModes,
     renderShopDeals: renderShopDeals,
     openChestById: openChestById,
+    openEncyclopedia: openEncyclopedia,
+    openStats: openStats,
+    openCommunity: openCommunity,
+    HOME_UPGRADES: HOME_UPGRADES,
     watchAd: watchAd,
     grantLastDouble: grantLastDouble,
     hashSeed: hashStr2,

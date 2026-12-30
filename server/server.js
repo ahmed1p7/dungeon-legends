@@ -42,6 +42,63 @@ const server = http.createServer((req, res) => {
 
   const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/\/+/, '');
 
+  /* ---------------- Cloud API (real, file-backed — LAN scoped) ---------------- */
+  const LB_FILE = path.join(__dirname, 'leaderboard.json');
+
+  function readLB() {
+    try { return JSON.parse(fs.readFileSync(LB_FILE, 'utf8')); } catch (e) { return []; }
+  }
+  function writeLB(list) {
+    try { fs.writeFileSync(LB_FILE, JSON.stringify(list.slice(0, 50))); } catch (e) {}
+  }
+
+  if (urlPath === '/api/cloud/ping' && req.method === 'GET') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-cache'
+    });
+    return res.end(JSON.stringify({ game: 'dungeon-legends', leaderboard: true, cloudCapable: true, duelCapable: false }));
+  }
+
+  if (urlPath === '/api/cloud/leaderboard' && req.method === 'GET') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-cache'
+    });
+    return res.end(JSON.stringify({ entries: readLB() }));
+  }
+
+  if (urlPath === '/api/cloud/leaderboard' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (c) => { body += c; if (body.length > 4096) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const entry = JSON.parse(body);
+        const clean = {
+          name: String(entry.name || 'Player').replace(/[<>]/g, '').slice(0, 14),
+          kills: Math.max(0, Math.min(999999, Math.floor(Number(entry.kills) || 0))),
+          coins: Math.max(0, Math.min(9999999, Math.floor(Number(entry.coins) || 0))),
+          time: Math.max(0, Math.min(999999, Math.floor(Number(entry.time) || 0))),
+          mode: String(entry.mode || 'stages').slice(0, 16),
+          won: !!entry.won,
+          ts: Date.now()
+        };
+        const list = readLB();
+        list.push(clean);
+        list.sort(function (a, b) { return (b.kills * 2 + b.coins) - (a.kills * 2 + a.coins); });
+        writeLB(list);
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
+        return res.end(JSON.stringify({ ok: true, rank: list.findIndex(function (e) { return e.ts === clean.ts; }) + 1 }));
+      } catch (e) {
+        res.writeHead(400);
+        return res.end('bad json');
+      }
+    });
+    return;
+  }
+
   /* ---------------- Minecraft-style LAN Discovery API ---------------- */
   if (urlPath === '/api/lan/rooms' || urlPath === '/api/lan/info') {
     res.writeHead(200, {

@@ -689,3 +689,5 @@ html, body { margin: 0; padding: 0; background: #0e1120; overscroll-behavior: no
   transition: transform 1.6s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .sk-wheel-pointer { position: absolute; top: -14px; left: 50%; transform: translateX(-50%); color: var(--sk-gold); font-size: 16px; }
+
+.sk-stat-val { color: var(--sk-gold); font-size: 16px; }
