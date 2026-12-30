@@ -37,6 +37,7 @@
         vibration: true,
         shake: true,
         autoAim: true,
+        aimMode: 'auto',
         lang: 'ar'
       }
     };

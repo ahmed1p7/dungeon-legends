@@ -421,6 +421,24 @@
       });
     }
 
+    // 8a. Auto-aim target marker (bouncing chevron above the focused enemy)
+    if (st.currentTarget && !st.currentTarget.isBoss && st.currentTarget.hp > 0) {
+      const t = st.currentTarget;
+      const bob = Math.sin(st.tick * 0.18) * 4;
+      const ty = t.y - t.r - 18 + bob;
+      ctx.fillStyle = 'rgba(255, 213, 79, 0.22)';
+      ctx.beginPath(); ctx.arc(t.x, t.y, t.r + 7, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#ffd54f';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(t.x, t.y, t.r + 7, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#ffd54f';
+      ctx.beginPath();
+      ctx.moveTo(t.x - 8, ty - 8);
+      ctx.lineTo(t.x + 8, ty - 8);
+      ctx.lineTo(t.x, ty + 2);
+      ctx.closePath(); ctx.fill();
+    }
+
     // 8b. Remote Co-op Players (Wi-Fi LAN)
     if (st.remotePlayers && st.remotePlayers.length > 0) {
       st.remotePlayers.forEach(function (rp) {

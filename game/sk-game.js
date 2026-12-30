@@ -49,6 +49,7 @@
       claimDaily: 'Claim daily reward', openBox: 'Open free chest',
       quests: 'Daily Quests', achievements: 'Achievements', workshop: 'Workshop — Permanent Upgrades',
       skipTraining: 'Skip Training ⏭',
+      aimMode: 'Aiming', aimAuto: 'Auto', aimSemi: 'Semi (stick)', aimManual: 'Manual',
       navWeapons: 'Weapons', navSkins: 'Skins', navHeroes: 'Heroes', navQuests: 'Quests',
       navAch: 'Achievements', navWorkshop: 'Workshop', navDaily: 'Daily'
     },
@@ -72,6 +73,7 @@
       claimDaily: 'استلم مكافأة اليوم', openBox: 'افتح الصندوق المجاني',
       quests: 'المهام اليومية', achievements: 'الإنجازات', workshop: 'الورشة — ترقيات دائمة',
       skipTraining: 'تخطي التدريب ⏭',
+      aimMode: 'التصويب', aimAuto: 'تلقائي', aimSemi: 'نصف تلقائي', aimManual: 'يدوي',
       navWeapons: 'الأسلحة', navSkins: 'السكنات', navHeroes: 'الأبطال', navQuests: 'المهام',
       navAch: 'الإنجازات', navWorkshop: 'الورشة', navDaily: 'اليومي'
     }
@@ -298,6 +300,7 @@
     resizeCanvas();
     eng.state.autoAim = Save.data.settings.autoAim;
     eng.state.shakeEnabled = Save.data.settings.shake;
+    eng.state.aimMode = Save.data.settings.aimMode || 'auto';
     eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, ngPlus || 0, activeBonusBuff, undefined, Save.data.loadout, Save.data.selectedSkin[Save.data.selectedHero] || null);
     activeBonusBuff = null;
     closeModal('sk-modal-pause');
@@ -501,6 +504,7 @@
     resizeCanvas();
     eng.state.autoAim = Save.data.settings.autoAim;
     eng.state.shakeEnabled = Save.data.settings.shake;
+    eng.state.aimMode = Save.data.settings.aimMode || 'auto';
     eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, 0, activeBonusBuff, seed, Save.data.loadout, Save.data.selectedSkin[Save.data.selectedHero] || null);
     activeBonusBuff = null;
     closeModal('sk-modal-pause');
@@ -656,6 +660,7 @@
     }
 
     layout = DL.renderSK(ctx, engine, canvas.width, canvas.height, Save.data.settings.lang || 'ar');
+    engine.state._view = layout;
 
     // Victory confetti
     if (engine.state.scene === 'victory' && confettiParticles.length > 0) {
@@ -847,6 +852,10 @@
       $('sk-set-vib').checked = !!Save.data.settings.vibration;
       $('sk-set-shake').checked = !!Save.data.settings.shake;
       $('sk-set-autoaim').checked = !!Save.data.settings.autoAim;
+      const mode = Save.data.settings.aimMode || 'auto';
+      document.querySelectorAll('#sk-aim-mode .sk-seg-btn').forEach(function (b) {
+        b.classList.toggle('active', b.getAttribute('data-mode') === mode);
+      });
       openModal('sk-modal-settings');
     }
     on('sk-btn-close-settings', () => closeModal('sk-modal-settings'));
@@ -859,6 +868,17 @@
     bindSet('sk-set-vib', 'vibration');
     bindSet('sk-set-shake', 'shake', (v) => { if (engine) engine.state.shakeEnabled = v; });
     bindSet('sk-set-autoaim', 'autoAim', (v) => { if (engine) engine.state.autoAim = v; });
+    document.querySelectorAll('#sk-aim-mode .sk-seg-btn').forEach(function (b) {
+      b.addEventListener('click', function () {
+        const mode = b.getAttribute('data-mode');
+        Save.setSetting('aimMode', mode);
+        if (engine) engine.state.aimMode = mode;
+        document.querySelectorAll('#sk-aim-mode .sk-seg-btn').forEach(function (o) {
+          o.classList.toggle('active', o === b);
+        });
+        Audio.playSfx('click');
+      });
+    });
 
     // Start menu music gently on first interaction
     window.addEventListener('pointerdown', function onceUnlock() {

@@ -105,6 +105,10 @@
       bossKills: [],
       interactTarget: null,
       autoAim: opts.autoAim !== false,
+      aimMode: 'auto', // 'auto' | 'semi' | 'manual'
+      currentTarget: null,   // enemy shown with the target marker
+      lockTargetId: null,    // hard lock from a tap
+      softTargetId: null,    // sticky auto-aim target
       shakeEnabled: opts.shakeEnabled !== false
     };
 
@@ -495,6 +499,9 @@
 
     function loadRoom(roomId, fromDir) {
       bulletPool.releaseAll();
+      state.currentTarget = null;
+      state.lockTargetId = null;
+      state.softTargetId = null;
       state.turrets = [];
       state.slashes = [];
       state.hazards = [];
@@ -524,6 +531,60 @@
 
       populateRoom(room);
       bus.emit('roomEnter', room);
+    }
+
+    /* Line of sight: sample along the segment; any obstacle blocks it */
+    function hasLineOfSight(room, x0, y0, x1, y1) {
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const len = Math.hypot(dx, dy);
+      const steps = Math.max(1, Math.ceil(len / 14));
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        const x = x0 + dx * t;
+        const y = y0 + dy * t;
+        if (obstacleAt(room, Math.floor(x / TILE), Math.floor(y / TILE))) return false;
+      }
+      return true;
+    }
+
+    /* Sticky auto-aim: keep the current target while valid; switch only when
+       another visible enemy is clearly (25%) closer — no rapid flickering. */
+    function acquireTarget(room, p) {
+      // Hard lock (tap) wins until the target dies
+      if (state.lockTargetId) {
+        const locked = room.enemies.find((e) => e.id === state.lockTargetId && e.hp > 0);
+        if (locked) return locked;
+        state.lockTargetId = null;
+      }
+      const soft = state.softTargetId ? room.enemies.find((e) => e.id === state.softTargetId && e.hp > 0) : null;
+      const softValid = soft && dist(p.x, p.y, soft.x, soft.y) < 480;
+      let best = null;
+      let bestD = Infinity;
+      for (const e of room.enemies) {
+        if (e.hp <= 0) continue;
+        if (!hasLineOfSight(room, p.x, p.y, e.x, e.y)) continue;
+        const d = dist(p.x, p.y, e.x, e.y);
+        if (d < bestD) { bestD = d; best = e; }
+      }
+      if (softValid && soft && (!best || best.id === soft.id || bestD > dist(p.x, p.y, soft.x, soft.y) * 0.75)) {
+        return soft;
+      }
+      state.softTargetId = best ? best.id : null;
+      return best;
+    }
+
+    /* Tap-to-lock: an enemy within reach of the tap point gets hard-locked */
+    function tapAim(room, wx, wy) {
+      if (!room) return;
+      let hit = null;
+      let bestD = 34;
+      for (const e of room.enemies) {
+        const d = dist(wx, wy, e.x, e.y);
+        if (d < bestD + e.r) { bestD = d; hit = e; }
+      }
+      state.lockTargetId = hit ? hit.id : null;
+      if (hit) state.softTargetId = hit.id;
     }
 
     function damagePlayer(amount) {
@@ -1575,16 +1636,26 @@
       p.y = clamp(p.y, TILE + p.r, RH - TILE - p.r);
       if (room) collideObstacles(room, p);
 
-      // Aiming: touch > auto-aim > mouse
-      if (input.touchAimActive) {
-        p.aim = Math.atan2(input.touchAimY, input.touchAimX);
-      } else if (state.autoAim && room && room.enemies.length > 0 && !input.mouseSeen) {
-        let best = null, bestD = 9999;
-        for (const e of room.enemies) {
-          const d = dist(p.x, p.y, e.x, e.y);
-          if (d < bestD) { bestD = d; best = e; }
+      // Aiming: tap-to-lock > aim mode (auto / semi / manual)
+      state.currentTarget = null;
+      if (room && input.tap) {
+        const wtx = (input.tapX - (state._view ? state._view.ox : 0)) / Math.max(0.01, state._view ? state._view.scale : 1);
+        const wty = (input.tapY - (state._view ? state._view.oy : 0)) / Math.max(0.01, state._view ? state._view.scale : 1);
+        tapAim(room, wtx, wty);
+      }
+      const mode = state.aimMode || 'auto';
+      const moving = Math.hypot(input.moveX, input.moveY) > 0.2;
+      if (room && (mode === 'auto' || (mode === 'semi' && !input.touchAimActive))) {
+        const tgt = acquireTarget(room, p);
+        if (tgt) {
+          p.aim = Math.atan2(tgt.y - p.y, tgt.x - p.x);
+          state.currentTarget = tgt;
+        } else if (moving) {
+          // No enemy visible: shoot in the movement direction
+          p.aim = Math.atan2(input.moveY, input.moveX);
         }
-        if (best) p.aim = Math.atan2(best.y - p.y, best.x - p.x);
+      } else if (input.touchAimActive) {
+        p.aim = Math.atan2(input.touchAimY, input.touchAimX);
       } else if (worldMouseX !== undefined && worldMouseY !== undefined) {
         p.aim = Math.atan2(worldMouseY - p.y, worldMouseX - p.x);
       }
@@ -1814,7 +1885,7 @@
       bulletPool, particlePool, textPool,
       currentRoom, enterHub, startRun, enterStage, enterBiome, advanceStage, goToNextStage, loadRoom,
       step, pickBuff, doInteract, damagePlayer, damageEnemy,
-      startWave, dropRewardBurst, hitObstacle, explodeBomber, updateWaves
+      startWave, dropRewardBurst, hitObstacle, explodeBomber, updateWaves, hasLineOfSight, acquireTarget, tapAim
     };
   }
 

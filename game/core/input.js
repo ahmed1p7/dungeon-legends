@@ -13,7 +13,9 @@
     this.touchAim = { active: false, x: 0, y: 0, fire: false };
     this.touchButtons = { fire: false, skill: false, dash: false, swap: false, interact: false };
 
-    this._edges = { skill: false, dash: false, swap: false, interact: false, pause: false };
+    this._edges = { skill: false, dash: false, swap: false, interact: false, pause: false, tap: false };
+    this.tapX = 0;
+    this.tapY = 0;
     this._attached = false;
     this._handlers = {};
   }
@@ -72,6 +74,15 @@
       if (canvasEl && e.target === canvasEl) e.preventDefault();
     };
 
+    /* Tap on the canvas = target lock under the finger (auto-aim assist) */
+    this._handlers.canvasTap = function (e) {
+      if (!canvasEl || e.target !== canvasEl) return;
+      const t = (e.changedTouches && e.changedTouches[0]) || e;
+      self.tapX = t.clientX;
+      self.tapY = t.clientY;
+      self._edges.tap = true;
+    };
+
     window.addEventListener('keydown', this._handlers.keydown, { passive: false });
     window.addEventListener('keyup', this._handlers.keyup);
     window.addEventListener('blur', this._handlers.blur);
@@ -79,6 +90,7 @@
     window.addEventListener('mousedown', this._handlers.mousedown);
     window.addEventListener('mouseup', this._handlers.mouseup);
     window.addEventListener('contextmenu', this._handlers.contextmenu);
+    window.addEventListener('touchstart', this._handlers.canvasTap, { passive: true });
   };
 
   InputManager.prototype.detach = function () {
@@ -90,6 +102,7 @@
     window.removeEventListener('mousedown', this._handlers.mousedown);
     window.removeEventListener('mouseup', this._handlers.mouseup);
     window.removeEventListener('contextmenu', this._handlers.contextmenu);
+    window.removeEventListener('touchstart', this._handlers.canvasTap);
     this._attached = false;
   };
 
@@ -122,6 +135,9 @@
       slot1: !!this._edges.slot1,
       interact: !!this._edges.interact || this.touchButtons.interact,
       pause: !!this._edges.pause,
+      tap: !!this._edges.tap,
+      tapX: this.tapX,
+      tapY: this.tapY,
       mouseX: this.mouseX,
       mouseY: this.mouseY,
       mouseSeen: this.mouseSeen,
@@ -137,6 +153,7 @@
     this._edges.slot1 = false;
     this._edges.interact = false;
     this._edges.pause = false;
+    this._edges.tap = false;
     this.touchButtons.skill = false;
     this.touchButtons.dash = false;
     this.touchButtons.swap = false;

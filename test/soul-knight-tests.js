@@ -502,3 +502,79 @@ ok('Save: skin unlock/select and loadout persistence', () => {
   SKSave.markTutorialDone();
   assert.strictEqual(SKSave.data.tutorialDone, true);
 });
+
+/* ================= v2.2 Batch A: aim overhaul ================= */
+
+ok('Aim: LOS blocks auto-aim — enemies behind pillars are not targeted', () => {
+  const eng = createSKEngine({ seed: 51 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 777);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  room.obstacles = [{ tx: 5, ty: 5, kind: 'pillar', alive: true }];
+  // pillar box: x[200..240] y[200..240]; player above it, two enemies below
+  const e1 = { id: 'behind', x: 220, y: 320, hp: 10, r: 13, isBoss: false }; // straight through pillar
+  const e2 = { id: 'visible', x: 330, y: 260, hp: 10, r: 13, isBoss: false }; // line curves past it
+  room.enemies.length = 0;
+  room.enemies.push(e1, e2);
+  p.x = 220;
+  p.y = 60;
+  assert.strictEqual(eng.hasLineOfSight(room, p.x, p.y, e2.x, e2.y), true, 'clear line visible');
+  assert.strictEqual(eng.hasLineOfSight(room, p.x, p.y, e1.x, e1.y), false, 'line through pillar blocked');
+  const tgt = eng.acquireTarget(room, p);
+  assert.strictEqual(tgt.id, 'visible', 'auto-aim picks the enemy with line of sight');
+});
+
+ok('Aim: sticky target — does not flicker to a slightly closer enemy', () => {
+  const eng = createSKEngine({ seed: 53 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 888);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  room.enemies.length = 0;
+  const a = { id: 'A', x: p.x + 200, y: p.y, hp: 10, r: 13, isBoss: false };
+  const b = { id: 'B', x: p.x + 185, y: p.y, hp: 10, r: 13, isBoss: false };
+  room.enemies.push(a, b);
+  const first = eng.acquireTarget(room, p);
+  assert.strictEqual(first.id, 'B');
+  // Nudge B slightly farther: soft target must stick (not flicker)
+  b.x = p.x + 195;
+  const second = eng.acquireTarget(room, p);
+  assert.strictEqual(second.id, 'B', 'sticky target kept');
+  // Only a clearly closer enemy (25%) steals the lock
+  b.x = p.x + 200;
+  const c = { id: 'C', x: p.x + 120, y: p.y, hp: 10, r: 13, isBoss: false };
+  room.enemies.push(c);
+  const third = eng.acquireTarget(room, p);
+  assert.strictEqual(third.id, 'C');
+});
+
+ok('Aim: tap locks a target; death releases it; no enemy → movement direction', () => {
+  const eng = createSKEngine({ seed: 55 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 999);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  room.enemies.length = 0;
+  const a = { id: 'locked', x: p.x + 90, y: p.y, hp: 10, r: 13, isBoss: false };
+  room.enemies.push(a);
+  eng.tapAim(room, a.x, a.y);
+  assert.strictEqual(eng.state.lockTargetId, 'locked');
+  const t = eng.acquireTarget(room, p);
+  assert.strictEqual(t.id, 'locked', 'hard lock wins over closer enemies');
+  a.hp = 0;
+  const t2 = eng.acquireTarget(room, p);
+  assert.strictEqual(t2, null, 'lock released when the target dies');
+  // No enemies: aim falls back to movement direction
+  eng.state.aimMode = 'auto';
+  room.enemies.length = 0;
+  eng.state.currentTarget = null;
+  eng.step(Object.assign({}, idle, { moveX: 0, moveY: -1 }), 0, 0);
+  assert.ok(Math.abs(Math.sin(eng.state.player.aim) + 1) < 0.01, 'aim points north (movement dir)');
+});
+
+ok('Aim settings: aimMode persists and reaches the engine', () => {
+  SKSave.setSetting('aimMode', 'semi');
+  assert.strictEqual(SKSave.data.settings.aimMode, 'semi');
+  SKSave.setSetting('aimMode', 'auto');
+  const eng = createSKEngine({ seed: 57 });
+  eng.state.aimMode = SKSave.data.settings.aimMode;
+  assert.strictEqual(eng.state.aimMode, 'auto');
+});
