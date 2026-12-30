@@ -5,8 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0d1420">
 <title>Dungeon Legends</title>
-<link rel="stylesheet" href="style.css?v=2.0.0">
-<link rel="stylesheet" href="sk-style.css?v=2.0.0">
+<link rel="stylesheet" href="sk-style.css?v=2.1.0">
 </head>
 <body>
 
@@ -41,11 +40,22 @@
         <button id="sk-btn-quick" class="sk-btn-blue" type="button" data-i18n="quick">QUICK RUN</button>
       </div>
       <button id="sk-btn-lan" class="sk-btn-blue" type="button" data-i18n="lan">LAN CO-OP (Wi-Fi)</button>
+
+      <!-- New-UI navigation grid -->
+      <div class="sk-nav-grid">
+        <button id="sk-btn-shop" class="sk-nav-tile gold" type="button">🛒 <span data-i18n="shop">SHOP / DAILY</span></button>
+        <button id="sk-nav-weapons" class="sk-nav-tile" type="button">🗡 <span data-i18n="navWeapons">الأسلحة</span></button>
+        <button id="sk-nav-skins" class="sk-nav-tile" type="button">🎨 <span data-i18n="navSkins">السكنات</span></button>
+        <button id="sk-nav-heroes" class="sk-nav-tile" type="button">🦸 <span data-i18n="navHeroes">الأبطال</span></button>
+        <button id="sk-nav-quests" class="sk-nav-tile" type="button">📋 <span data-i18n="navQuests">المهام</span></button>
+        <button id="sk-nav-achievements" class="sk-nav-tile" type="button">🏆 <span data-i18n="navAch">الإنجازات</span></button>
+        <button id="sk-nav-workshop" class="sk-nav-tile" type="button">🔧 <span data-i18n="navWorkshop">الورشة</span></button>
+        <button id="sk-nav-daily" class="sk-nav-tile" type="button">📅 <span data-i18n="navDaily">اليومي</span></button>
+      </div>
+
       <div class="sk-btn-sub-row">
         <button id="sk-btn-settings" class="sk-btn-dark" type="button" data-i18n="settings">SETTINGS</button>
-        <button id="sk-btn-shop" class="sk-btn-dark" type="button" data-i18n="shop">SHOP / DAILY</button>
         <button id="sk-btn-credits" class="sk-btn-dark" type="button" data-i18n="credits">CREDITS</button>
-        <button type="button" class="sk-btn-dark" onclick="document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));document.getElementById('screen-menu').classList.add('active');">CLASSIC</button>
       </div>
     </div>
   </div>
@@ -60,7 +70,7 @@
     <div class="sk-bar hp"><i id="sk-hud-hp" style="width:100%"></i><span id="sk-hud-hp-txt">7/7</span></div>
     <div class="sk-bar armor"><i id="sk-hud-armor" style="width:100%"></i><span id="sk-hud-armor-txt">6/6</span></div>
     <div class="sk-bar energy"><i id="sk-hud-energy" style="width:100%"></i><span id="sk-hud-energy-txt">200/200</span></div>
-    <div class="sk-hud-coin">◈ <b id="sk-hud-coins">0</b></div>
+    <div class="sk-hud-coin">◈ <b id="sk-hud-coins">0</b> <i class="sk-hud-gem">◆ <b id="sk-hud-gems">0</b></i></div>
   </div>
 
   <!-- Top-Center: Boss Bar -->
@@ -104,507 +114,93 @@
   </div>
 </section>
 
-<!-- ================= القائمة الرئيسية (النسخة الكلاسيكية) ================= -->
-<section id="screen-menu" class="screen">
-  <div class="menu-wrap">
+<!-- ================= NEW SHOP (المتجر الجديد) ================= -->
+<div id="sk-modal-shop" class="sk-modal hidden">
+  <div class="sk-panel sk-panel-wide">
+    <h2 data-i18n="shopTitle">SHOP / DAILY</h2>
+    <div class="sk-shop-pills">
+      <span class="sk-pill">◈ <b data-sk-coins>0</b></span>
+      <span class="sk-pill gem">◆ <b data-sk-gems>0</b></span>
+    </div>
+    <div class="sk-shop-tabs">
+      <button class="sk-shop-tab active" data-tab="weapons" type="button" data-i18n="tabWeapons">الأسلحة</button>
+      <button class="sk-shop-tab" data-tab="skins" type="button" data-i18n="tabSkins">السكنات</button>
+      <button class="sk-shop-tab" data-tab="heroes" type="button" data-i18n="tabHeroes">الأبطال</button>
+      <button class="sk-shop-tab" data-tab="daily" type="button" data-i18n="tabDaily">اليومي</button>
+    </div>
 
-    <!-- شريط أعلى: العملات والجواهر والمستوى والخبرة -->
-    <header class="topbar">
-      <div class="topbar-res">
-        <span class="res-pill coin-pill">
-          <i class="res-ico" aria-hidden="true">◈</i>
-          <b id="menu-coins">0</b>
-        </span>
-        <span class="res-pill gem-pill">
-          <i class="res-ico" aria-hidden="true">◆</i>
-          <b id="menu-gems">0</b>
-          <button id="btn-gem-plus" class="plus-btn" type="button" aria-label="متجر الجواهر — قريباً">+</button>
-        </span>
-      </div>
-      <div class="level-pill">
-        <span class="level-lbl">المستوى <b id="menu-level">1</b></span>
-        <span class="xp-bar" aria-hidden="true"><i id="menu-xp"></i></span>
-        <span id="menu-xp-num" class="xp-num">0/100</span>
-      </div>
-    </header>
-
-    <header class="brand">
-      <h1>DUNGEON <em>LEGENDS</em></h1>
-      <p class="tagline">مغامرة دنجن أصلية — العب مفرداً دون إنترنت، أو تعاون مع أصدقائك عبر Wi-Fi</p>
-    </header>
-
-    <!-- منصة البطل المختار -->
-    <div class="hero-stage">
-      <div class="hero-pedestal">
-        <canvas id="menu-hero" width="112" height="128" aria-label="البطل المختار"></canvas>
-      </div>
-      <div class="hero-meta">
-        <span id="menu-hero-name" class="hero-meta-name">الفارس</span>
-        <span id="menu-weapon-name" class="hero-meta-weapon">المسدس الصدئ · Rusty Pistol</span>
+    <div id="sk-shop-weapons" class="sk-shop-pane active">
+      <p id="sk-shop-loadout" class="sk-hint"></p>
+      <div class="sk-item-grid"></div>
+    </div>
+    <div id="sk-shop-skins" class="sk-shop-pane">
+      <div class="sk-skin-grid"></div>
+    </div>
+    <div id="sk-shop-heroes" class="sk-shop-pane">
+      <div class="sk-skin-grid"></div>
+    </div>
+    <div id="sk-shop-daily" class="sk-shop-pane">
+      <h3 class="sk-shop-sub" data-i18n="dailyStreak">التسجيل اليومي — سلسلة 7 أيام</h3>
+      <div id="sk-shop-daily-track" class="sk-day-track"></div>
+      <button id="sk-btn-claim-daily" class="sk-btn-gold" type="button" data-i18n="claimDaily">استلم مكافأة اليوم</button>
+      <p id="sk-shop-daily-note" class="sk-hint"></p>
+      <h3 class="sk-shop-sub" data-i18n="freeBox">الصندوق المجاني — كل 4 ساعات</h3>
+      <div class="sk-freebox">
+        <span id="sk-shop-freebox-cd">--:--:--</span>
+        <button id="sk-btn-open-freebox" class="sk-btn-blue" type="button" data-i18n="openBox">افتح الصندوق المجاني</button>
       </div>
     </div>
 
-    <div class="mode-grid">
-      <button id="btn-offline" class="mode-card mode-offline">
-        <span class="mode-icon" aria-hidden="true">⚔</span>
-        <span class="mode-name">اللعب الفردي</span>
-        <span class="mode-tag">OFFLINE · بدون إنترنت</span>
-        <span class="mode-desc">واجه الأعداء والوحوش والزعماء بمحرك يعمل بالكامل على جهازك. لا يحتاج سيرفراً ولا اتصالاً.</span>
-        <span class="mode-cta">ابدأ المغامرة</span>
-      </button>
-
-      <button id="btn-online" class="mode-card mode-online">
-        <span class="mode-icon" aria-hidden="true">⇄</span>
-        <span class="mode-name">اللعب الجماعي</span>
-        <span class="mode-tag">ONLINE · Wi-Fi</span>
-        <span class="mode-desc">أنشئ غرفة أو انضم إليها مع لاعبين على نفس الشبكة المحلية. يتطلب تشغيل الخادم.</span>
-        <span class="mode-cta">إنشاء / انضمام</span>
-      </button>
-    </div>
-
-    <!-- أزرار الشاشات الجانبية -->
-    <nav class="nav-grid" aria-label="شاشات اللعبة">
-      <button class="nav-btn" type="button" data-nav="store">
-        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 8h13l-1.2 12H6.7L5.5 8z"/><path d="M9 8V6a3 3 0 016 0v2"/></svg></i>
-        <span>المتجر</span><i class="nav-dot" aria-hidden="true"></i>
-      </button>
-      <button class="nav-btn" type="button" data-nav="heroes">
-        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7.5" r="3.5"/><path d="M5 20a7 7 0 0114 0"/></svg></i>
-        <span>الأبطال</span><i class="nav-dot" aria-hidden="true"></i>
-      </button>
-      <button class="nav-btn" type="button" data-nav="weapons">
-        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4L9 15"/><path d="M7 13l4 4"/><path d="M9.5 15.5L5 20"/></svg></i>
-        <span>الأسلحة</span><i class="nav-dot" aria-hidden="true"></i>
-      </button>
-      <button class="nav-btn" type="button" data-nav="workshop">
-        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3l7 7-3 3-7-7 3-3z"/><path d="M11 9L3 17l4 4 8-8"/></svg></i>
-        <span>الورشة</span><i class="nav-dot" aria-hidden="true"></i>
-      </button>
-      <button class="nav-btn" type="button" data-nav="quests">
-        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="5" cy="6" r="1.3"/><circle cx="5" cy="12" r="1.3"/><circle cx="5" cy="18" r="1.3"/></svg></i>
-        <span>المهام</span><i class="nav-dot" aria-hidden="true"></i>
-      </button>
-      <button class="nav-btn" type="button" data-nav="daily">
-        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="1.6"/><path d="M4 13.5h16"/><path d="M12 13.5V20"/><path d="M12 10c-2.5-4.5-7.5-4-7.5-1.5S9.5 10 12 10zm0 0c2.5-4.5 7.5-4 7.5-1.5S14.5 10 12 10z"/></svg></i>
-        <span>الصندوق اليومي</span><i class="nav-dot" aria-hidden="true"></i>
-      </button>
-      <button class="nav-btn" type="button" data-nav="achievements">
-        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4h10v4a5 5 0 01-10 0V4z"/><path d="M7 6H4c0 2.5 1.5 4 3.5 4"/><path d="M17 6h3c0 2.5-1.5 4-3.5 4"/><path d="M12 13v4"/><path d="M8 20h8"/></svg></i>
-        <span>الإنجازات</span><i class="nav-dot" aria-hidden="true"></i>
-      </button>
-      <button id="btn-settings" class="nav-btn" type="button">
-        <i class="nav-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17.5 7H20M4 17h3M11.5 17H20"/><circle cx="15" cy="7" r="2.3"/><circle cx="9" cy="17" r="2.3"/></svg></i>
-        <span>الإعدادات</span>
-      </button>
-    </nav>
-
-    <footer class="menu-foot">
-      <span id="menu-best">أفضل موجة: 0</span>
-      <span class="sep">|</span>
-      <span id="menu-version">الإصدار 2.0.0</span>
-      <span class="sep">|</span>
-      <span>يعمل دون اتصال بالكامل</span>
-      <button id="btn-update" class="ghost-btn upd hidden">تحديث اللعبة</button>
-    </footer>
-  </div>
-</section>
-
-<!-- ================= شاشة «قريباً» (الشاشات غير المبنية بعد) ================= -->
-<section id="screen-soon" class="screen">
-  <header class="screen-head">
-    <button class="back-btn" data-back>‹ رجوع</button>
-    <h2 id="soon-title">قريباً</h2>
-  </header>
-  <div class="soon-box">
-    <div class="soon-art" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12"/><path d="M6 21h12"/><path d="M7 3v3.5c0 2.5 5 3.5 5 5.5s-5 3-5 5.5V21"/><path d="M17 3v3.5c0 2.5-5 3.5-5 5.5s5 3 5 5.5V21"/></svg>
-    </div>
-    <h3 id="soon-msg">هذه الشاشة قيد التطوير</h3>
-    <p class="hint">ستُبنى في تحديث قادم — تابع «تحديث اللعبة».</p>
-    <button class="primary-btn" data-back>العودة للقائمة</button>
-  </div>
-</section>
-
-<!-- ================= المكافأة اليومية والصندوق المجاني ================= -->
-<section id="screen-daily" class="screen">
-  <header class="screen-head">
-    <button class="back-btn" data-back>‹ رجوع</button>
-    <h2>الصندوق اليومي</h2>
-    <div class="head-res">
-      <span class="res-pill coin-pill mini"><i class="res-ico" aria-hidden="true">◈</i><b class="bal-coins">0</b></span>
-      <span class="res-pill gem-pill mini"><i class="res-ico" aria-hidden="true">◆</i><b class="bal-gems">0</b></span>
-    </div>
-  </header>
-
-  <div class="daily-scroll">
-    <div class="block-head">
-      <h3 class="block-title">مكافأة الدخول اليومية</h3>
-      <span id="daily-streak-note" class="hint"></span>
-    </div>
-    <div id="daily-track" class="daily-track"></div>
-    <button id="btn-claim-daily" class="primary-btn big">استلم مكافأة اليوم</button>
-    <p id="daily-claim-note" class="hint"></p>
-
-    <div class="block-head second">
-      <h3 class="block-title">الصندوق المجاني</h3>
-      <span id="freebox-note" class="hint"></span>
-    </div>
-    <div class="freebox-card">
-      <div class="box-visual freebox-art" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="1.6"/><path d="M4 13.5h16"/><path d="M12 13.5V20"/><path d="M12 10c-2.5-4.5-7.5-4-7.5-1.5S9.5 10 12 10zm0 0c2.5-4.5 7.5-4 7.5-1.5S14.5 10 12 10z"/></svg>
-      </div>
-      <div class="freebox-info">
-        <div id="freebox-countdown" class="countdown big">--:--:--</div>
-        <button id="btn-open-freebox" class="primary-btn">افتح الصندوق المجاني</button>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ================= المتجر ================= -->
-<section id="screen-store" class="screen">
-  <header class="screen-head">
-    <button class="back-btn" data-back>‹ رجوع</button>
-    <h2>المتجر</h2>
-    <div class="head-res">
-      <span class="res-pill coin-pill mini"><i class="res-ico" aria-hidden="true">◈</i><b class="bal-coins">0</b></span>
-      <span class="res-pill gem-pill mini"><i class="res-ico" aria-hidden="true">◆</i><b class="bal-gems">0</b></span>
-    </div>
-  </header>
-
-  <nav class="shop-tabs" aria-label="أقسام المتجر">
-    <button class="shop-tab active" data-tab="deals" type="button">عروض اليوم</button>
-    <button class="shop-tab" data-tab="heroes" type="button">الأبطال</button>
-    <button class="shop-tab" data-tab="weapons" type="button">الأسلحة</button>
-    <button class="shop-tab" data-tab="boxes" type="button">الصناديق</button>
-    <button class="shop-tab" data-tab="gems" type="button">الجواهر</button>
-  </nav>
-
-  <div class="shop-body">
-    <div id="tab-deals" class="shop-pane active">
-      <div class="deals-head">
-        <span class="deals-note">خصومات 30–50% على 3 عناصر — تتجدد كل 24 ساعة</span>
-        <span id="deals-countdown" class="countdown">--:--:--</span>
-      </div>
-      <div id="deals-grid" class="item-grid deals"></div>
-      <p id="deals-empty" class="hint hidden">تملك كل العناصر المعروضة اليوم — عد غداً!</p>
-    </div>
-
-    <div id="tab-heroes" class="shop-pane">
-      <div class="block-head">
-        <h3 class="block-title">الأبطال</h3>
-        <div id="store-hero-filter" class="filter-row"></div>
-      </div>
-      <div id="store-hero-grid" class="item-grid"></div>
-    </div>
-
-    <div id="tab-weapons" class="shop-pane">
-      <div class="block-head">
-        <h3 class="block-title">الأسلحة</h3>
-        <div id="store-weapon-filter" class="filter-row"></div>
-      </div>
-      <div id="store-weapon-grid" class="item-grid weapons"></div>
-    </div>
-
-    <div id="tab-boxes" class="shop-pane">
-      <p class="wk-intro hint">كل صندوق يمنح بطلاً أو سلاحاً غير مملوك — وإن كانت الندرة مملوكة بالكامل تحصل على عملات تعويضية.</p>
-      <div id="boxes-grid" class="boxes-grid"></div>
-    </div>
-
-    <div id="tab-gems" class="shop-pane">
-      <div class="soon-box">
-        <div class="soon-art" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12"/><path d="M6 21h12"/><path d="M7 3v3.5c0 2.5 5 3.5 5 5.5s-5 3-5 5.5V21"/><path d="M17 3v3.5c0 2.5-5 3.5-5 5.5s5 3 5 5.5V21"/></svg>
-        </div>
-        <h3>متجر الجواهر قريباً</h3>
-        <p class="hint">ستُضاف طرق الحصول على الجواهر لاحقاً — تابع «تحديث اللعبة».</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ================= الورشة ================= -->
-<section id="screen-workshop" class="screen">
-  <header class="screen-head">
-    <button class="back-btn" data-back>‹ رجوع</button>
-    <h2>الورشة</h2>
-    <div class="head-res">
-      <span class="res-pill coin-pill mini"><i class="res-ico" aria-hidden="true">◈</i><b class="bal-coins">0</b></span>
-      <span class="res-pill gem-pill mini"><i class="res-ico" aria-hidden="true">◆</i><b class="bal-gems">0</b></span>
-    </div>
-  </header>
-
-  <div class="wk-scroll">
-    <p class="wk-intro hint">ترقيات دائمة بـ 10 مستويات لكل واحدة — مفعولها في اللعب الفردي فقط (اللعب الجماعي بلا تغيير حالياً).</p>
-    <div id="wk-list" class="wk-list"></div>
-  </div>
-</section>
-
-<!-- ================= اختيار البطل والسلاح ================= -->
-<section id="screen-setup" class="screen">
-  <header class="screen-head">
-    <button class="back-btn" data-back>‹ رجوع</button>
-    <h2 id="setup-title">اختر بطلك وسلاحك</h2>
-    <div class="head-res">
-      <span class="res-pill coin-pill mini"><i class="res-ico" aria-hidden="true">◈</i><b class="bal-coins">0</b></span>
-      <span class="res-pill gem-pill mini"><i class="res-ico" aria-hidden="true">◆</i><b class="bal-gems">0</b></span>
-    </div>
-  </header>
-
-    <div class="setup-scroll">
-    <div class="setup-block">
-      <div class="block-head">
-        <h3 class="block-title">البطل</h3>
-        <div id="hero-filter" class="filter-row"></div>
-      </div>
-      <div id="hero-list" class="item-grid"></div>
-      <p id="hero-skill" class="skill-hint"></p>
-    </div>
-
-    <div class="setup-block">
-      <div class="block-head">
-        <h3 class="block-title">السلاح</h3>
-        <div id="weapon-filter" class="filter-row"></div>
-      </div>
-      <div id="weapon-list" class="item-grid weapons"></div>
-      <p id="weapon-info" class="skill-hint"></p>
-    </div>
-
-    <div id="online-fields" class="setup-block online-fields hidden">
-      <h3 class="block-title">بيانات الغرفة</h3>
-      <label class="field">
-        <span>اسم اللاعب</span>
-        <input id="player-name" maxlength="14" placeholder="اكتب اسمك" autocomplete="off">
-      </label>
-      <label class="field">
-        <span>عنوان الخادم</span>
-        <input id="server-host" placeholder="192.168.1.10:8080" autocomplete="off" inputmode="url">
-      </label>
-      <div class="room-actions">
-        <button id="btn-create-room" class="primary-btn">إنشاء غرفة</button>
-        <span class="or">أو</span>
-        <input id="room-code" maxlength="4" placeholder="رمز الغرفة" autocomplete="off">
-        <button id="btn-join-room" class="primary-btn outline">انضمام</button>
-      </div>
-      <p id="online-status" class="status-line"></p>
-    </div>
-  </div>
-
-  <footer class="setup-foot">
-    <button id="btn-start" class="primary-btn big">دخول الدنجن</button>
-    <p id="setup-hint" class="hint">اختر بطلك وسلاحك ثم اضغط دخول الدنجن</p>
-  </footer>
-</section>
-
-<!-- ================= لوبي الغرفة ================= -->
-<section id="screen-lobby" class="screen">
-  <header class="screen-head">
-    <button class="back-btn" id="btn-leave-room">‹ مغادرة</button>
-    <h2>غرفة الانتظار</h2>
-  </header>
-
-  <div class="lobby-box">
-    <p class="lobby-label">رمز الغرفة — شاركه مع أصدقائك</p>
-    <div id="lobby-code" class="room-code">----</div>
-    <button id="btn-copy-code" class="ghost-btn">نسخ الرمز</button>
-
-    <div id="lobby-players" class="lobby-players"></div>
-    <p id="lobby-status" class="status-line">بانتظار اللاعبين…</p>
-
-    <div class="lobby-actions">
-      <button id="btn-start-match" class="primary-btn big">بدء المباراة</button>
-      <p id="lobby-hint" class="hint">المضيف فقط يستطيع بدء المباراة</p>
-    </div>
-  </div>
-</section>
-
-<!-- ================= شاشة اللعب ================= -->
-<section id="screen-game" class="screen">
-  <header id="hud">
-    <div class="hud-group">
-      <span id="hud-world" class="hud-world">الدنجن</span>
-      <span id="hud-wave" class="hud-chip">الموجة 1</span>
-    </div>
-    <div class="hud-group">
-      <span id="hud-hp" class="hud-hp"></span>
-      <span id="hud-coins" class="hud-coins">0 ◈</span>
-    </div>
-    <div class="hud-group">
-      <span id="hud-party" class="hud-party"></span>
-      <button id="btn-pause" class="icon-btn" aria-label="إيقاف مؤقت">❚❚</button>
-    </div>
-  </header>
-
-  <main id="stage">
-    <canvas id="game" width="800" height="600"></canvas>
-    <div id="wave-banner" class="wave-banner"></div>
-  </main>
-
-  <div id="touch-controls" class="touch-controls">
-    <div id="stick" class="stick"><i id="nub"></i></div>
-    <div class="right-controls">
-      <button id="skill" class="round-btn skill-btn">مهارة<span id="skill-cd" class="skill-cd"></span></button>
-      <button id="fire" class="round-btn fire-btn">إطلاق</button>
-    </div>
-  </div>
-
-  <p id="desktop-hint" class="desktop-hint">WASD للحركة · الفأرة للتصويب · مسافة للإطلاق · E للمهارة · P للإيقاف المؤقت</p>
-</section>
-
-<!-- ================= شاشة التحميل ================= -->
-<div id="overlay-loading" class="overlay hidden">
-  <div class="loading-box">
-    <p class="loading-kicker">جارٍ فتح البوابة</p>
-    <h2 id="loading-world">الغابة المنسية</h2>
-    <div class="load-bar"><i id="load-fill"></i></div>
-    <p id="loading-tip" class="hint">استعد…</p>
-  </div>
-</div>
-
-<!-- ================= الإيقاف المؤقت ================= -->
-<div id="overlay-pause" class="overlay hidden">
-  <div class="panel">
-    <h2>إيقاف مؤقت</h2>
-    <div id="pause-stats" class="stat-grid"></div>
-    <div class="panel-actions">
-      <button id="btn-resume" class="primary-btn">متابعة اللعب</button>
-      <button id="btn-pause-settings" class="ghost-btn">الإعدادات</button>
-      <button id="btn-exit-run" class="ghost-btn danger">حفظ والخروج للقائمة</button>
-    </div>
-    <p id="pause-note" class="hint"></p>
-  </div>
-</div>
-
-<!-- ================= نهاية الجولة ================= -->
-<div id="overlay-gameover" class="overlay hidden">
-  <div class="panel">
-    <h2 id="go-title">انتهت المغامرة</h2>
-    <p id="go-sub" class="hint"></p>
-    <div id="go-stats" class="stat-grid"></div>
-    <div class="panel-actions">
-      <button id="btn-go-double" class="primary-btn ad-btn hidden">
-        <span class="ad-mark">▶ إعلان</span> ضاعف عملات الجولة
-      </button>
-      <button id="btn-retry" class="primary-btn">إعادة المحاولة</button>
-      <button id="btn-go-menu" class="ghost-btn">القائمة الرئيسية</button>
+    <div class="sk-modal-actions">
+      <button id="sk-btn-shop-close" class="sk-btn-gold" type="button" data-i18n="close">CLOSE</button>
     </div>
   </div>
 </div>
 
-<!-- ================= نافذة الإحياء (اللعب الفردي) ================= -->
-<div id="overlay-revive" class="overlay hidden">
-  <div class="panel revive-panel">
-    <h2>سقطت في المعركة!</h2>
-    <p id="rev-sub" class="hint"></p>
-    <div class="revive-countdown-wrap" aria-hidden="true">
-      <b id="rev-countdown">5</b>
-      <span>ثانية للقرار</span>
-    </div>
-    <div class="panel-actions">
-      <button id="btn-revive-ad" class="primary-btn ad-btn">
-        <span class="ad-mark">▶ إعلان</span> أحيِني بمشاهدة إعلان
-      </button>
-      <button id="btn-revive-gem" class="primary-btn outline">أحيِني بـ 20 جوهرة ◆</button>
-      <button id="btn-revive-giveup" class="ghost-btn danger">الاستسلام وإنهاء الجولة</button>
-    </div>
-    <p class="hint">إحياء واحد لكل جولة — بإعلان أو بالجواهر. يفور الوقت تُحسب الجولة هزيمة.</p>
-  </div>
-</div>
-
-<!-- ================= إعلان المكافأة (Mock — شاشة 5 ثوانٍ ثم الإغلاق) ================= -->
-<div id="overlay-ad" class="overlay hidden">
-  <div class="ad-box">
-    <div class="ad-head">
-      <span>إعلان تجريبي — Mock</span>
-      <b id="ad-countdown">5</b>
-    </div>
-    <div class="ad-stage" aria-hidden="true">
-      <i class="ad-slot ad-a"></i>
-      <i class="ad-slot ad-b"></i>
-      <i class="ad-slot ad-c"></i>
-      <i class="ad-banner">مكان الإعلان — عند ربط AdMob يظهر هنا</i>
-    </div>
-    <div class="ad-progress-wrap"><i id="ad-progress"></i></div>
-    <p class="hint">شاشة وهمية للتجربة: 5 ثوانٍ ثم يُسمح بالإغلاق، والإغلاق يمنح المكافأة.</p>
-    <button id="btn-ad-close" class="primary-btn" disabled>يمكنك الإغلاق بعد 5 ثوانٍ</button>
-  </div>
-</div>
-
-<!-- ================= الإعدادات ================= -->
-<div id="overlay-settings" class="overlay hidden">
-  <div class="panel">
-    <h2>الإعدادات</h2>
-    <label class="toggle-row">
-      <span>المؤثرات الصوتية</span>
-      <input id="set-sound" type="checkbox">
-      <i class="switch"></i>
-    </label>
-    <label class="toggle-row">
-      <span>التصويب التلقائي (للمس)</span>
-      <input id="set-autoaim" type="checkbox">
-      <i class="switch"></i>
-    </label>
-    <label class="toggle-row">
-      <span>الاهتزاز عند الضرر</span>
-      <input id="set-vibration" type="checkbox">
-      <i class="switch"></i>
-    </label>
-    <div class="controls-help">
-      <h3>التحكم</h3>
-      <p>على الهاتف: عصا الحركة يساراً، زر الإطلاق والمهارة يميناً، واسحب على الساحة لتصويب يدوي.</p>
-      <p>على الكمبيوتر: WASD أو الأسهم للحركة، الفأرة للتصويب، مسافة أو زر الفأرة للإطلاق، E للمهارة، P للإيقاف.</p>
-    </div>
-    <div class="panel-actions">
-      <button id="btn-close-settings" class="primary-btn">إغلاق</button>
+<!-- ================= QUESTS (المهام) ================= -->
+<div id="sk-modal-quests" class="sk-modal hidden">
+  <div class="sk-panel">
+    <h2 data-i18n="quests">المهام اليومية</h2>
+    <div id="sk-quests-body"></div>
+    <div class="sk-modal-actions">
+      <button id="sk-btn-quests-close" class="sk-btn-gold" type="button" data-i18n="close">CLOSE</button>
     </div>
   </div>
 </div>
 
-<!-- ================= إعادة الاتصال ================= -->
-<div id="overlay-reconnect" class="overlay hidden">
-  <div class="panel">
-    <h2>انقطع الاتصال</h2>
-    <p id="reconnect-msg" class="hint">جارٍ محاولة إعادة الاتصال بالخادم…</p>
-    <div class="panel-actions">
-      <button id="btn-cancel-reconnect" class="ghost-btn">العودة للقائمة</button>
+<!-- ================= ACHIEVEMENTS (الإنجازات) ================= -->
+<div id="sk-modal-achievements" class="sk-modal hidden">
+  <div class="sk-panel">
+    <h2 data-i18n="achievements">الإنجازات</h2>
+    <div id="sk-ach-body"></div>
+    <div class="sk-modal-actions">
+      <button id="sk-btn-ach-close" class="sk-btn-gold" type="button" data-i18n="close">CLOSE</button>
     </div>
   </div>
 </div>
 
-<div id="toast" class="toast hidden"></div>
-
-<!-- ================= نافذة تأكيد الشراء ================= -->
-<div id="overlay-buy" class="overlay hidden">
-  <div class="panel buy-panel">
-    <h3>تأكيد الشراء</h3>
-    <div class="buy-row"><span>العنصر</span><b id="buy-name"></b></div>
-    <div class="buy-row"><span>السعر</span><b id="buy-price"></b></div>
-    <div class="buy-row"><span>رصيدك قبل الشراء</span><b id="buy-before"></b></div>
-    <div class="buy-row"><span>رصيدك بعد الشراء</span><b id="buy-after"></b></div>
-    <p id="buy-note" class="hint"></p>
-    <div class="panel-actions row-actions">
-      <button id="btn-buy-ok" class="primary-btn">اشترِ</button>
-      <button id="btn-buy-cancel" class="ghost-btn">إلغاء</button>
+<!-- ================= WORKSHOP (الورشة) ================= -->
+<div id="sk-modal-workshop" class="sk-modal hidden">
+  <div class="sk-panel">
+    <h2 data-i18n="workshop">الورشة — ترقيات دائمة</h2>
+    <div id="sk-wk-body"></div>
+    <div class="sk-modal-actions">
+      <button id="sk-btn-wk-close" class="sk-btn-gold" type="button" data-i18n="close">CLOSE</button>
     </div>
   </div>
 </div>
 
-<!-- ================= نافذة فتح الصندوق ================= -->
-<div id="overlay-box" class="overlay hidden">
-  <div class="panel box-panel">
-    <h3 id="box-title">فتح الصندوق</h3>
-    <div class="box-stage">
-      <div id="box-art" class="box-art" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="10" rx="1.6"/><path d="M4 13.5h16"/><path d="M12 13.5V20"/><path d="M12 10c-2.5-4.5-7.5-4-7.5-1.5S9.5 10 12 10zm0 0c2.5-4.5 7.5-4 7.5-1.5S14.5 10 12 10z"/></svg>
-      </div>
-      <div id="box-reveal" class="box-reveal hidden"></div>
-    </div>
-    <p id="box-msg" class="hint"></p>
-    <div class="panel-actions">
-      <button id="btn-box-close" class="primary-btn">حسناً</button>
+<!-- ================= TRAINING TUTORIAL (التدريب + تخطي) ================= -->
+<div id="sk-tutorial" class="sk-modal sk-tut-modal hidden">
+  <div class="sk-tut-card">
+    <div id="sk-tutorial-body"></div>
+    <div class="sk-modal-actions">
+      <button id="sk-btn-tutorial-skip" class="sk-btn-dark" type="button" data-i18n="skipTraining">تخطي التدريب ⏭</button>
     </div>
   </div>
 </div>
+
+<div id="sk-toast" class="sk-toast hidden"></div>
 
 <!-- ================= SOUL KNIGHT MODALS ================= -->
 <div id="sk-modal-pause" class="sk-modal hidden">
@@ -691,38 +287,21 @@
   </div>
 </div>
 
-<script src="game/heroes.js?v=2.0.0"></script>
-<script src="game/weapons.js?v=2.0.0"></script>
-<script src="game/enemies.js?v=2.0.0"></script>
-<script src="game/waves.js?v=2.0.0"></script>
-<script src="game/engine.js?v=2.0.0"></script>
-<script src="game/assets.js?v=2.0.0"></script>
-<script src="game/pixel.js?v=2.0.0"></script>
-<script src="game/save.js?v=2.0.0"></script>
-<script src="game/economy.js?v=2.0.0"></script>
-<script src="game/daily.js?v=2.0.0"></script>
-<script src="game/ads.js?v=2.0.0"></script>
-<script src="game/offline.js?v=2.0.0"></script>
-<script src="game/online.js?v=2.0.0"></script>
-<script src="client.js?v=2.0.0"></script>
-<script src="menu.js?v=2.0.0"></script>
-<script src="shop.js?v=2.0.0"></script>
-<script src="ads.js?v=2.0.0"></script>
-<script src="daily.js?v=2.0.0"></script>
-
 <!-- Soul Knight Edition Core & Engine -->
-<script src="game/core/event-bus.js?v=2.0.0"></script>
-<script src="game/core/rng.js?v=2.0.0"></script>
-<script src="game/core/pool.js?v=2.0.0"></script>
-<script src="game/core/input.js?v=2.0.0"></script>
-<script src="game/audio/audio-manager.js?v=2.0.0"></script>
-<script src="game/sk-assets.js?v=2.0.0"></script>
-<script src="game/sk-data.js?v=2.0.0"></script>
-<script src="game/sk-save.js?v=2.0.0"></script>
-<script src="game/dungeon-gen.js?v=2.0.0"></script>
-<script src="game/sk-engine.js?v=2.0.0"></script>
-<script src="game/sk-renderer.js?v=2.0.0"></script>
-<script src="game/sk-coop.js?v=2.0.0"></script>
-<script src="game/sk-game.js?v=2.0.0"></script>
+<script src="game/core/event-bus.js?v=2.1.0"></script>
+<script src="game/core/rng.js?v=2.1.0"></script>
+<script src="game/core/pool.js?v=2.1.0"></script>
+<script src="game/core/input.js?v=2.1.0"></script>
+<script src="game/audio/audio-manager.js?v=2.1.0"></script>
+<script src="game/sk-assets.js?v=2.1.0"></script>
+<script src="game/sk-data.js?v=2.1.0"></script>
+<script src="game/sk-save.js?v=2.1.0"></script>
+<script src="game/daily.js?v=2.1.0"></script>
+<script src="game/dungeon-gen.js?v=2.1.0"></script>
+<script src="game/sk-engine.js?v=2.1.0"></script>
+<script src="game/sk-renderer.js?v=2.1.0"></script>
+<script src="game/sk-coop.js?v=2.1.0"></script>
+<script src="game/sk-ui.js?v=2.1.0"></script>
+<script src="game/sk-game.js?v=2.1.0"></script>
 </body>
 </html>

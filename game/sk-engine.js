@@ -99,6 +99,9 @@
       pendingAdvance: false,
       kills: 0,
       runCoins: 0,
+      runGems: 0,
+      roomsCleared: 0,
+      stagesCleared: 0,
       bossKills: [],
       interactTarget: null,
       autoAim: opts.autoAim !== false,
@@ -152,15 +155,17 @@
       return 1 + state.worldIdx * 0.32 + (state.stageNum - 1) * 0.09 + state.newGamePlus * 0.45;
     }
 
-    function initPlayer(heroId, upgrades, petId) {
+    function initPlayer(heroId, upgrades, petId, loadout, skinId) {
       const h = Data.getHero(heroId);
       const up = upgrades || {};
+      const lo = loadout || {};
       const maxHp = h.hp + (up.maxHp || 0);
       const maxArmor = h.armor + (up.armor || 0);
       const maxEnergy = h.energy + (up.energy || 0) * 20;
 
       state.player = {
         heroId: h.id,
+        skinId: skinId || null,
         x: ROOM_W / 2,
         y: ROOM_H / 2 + 40,
         vx: 0,
@@ -179,7 +184,7 @@
         crit: h.crit + (up.crit || 0) * 0.03,
         baseSpeed: h.speed * (1 + (hasBuff('speed_15') ? 0.15 : 0)),
         dmgMul: 1 + (up.damage || 0) * 0.08,
-        weapons: [h.startWeapon, h.secondWeapon],
+        weapons: [lo.slot0 || h.startWeapon, lo.slot1 || h.secondWeapon],
         activeSlot: 0,
         fireCd: 0,
         skillCd: 0,
@@ -219,7 +224,7 @@
       return state.dungeon.rooms[state.dungeon.currentId];
     }
 
-    function enterHub(heroId, upgrades, petId) {
+    function enterHub(heroId, upgrades, petId, skinId) {
       bulletPool.releaseAll();
       particlePool.releaseAll();
       textPool.releaseAll();
@@ -233,23 +238,27 @@
       state.pendingAdvance = false;
       state.scene = 'hub';
       state.paused = false;
-      initPlayer(heroId || (state.player ? state.player.heroId : 'knight'), upgrades, petId);
+      state.runGems = 0;
+      initPlayer(heroId || (state.player ? state.player.heroId : 'knight'), upgrades, petId, null, skinId);
       state.player.x = ROOM_W / 2;
       state.player.y = ROOM_H / 2 + 55;
       bus.emit('scene', { scene: 'hub' });
     }
 
-    function startRun(heroId, upgrades, petId, startWorldIdx, ngPlus, bonusBuff, customSeed) {
+    function startRun(heroId, upgrades, petId, startWorldIdx, ngPlus, bonusBuff, customSeed, loadout, skinId) {
       state.newGamePlus = ngPlus || 0;
       state.kills = 0;
       state.runCoins = 0;
+      state.runGems = 0;
+      state.roomsCleared = 0;
+      state.stagesCleared = 0;
       state.runTime = 0;
       state.bossKills = [];
       state.buffs = bonusBuff ? [bonusBuff] : [];
       state.buffChoices = null;
       state.pendingAdvance = false;
       state.seed = Number.isFinite(customSeed) ? customSeed : Math.floor(Math.random() * 999999);
-      initPlayer(heroId, upgrades, petId);
+      initPlayer(heroId, upgrades, petId, loadout, skinId);
       if (bonusBuff) applyBuffImmediate(bonusBuff);
       enterStage(startWorldIdx || 0, 1);
     }
@@ -301,6 +310,8 @@
     }
 
     function goToNextStage() {
+      state.stagesCleared++;
+      bus.emit('stageCompleted', { worldIdx: state.worldIdx, stageNum: state.stageNum, stagesCleared: state.stagesCleared });
       if (state.stageNum < STAGES_PER_WORLD) {
         enterStage(state.worldIdx, state.stageNum + 1);
         return;
@@ -311,7 +322,7 @@
       }
       state.scene = 'victory';
       bus.emit('sfx', 'victory');
-      bus.emit('victory', { kills: state.kills, coins: state.runCoins, time: state.runTime, bossKills: state.bossKills, ngPlus: state.newGamePlus });
+      bus.emit('victory', { kills: state.kills, coins: state.runCoins, gems: state.runGems, time: state.runTime, bossKills: state.bossKills, ngPlus: state.newGamePlus, roomsCleared: state.roomsCleared, stagesCleared: state.stagesCleared });
     }
 
     /* Pick 1 of 3 buffs after every 2 completed stages (before entering the next one) */
@@ -572,7 +583,7 @@
         } else {
           state.scene = 'gameover';
           bus.emit('sfx', 'defeat');
-          bus.emit('gameover', { kills: state.kills, coins: state.runCoins, time: state.runTime, bossKills: state.bossKills, worldIdx: state.worldIdx, stageNum: state.stageNum });
+          bus.emit('gameover', { kills: state.kills, coins: state.runCoins, gems: state.runGems, time: state.runTime, bossKills: state.bossKills, worldIdx: state.worldIdx, stageNum: state.stageNum, roomsCleared: state.roomsCleared, stagesCleared: state.stagesCleared });
         }
       }
     }
@@ -632,6 +643,7 @@
     function onEnemyDeath(e) {
       const room = currentRoom();
       state.kills++;
+      bus.emit('enemyKilled', e);
       spawnParticles(e.x, e.y, e.color, e.isBoss ? 36 : 12, e.isBoss ? 5.8 : 3.8, e.isBoss ? 6 : 4);
       state.fxAnims.push({ kind: 'explosion', x: e.x, y: e.y, life: 12, maxLife: 12, size: e.isBoss ? 108 : 48 });
       addShake(e.isBoss ? 14 : 3.5, e.isBoss ? 24 : 5);
@@ -648,6 +660,13 @@
       }
       if (rng.chance(0.14) || e.isBoss) {
         state.orbs.push({ kind: 'heart', x: e.x + rng.range(-12, 12), y: e.y + rng.range(-12, 12), val: e.isBoss ? 3 : 1, life: 600 });
+      }
+      // Gem orbs (premium currency earned from gameplay): elites and bosses
+      if (e.isElite) {
+        state.orbs.push({ kind: 'gem', x: e.x + rng.range(-10, 10), y: e.y + rng.range(-10, 10), val: 2, life: 600 });
+      }
+      if (e.isBoss) {
+        state.orbs.push({ kind: 'gem', x: e.x + rng.range(-14, 14), y: e.y + rng.range(-14, 14), val: 10, life: 600 });
       }
 
       // Slime-type enemies split on death
@@ -1282,7 +1301,9 @@
         } else {
           room.locked = false;
           room.cleared = true;
+          state.roomsCleared++;
           bus.emit('sfx', 'door_open');
+          bus.emit('roomCleared', room);
           dropRewardBurst(room, room.type === 'challenge');
           if (room.type === 'challenge') {
             room.chests.push({ x: room.w / 2, y: room.h / 2, tier: 'gold', opened: false });
@@ -1449,10 +1470,15 @@
       if (!room || room.locked) return;
       const mx = room.w / 2;
       const my = room.h / 2;
-      if (room.doors.N && Math.abs(p.x - mx) < 46 && p.y < TILE + 12) loadRoom(room.neighbors.N, 'N');
-      else if (room.doors.S && Math.abs(p.x - mx) < 46 && p.y > room.h - TILE - 12) loadRoom(room.neighbors.S, 'S');
-      else if (room.doors.W && Math.abs(p.y - my) < 46 && p.x < TILE + 12) loadRoom(room.neighbors.W, 'W');
-      else if (room.doors.E && Math.abs(p.y - my) < 46 && p.x > room.w - TILE - 12) loadRoom(room.neighbors.E, 'E');
+      /* Trigger zone must be REACHABLE: the player is clamped at TILE + r (53px),
+         so the old TILE + 12 (52px) threshold could never be met — doors were
+         impossible to walk through. Use TILE + 24 (64px) and spawn returning
+         players 72px from the edge so they never instantly re-trigger. */
+      const edge = TILE + 24;
+      if (room.doors.N && Math.abs(p.x - mx) < 46 && p.y < edge) loadRoom(room.neighbors.N, 'N');
+      else if (room.doors.S && Math.abs(p.x - mx) < 46 && p.y > room.h - edge) loadRoom(room.neighbors.S, 'S');
+      else if (room.doors.W && Math.abs(p.y - my) < 46 && p.x < edge) loadRoom(room.neighbors.W, 'W');
+      else if (room.doors.E && Math.abs(p.y - my) < 46 && p.x > room.w - edge) loadRoom(room.neighbors.E, 'E');
     }
 
     /* ---------------- Main step ---------------- */
@@ -1518,7 +1544,7 @@
         p.y += p.dashDy;
         p.dashTimer--;
         if (state.tick % 2 === 0) {
-          state.afterimages.push({ x: p.x, y: p.y, heroId: p.heroId, facing: p.facing, life: 10 });
+          state.afterimages.push({ x: p.x, y: p.y, heroId: p.heroId, skinId: p.skinId, facing: p.facing, life: 10 });
         }
       } else {
         const tx = input.moveX * p.baseSpeed * spdMul * 1.45;
@@ -1747,7 +1773,8 @@
           o.y += ((p.y - o.y) / Math.max(1, d)) * 5.2;
         }
         if (d < p.r + 12) {
-          if (o.kind === 'coin') { state.runCoins += o.val; bus.emit('sfx', 'coin'); }
+          if (o.kind === 'coin') { state.runCoins += o.val; bus.emit('sfx', 'coin'); bus.emit('coinsGained', o.val); }
+          else if (o.kind === 'gem') { state.runGems += o.val; bus.emit('sfx', 'coin'); bus.emit('gemsGained', o.val); }
           else if (o.kind === 'energy') { p.energy = Math.min(p.maxEnergy, p.energy + o.val); bus.emit('sfx', 'energy'); }
           else if (o.kind === 'heart') { p.hp = Math.min(p.maxHp, p.hp + o.val); bus.emit('sfx', 'heal'); }
           state.orbs.splice(i, 1);

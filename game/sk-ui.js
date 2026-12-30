@@ -1,0 +1,654 @@
+/*
+ * Dungeon Legends — Soul Knight New-UI Module (v2.1)
+ * Owns everything the classic UI used to provide, rebuilt in the SK design language:
+ *   • New Shop (SHOP / DAILY button): Weapons / Skins / Heroes / Daily tabs
+ *   • Daily check-in (7-day streak + free box) powered by DL.Daily
+ *   • Daily quests (المهام) with claimable rewards
+ *   • Achievements (الإنجازات) with claimable gem/coin rewards
+ *   • Workshop (الورشة) — permanent upgrades
+ *   • First-run training tutorial with a skip button
+ * All currencies are earned purely from gameplay (coins ◈ from kills, gems ◆
+ * from elites, bosses, quests, achievements, daily streak and victories).
+ */
+(function (root) {
+  'use strict';
+
+  const DL = root.DL || {};
+  const Data = DL.SKData;
+  const Save = DL.SKSave;
+  const Daily = DL.Daily;
+  const Art = DL.SKArt;
+
+  /* ---------------- helpers ---------------- */
+
+  function $(id) { return (typeof document !== 'undefined') ? document.getElementById(id) : null; }
+  function lang() { return (Save && Save.data && Save.data.settings.lang) || 'ar'; }
+  function isAr() { return lang() === 'ar'; }
+  function tr(ar, en) { return isAr() ? ar : en; }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+
+  function openModal(id) { const el = $(id); if (el) el.classList.remove('hidden'); }
+  function closeModal(id) { const el = $(id); if (el) el.classList.add('hidden'); }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $('sk-toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.add('hidden'); }, 2200);
+  }
+
+  function drawHeroPortrait(canvas, heroId, skinId) {
+    if (!canvas || !Art) return;
+    const cctx = canvas.getContext('2d');
+    cctx.imageSmoothingEnabled = false;
+    cctx.clearRect(0, 0, canvas.width, canvas.height);
+    const meta = Art.sprite('hero_' + heroId + (skinId ? '_' + skinId : ''));
+    const img = Art.images.sk_heroes;
+    if (meta && img) {
+      const fr = meta.frames[0];
+      cctx.drawImage(img, fr[0], fr[1], fr[2], fr[3], 0, 0, canvas.width, canvas.height);
+    }
+  }
+
+  function drawWeaponIcon(canvas, weaponId) {
+    if (!canvas || !Art) return;
+    const cctx = canvas.getContext('2d');
+    cctx.imageSmoothingEnabled = false;
+    cctx.clearRect(0, 0, canvas.width, canvas.height);
+    const w = Data.getWeapon(weaponId);
+    const meta = Art.sprite('wpn_' + w.sprite);
+    const img = Art.images.sk_weapons;
+    if (meta && img) {
+      const fr = meta.frame;
+      const scale = Math.min(canvas.width / fr[2], canvas.height / fr[3]);
+      const dw = fr[2] * scale, dh = fr[3] * scale;
+      cctx.drawImage(img, fr[0], fr[1], fr[2], fr[3], (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
+    }
+  }
+
+  function refreshCurrencies() {
+    if (!Save || typeof document === 'undefined') return;
+    document.querySelectorAll('[data-sk-coins]').forEach(function (el) { el.textContent = Save.data.totalCoins; });
+    document.querySelectorAll('[data-sk-gems]').forEach(function (el) { el.textContent = Save.data.totalGems; });
+  }
+
+  /* ---------------- Quests (المهام اليومية) ---------------- */
+
+  const QUEST_POOL = [
+    { id: 'kills',  icon: '⚔', goal: 20, reward: { coins: 80 },  nameAr: 'اسقط 20 عدواً',       nameEn: 'Slay 20 enemies' },
+    { id: 'rooms',  icon: '🚪', goal: 4,  reward: { coins: 70 },  nameAr: 'امسح 4 غرف',          nameEn: 'Clear 4 rooms' },
+    { id: 'stages', icon: '🗺', goal: 2, reward: { gems: 4 },   nameAr: 'أكمل مرحلتين',        nameEn: 'Finish 2 stages' },
+    { id: 'boss',   icon: '👑', goal: 1,  reward: { gems: 6 },    nameAr: 'اقتل زعيماً',          nameEn: 'Defeat a boss' },
+    { id: 'coins',  icon: '◈', goal: 250, reward: { gems: 3 },    nameAr: 'اجمع 250 عملة',       nameEn: 'Collect 250 coins' },
+    { id: 'elites', icon: '💠', goal: 2,  reward: { coins: 120 }, nameAr: 'اقتل 2 من النخبة',    nameEn: 'Kill 2 elites' }
+  ];
+
+  function hashStr(str) {
+    let h = 0;
+    for (let i = 0; i < str.length; i++) { h = (h * 31 + str.charCodeAt(i)) | 0; }
+    return Math.abs(h);
+  }
+
+  function ensureQuests() {
+    if (!Save || !Daily) return Save && Save.data && Save.data.quests;
+    const today = Daily.dayKey();
+    const q = Save.data.quests;
+    if (q.day === today && q.list && q.list.length > 0) return q;
+    // Deterministic daily roll: 3 quests seeded by the day key
+    const seed = hashStr(today);
+    const pool = QUEST_POOL.slice();
+    const picked = [];
+    for (let i = 0; i < 3 && pool.length > 0; i++) {
+      const idx = (seed + i * 7919) % pool.length;
+      picked.push(Object.assign({}, pool.splice(idx, 1)[0], { progress: 0, claimed: false }));
+    }
+    Save.data.quests = { day: today, list: picked };
+    Save.save();
+    return Save.data.quests;
+  }
+
+  function questProgress(type, amount) {
+    if (!Save) return;
+    const q = ensureQuests();
+    if (!q || !q.list) return;
+    let changed = false;
+    q.list.forEach(function (item) {
+      if (item.id === type && !item.claimed && item.progress < item.goal) {
+        item.progress = Math.min(item.goal, item.progress + amount);
+        changed = true;
+      }
+    });
+    if (changed) Save.save();
+  }
+
+  function grantReward(reward) {
+    if (!reward) return;
+    if (reward.coins) Save.addCoins(reward.coins);
+    if (reward.gems) Save.addGems(reward.gems);
+    refreshCurrencies();
+  }
+
+  function rewardText(reward) {
+    if (reward.coins) return '+' + reward.coins + ' ◈';
+    return '+' + reward.gems + ' ◆';
+  }
+
+  function openQuests() {
+    ensureQuests();
+    const list = Save.data.quests.list || [];
+    const body = $('sk-quests-body');
+    body.innerHTML = list.map(function (item, i) {
+      const def = QUEST_POOL.find(function (d) { return d.id === item.id; }) || item;
+      const done = item.progress >= item.goal;
+      const pct = Math.min(100, Math.round((item.progress / item.goal) * 100));
+      const btn = item.claimed
+        ? '<button class="sk-btn-sm" disabled>' + tr('مُستلم', 'Claimed') + '</button>'
+        : done
+          ? '<button class="sk-btn-sm" data-quest="' + i + '">' + tr('استلم', 'Claim') + '</button>'
+          : '<button class="sk-btn-sm" disabled>' + item.progress + '/' + item.goal + '</button>';
+      return '<div class="sk-quest-row' + (done && !item.claimed ? ' ready' : '') + '">' +
+        '<span class="sk-quest-ico">' + def.icon + '</span>' +
+        '<div class="sk-quest-info"><b>' + esc(isAr() ? def.nameAr : def.nameEn) + '</b>' +
+        '<div class="sk-quest-bar"><i style="width:' + pct + '%"></i></div></div>' +
+        '<span class="sk-quest-reward">' + rewardText(def.reward) + '</span>' + btn + '</div>';
+    }).join('');
+    body.querySelectorAll('[data-quest]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        claimQuest(Number(btn.getAttribute('data-quest')));
+        openQuests();
+      });
+    });
+    openModal('sk-modal-quests');
+  }
+
+  function claimQuest(index) {
+    const list = Save.data.quests && Save.data.quests.list;
+    const item = list && list[index];
+    if (!item || item.claimed || item.progress < item.goal) return false;
+    item.claimed = true;
+    grantReward(item.reward);
+    Save.save();
+    toast(tr('مهمة مكتملة! ', 'Quest claimed! ') + rewardText(item.reward));
+    return true;
+  }
+
+  /* ---------------- Achievements (الإنجازات) ---------------- */
+
+  const ACHIEVEMENTS = [
+    { id: 'kills50',   stat: 'totalKills',     target: 50,   reward: { coins: 100 }, nameAr: 'صائد الوحوش',     nameEn: 'Monster Slayer' },
+    { id: 'kills250',  stat: 'totalKills',     target: 250,  reward: { gems: 10 },   nameAr: 'أسطورة القتل',    nameEn: 'Legend of Slaying' },
+    { id: 'runs10',    stat: 'totalRuns',      target: 10,   reward: { coins: 150 }, nameAr: 'مغامر مخلص',      nameEn: 'Devoted Adventurer' },
+    { id: 'boss1',     stat: 'bossKillsTotal', target: 1,    reward: { gems: 5 },    nameAr: 'قاتل الزعماء',    nameEn: 'Boss Slayer' },
+    { id: 'boss5',     stat: 'bossKillsTotal', target: 5,    reward: { gems: 15 },   nameAr: 'ساحق التاجان',    nameEn: 'Crown Crusher' },
+    { id: 'boss15',    stat: 'bossKillsTotal', target: 15,   reward: { gems: 30 },   nameAr: 'حاصد التاج',      nameEn: 'Crown Harvester' },
+    { id: 'win1',      stat: 'wins',           target: 1,    reward: { gems: 10 },   nameAr: 'بطل الجولة',      nameEn: 'Run Champion' },
+    { id: 'stages25',  stat: 'stagesCleared',  target: 25,   reward: { coins: 200 }, nameAr: 'فتّاح المراحل',   nameEn: 'Stage Breaker' },
+    { id: 'rooms100',  stat: 'roomsCleared',   target: 100,  reward: { gems: 12 },   nameAr: 'نظّاف الدنجن',     nameEn: 'Dungeon Sweeper' }
+  ];
+
+  function achievementValue(stat) {
+    const st = Save.data.stats || {};
+    if (stat === 'bossKillsTotal') return st.bossKillsTotal || 0;
+    return st[stat] || 0;
+  }
+
+  function openAchievements() {
+    const body = $('sk-ach-body');
+    const claimed = Save.data.achievements || [];
+    body.innerHTML = ACHIEVEMENTS.map(function (a, i) {
+      const val = achievementValue(a.stat);
+      const done = val >= a.target;
+      const isClaimed = claimed.indexOf(a.id) >= 0;
+      const pct = Math.min(100, Math.round((val / a.target) * 100));
+      const btn = isClaimed
+        ? '<button class="sk-btn-sm" disabled>' + tr('مُستلم', 'Claimed') + '</button>'
+        : done
+          ? '<button class="sk-btn-sm" data-ach="' + i + '">' + tr('استلم', 'Claim') + '</button>'
+          : '<button class="sk-btn-sm" disabled>' + val + '/' + a.target + '</button>';
+      return '<div class="sk-quest-row' + (done && !isClaimed ? ' ready' : '') + '">' +
+        '<span class="sk-quest-ico">🏆</span>' +
+        '<div class="sk-quest-info"><b>' + esc(isAr() ? a.nameAr : a.nameEn) + '</b>' +
+        '<div class="sk-quest-bar"><i style="width:' + pct + '%"></i></div></div>' +
+        '<span class="sk-quest-reward">' + rewardText(a.reward) + '</span>' + btn + '</div>';
+    }).join('');
+    body.querySelectorAll('[data-ach]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        claimAchievement(ACHIEVEMENTS[Number(btn.getAttribute('data-ach'))]);
+        openAchievements();
+      });
+    });
+    openModal('sk-modal-achievements');
+  }
+
+  function claimAchievement(a) {
+    if (!a) return false;
+    if (Save.data.achievements.indexOf(a.id) >= 0) return false;
+    if (achievementValue(a.stat) < a.target) return false;
+    Save.data.achievements.push(a.id);
+    grantReward(a.reward);
+    Save.save();
+    toast(tr('إنجاز جديد! ', 'Achievement! ') + rewardText(a.reward));
+    return true;
+  }
+
+  /* ---------------- Workshop (الورشة — ترقيات دائمة) ---------------- */
+
+  const WORKSHOP_KEYS = [
+    { k: 'maxHp',   icon: '❤', nameAr: 'أقصى صحة (+1)',  nameEn: 'Max HP (+1)' },
+    { k: 'armor',   icon: '🛡', nameAr: 'الدرع (+1)',      nameEn: 'Armor (+1)' },
+    { k: 'damage',  icon: '⚔', nameAr: 'الضرر (+8%)',     nameEn: 'Damage (+8%)' },
+    { k: 'energy',  icon: '★', nameAr: 'الطاقة (+20)',    nameEn: 'Energy (+20)' },
+    { k: 'crit',    icon: '✦', nameAr: 'الحرجة (+3%)',    nameEn: 'Crit Chance (+3%)' }
+  ];
+
+  function openWorkshop() {
+    const body = $('sk-wk-body');
+    body.innerHTML = '<p class="sk-hint">' + tr('ترقيات دائمة بعملات — تنطبق على كل الجولات', 'Permanent coin upgrades — apply to every run') + '</p>';
+    WORKSHOP_KEYS.forEach(function (u) {
+      const lv = Save.data.permanentUpgrades[u.k] || 0;
+      const cost = 50 + lv * 60;
+      const row = document.createElement('div');
+      row.className = 'sk-quest-row';
+      row.innerHTML = '<span class="sk-quest-ico">' + u.icon + '</span>' +
+        '<div class="sk-quest-info"><b>' + esc(tr(u.nameAr, u.nameEn)) + ' <small>Lv.' + lv + '/10</small></b></div>' +
+        '<span class="sk-quest-reward"></span>';
+      const btn = document.createElement('button');
+      btn.className = 'sk-btn-sm';
+      if (lv >= 10) {
+        btn.textContent = tr('الأقصى', 'MAX');
+        btn.disabled = true;
+      } else {
+        btn.textContent = tr('ترقية', 'Upgrade') + ' ' + cost + '◈';
+        btn.disabled = Save.data.totalCoins < cost;
+        btn.addEventListener('click', function () {
+          const cur = Save.data.permanentUpgrades[u.k] || 0;
+          if (cur >= 10) return;
+          if (!Save.spendCoins(50 + cur * 60)) return;
+          Save.data.permanentUpgrades[u.k] = cur + 1;
+          Save.save();
+          refreshCurrencies();
+          toast(tr('تم الترقية!', 'Upgraded!'));
+          openWorkshop();
+        });
+      }
+      row.appendChild(btn);
+      body.appendChild(row);
+    });
+    openModal('sk-modal-workshop');
+  }
+
+  /* ---------------- New Shop (المتجر الجديد) ---------------- */
+
+  let shopTab = 'weapons';
+
+  function setShopTab(tab) {
+    shopTab = tab;
+    document.querySelectorAll('#sk-modal-shop .sk-shop-tab').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-tab') === tab);
+    });
+    document.querySelectorAll('#sk-modal-shop .sk-shop-pane').forEach(function (p) {
+      p.classList.toggle('active', p.id === 'sk-shop-' + tab);
+    });
+    if (tab === 'weapons') renderShopWeapons();
+    else if (tab === 'skins') renderShopSkins();
+    else if (tab === 'heroes') renderShopHeroes();
+    else if (tab === 'daily') renderShopDaily();
+  }
+
+  function openShop(tab) {
+    ensureQuests();
+    refreshCurrencies();
+    openModal('sk-modal-shop');
+    setShopTab(tab || 'weapons');
+  }
+
+  /* --- Weapons tab --- */
+  function weaponPriceText(w) {
+    const p = Data.WEAPON_PRICES[w.rarity];
+    if (!p) return '';
+    return p.coins ? p.coins + ' ◈' : p.gems + ' ◆';
+  }
+
+  function renderShopWeapons() {
+    const owned = Save.data.unlockedWeapons;
+    const lo = Save.data.loadout;
+    const pane = $('sk-shop-weapons');
+    if (!pane) return;
+    pane.innerHTML = '<p id="sk-shop-loadout" class="sk-hint"></p><div class="sk-item-grid"></div>';
+    const grid = pane.querySelector('.sk-item-grid');
+    grid.innerHTML = Data.WEAPONS.map(function (w) {
+      const rar = Data.RARITIES[w.rarity];
+      const has = owned.indexOf(w.id) >= 0;
+      const catIcon = w.category === 'melee' ? '🗡' : w.category === 'magic' ? '✨' : '🔫';
+      const statLine = 'DMG ' + w.damage + ' · ' + (w.rate ? (Math.round((1 / w.rate) * 10) / 10) + '/s' : '') + (w.energy ? ' · ' + w.energy + '⚡' : '');
+      let actions;
+      if (!has) {
+        actions = '<button class="sk-btn-sm" data-buyw="' + w.id + '">' + weaponPriceText(w) + '</button>';
+      } else {
+        const eq0 = lo.slot0 === w.id, eq1 = lo.slot1 === w.id;
+        actions =
+          '<button class="sk-btn-sm' + (eq0 ? ' equipped' : '') + '" data-eqw="0-' + w.id + '">' + tr('سلاح 1', 'Slot 1') + '</button>' +
+          '<button class="sk-btn-sm' + (eq1 ? ' equipped' : '') + '" data-eqw="1-' + w.id + '">' + tr('سلاح 2', 'Slot 2') + '</button>';
+      }
+      return '<div class="sk-item-card" style="border-color:' + rar.color + '">' +
+        '<canvas width="44" height="30" data-wicon="' + w.id + '"></canvas>' +
+        '<div class="sk-item-info"><b style="color:' + rar.color + '">' + esc(tr(w.nameAr, w.name)) + '</b>' +
+        '<small>' + catIcon + ' ' + esc(rar[isAr() ? 'nameAr' : 'name']) + ' · ' + statLine + '</small></div>' +
+        '<div class="sk-item-actions">' + actions + '</div></div>';
+    }).join('');
+
+    grid.querySelectorAll('canvas[data-wicon]').forEach(function (c) { drawWeaponIcon(c, c.getAttribute('data-wicon')); });
+    grid.querySelectorAll('[data-buyw]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const w = Data.getWeapon(btn.getAttribute('data-buyw'));
+        const p = Data.WEAPON_PRICES[w.rarity];
+        const ok = p.coins ? Save.spendCoins(p.coins) : Save.spendGems(p.gems);
+        if (!ok) { toast(tr('الرصيد غير كافٍ', 'Not enough balance')); return; }
+        Save.unlockWeapon(w.id);
+        toast(tr('تم شراء ', 'Purchased ') + tr(w.nameAr, w.name));
+        refreshCurrencies();
+        renderShopWeapons();
+      });
+    });
+    grid.querySelectorAll('[data-eqw]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const parts = btn.getAttribute('data-eqw').split('-');
+        const slot = Number(parts[0]);
+        const wid = parts.slice(1).join('-');
+        const lo2 = Save.data.loadout;
+        const cur = slot === 0 ? lo2.slot0 : lo2.slot1;
+        Save.setLoadoutSlot(slot, cur === wid ? null : wid); // toggle
+        renderShopWeapons();
+      });
+    });
+    const note = $('sk-shop-loadout');
+    if (note) {
+      const w0 = Data.getWeapon(lo.slot0 || Data.getHero(Save.data.selectedHero).startWeapon);
+      const w1 = Data.getWeapon(lo.slot1 || Data.getHero(Save.data.selectedHero).secondWeapon);
+      note.textContent = tr('التجهيز الحالي: ', 'Current loadout: ') + tr(w0.nameAr, w0.name) + ' + ' + tr(w1.nameAr, w1.name);
+    }
+  }
+
+  /* --- Skins tab --- */
+  function renderShopSkins() {
+    const pane = $('sk-shop-skins');
+    if (!pane) return;
+    pane.innerHTML = '<div class="sk-skin-grid"></div>';
+    const grid = pane.querySelector('.sk-skin-grid');
+    grid.innerHTML = Data.SKINS.map(function (sk) {
+      const key = sk.heroId + '_' + sk.id;
+      const owned = Save.data.ownedSkins.indexOf(key) >= 0;
+      const selected = Save.data.selectedSkin[sk.heroId] === sk.id;
+      const hero = Data.getHero(sk.heroId);
+      const btn = !owned
+        ? '<button class="sk-btn-sm" data-buys="' + key + '">' + sk.price + ' ◆</button>'
+        : selected
+          ? '<button class="sk-btn-sm equipped" data-unsets="' + sk.heroId + '">' + tr('مُجهّز', 'Equipped') + '</button>'
+          : '<button class="sk-btn-sm" data-sets="' + key + '">' + tr('تجهيز', 'Equip') + '</button>';
+      return '<div class="sk-skin-card' + (selected ? ' selected' : '') + '">' +
+        '<canvas width="56" height="56" data-skinicon="' + key + '"></canvas>' +
+        '<b>' + esc(tr(sk.nameAr, sk.name)) + '</b>' +
+        '<small>' + esc(tr(hero.nameAr, hero.name)) + '</small>' +
+        btn + '</div>';
+    }).join('');
+    grid.querySelectorAll('canvas[data-skinicon]').forEach(function (c) {
+      const parts = c.getAttribute('data-skinicon').split('_');
+      drawHeroPortrait(c, parts[0], parts[1]);
+    });
+    grid.querySelectorAll('[data-buys]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const parts = btn.getAttribute('data-buys').split('_');
+        const sk = Data.SKINS.find(function (x) { return x.heroId === parts[0] && x.id === parts[1]; });
+        if (!sk) return;
+        if (!Save.unlockSkin(sk.heroId, sk.id, sk.price)) { toast(tr('الجواهر غير كافية', 'Not enough gems')); return; }
+        toast(tr('سكن جديد!', 'New skin!'));
+        refreshCurrencies();
+        renderShopSkins();
+      });
+    });
+    grid.querySelectorAll('[data-sets]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const parts = btn.getAttribute('data-sets').split('_');
+        Save.selectSkin(parts[0], parts[1]);
+        renderShopSkins();
+      });
+    });
+    grid.querySelectorAll('[data-unsets]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        Save.selectSkin(btn.getAttribute('data-unsets'), null);
+        renderShopSkins();
+      });
+    });
+  }
+
+  /* --- Heroes tab --- */
+  function renderShopHeroes() {
+    const pane = $('sk-shop-heroes');
+    if (!pane) return;
+    pane.innerHTML = '<div class="sk-skin-grid"></div>';
+    const grid = pane.querySelector('.sk-skin-grid');
+    grid.innerHTML = Data.HEROES.map(function (h) {
+      const owned = Save.data.characterUnlocks.indexOf(h.id) >= 0;
+      const sel = Save.data.selectedHero === h.id;
+      const btn = sel
+        ? '<button class="sk-btn-sm equipped" disabled>' + tr('مُختار', 'Selected') + '</button>'
+        : owned
+          ? '<button class="sk-btn-sm" data-selh="' + h.id + '">' + tr('اختيار', 'Select') + '</button>'
+          : '<button class="sk-btn-sm" data-buyh="' + h.id + '">' + h.unlockCost + ' ◈</button>';
+      return '<div class="sk-skin-card' + (sel ? ' selected' : '') + '">' +
+        '<canvas width="56" height="56" data-heroface="' + h.id + '"></canvas>' +
+        '<b>' + esc(tr(h.nameAr, h.name)) + '</b>' +
+        '<small>❤' + h.hp + ' 🛡' + h.armor + ' ★' + h.energy + '</small>' +
+        '<small class="sk-skill-line">' + esc(tr(h.skillNameAr, h.skillName)) + '</small>' +
+        btn + '</div>';
+    }).join('');
+    grid.querySelectorAll('canvas[data-heroface]').forEach(function (c) { drawHeroPortrait(c, c.getAttribute('data-heroface'), Save.data.selectedSkin[c.getAttribute('data-heroface')]); });
+    grid.querySelectorAll('[data-selh]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        Save.data.selectedHero = btn.getAttribute('data-selh');
+        Save.save();
+        if (DL.SKGameAPI && DL.SKGameAPI.onHeroChanged) DL.SKGameAPI.onHeroChanged();
+        renderShopHeroes();
+      });
+    });
+    grid.querySelectorAll('[data-buyh]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const h = Data.getHero(btn.getAttribute('data-buyh'));
+        if (!Save.unlockHero(h.id, h.unlockCost)) { toast(tr('العملات غير كافية', 'Not enough coins')); return; }
+        Save.data.selectedHero = h.id;
+        Save.save();
+        if (DL.SKGameAPI && DL.SKGameAPI.onHeroChanged) DL.SKGameAPI.onHeroChanged();
+        refreshCurrencies();
+        renderShopHeroes();
+      });
+    });
+  }
+
+  /* --- Daily tab (التسجيل اليومي + الصندوق المجاني) --- */
+  function renderShopDaily() {
+    if (!Daily) return;
+    const track = $('sk-shop-daily-track');
+    const info = Daily.streakInfo();
+    const todayIdx = info.claimedToday ? ((info.day - 1 + 7) % 7) : (info.day - 1);
+    track.innerHTML = Daily.REWARDS.map(function (r, i) {
+      const isToday = i === todayIdx;
+      const past = i < todayIdx || info.claimedToday;
+      return '<div class="sk-day-cell' + (isToday ? ' today' : '') + (past ? ' past' : '') + '">' +
+        '<small>' + tr('يوم', 'Day') + ' ' + r.day + '</small>' +
+        '<b>' + (r.currency === 'gems' ? r.amount + ' ◆' : r.amount + ' ◈') + '</b></div>';
+    }).join('');
+
+    const claimBtn = $('sk-btn-claim-daily');
+    const claimNote = $('sk-shop-daily-note');
+    claimBtn.disabled = info.claimedToday;
+    claimBtn.textContent = info.claimedToday
+      ? tr('استلمت مكافأة اليوم ✓', "Today's reward claimed ✓")
+      : tr('استلم مكافأة اليوم', 'Claim daily reward');
+    claimNote.textContent = info.broken
+      ? tr('انقطعت السلسلة — تبدأ من جديد!', 'Streak broken — starting over!')
+      : tr('سلسلة متواصلة: ', 'Current streak: ') + (info.streak || 0);
+
+    const box = Daily.boxInfo();
+    const boxBtn = $('sk-btn-open-freebox');
+    const boxCd = $('sk-shop-freebox-cd');
+    if (box.available) {
+      boxBtn.disabled = false;
+      boxBtn.textContent = tr('افتح الصندوق المجاني', 'Open free chest');
+      boxCd.textContent = tr('الصندوق جاهز!', 'Chest ready!');
+    } else {
+      boxBtn.disabled = true;
+      const left = box.msLeft;
+      const h = Math.floor(left / 3600000);
+      const m = Math.floor((left % 3600000) / 60000);
+      const s = Math.floor((left % 60000) / 1000);
+      boxCd.textContent = tr('الصندوق القادم بعد ', 'Next chest in ') + h + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+      boxBtn.textContent = tr('الصندوق المجاني', 'Free chest');
+    }
+  }
+
+  /* ---------------- Training tutorial (التدريب + زر التخطي) ---------------- */
+
+  const TUTORIAL_STEPS = [
+    { id: 'move',  event: 'input-move',  icon: '🕹', textAr: 'حرّك البطل بعصا التحكم أو بأزرار WASD', textEn: 'Move with the joystick or WASD' },
+    { id: 'fire',  event: 'input-fire',  icon: '●', textAr: 'اضغط زر الهجوم للإطلاق — التصويب تلقائي', textEn: 'Press attack to shoot — auto-aim helps' },
+    { id: 'skill', event: 'input-skill', icon: '★', textAr: 'جرّب مهارتك الخاصة', textEn: 'Try your hero skill' },
+    { id: 'swap',  event: 'input-swap',  icon: '⇄', textAr: 'بدّل بين سلاحيك بزر Q', textEn: 'Swap weapons with Q' },
+    { id: 'door',  event: 'roomEnter',   icon: '🚪', textAr: 'اتجه للباب المفتوح للانتقال للغرفة التالية', textEn: 'Walk to an open door to move on' }
+  ];
+
+  let tutorialActive = false;
+  let tutorialStep = 0;
+  let tutorialPrevInput = null;
+
+  function startTutorial(force) {
+    if (!Save) return;
+    if (Save.data.tutorialDone && !force) return;
+    tutorialActive = true;
+    tutorialStep = 0;
+    renderTutorial();
+    openModal('sk-tutorial');
+  }
+
+  function renderTutorial() {
+    const body = $('sk-tutorial-body');
+    if (!body) return;
+    const step = TUTORIAL_STEPS[tutorialStep];
+    if (!step) return;
+    body.innerHTML =
+      '<div class="sk-tut-steps">' + TUTORIAL_STEPS.map(function (s, i) {
+        return '<i class="' + (i < tutorialStep ? 'done' : i === tutorialStep ? 'now' : '') + '"></i>';
+      }).join('') + '</div>' +
+      '<span class="sk-tut-ico">' + step.icon + '</span>' +
+      '<b>' + esc(tr(step.textAr, step.textEn)) + '</b>';
+  }
+
+  function advanceTutorial() {
+    tutorialStep++;
+    if (tutorialStep >= TUTORIAL_STEPS.length) {
+      endTutorial(true);
+      return;
+    }
+    renderTutorial();
+  }
+
+  function endTutorial(completed) {
+    if (!tutorialActive) return;
+    tutorialActive = false;
+    closeModal('sk-tutorial');
+    if (Save) Save.markTutorialDone();
+    if (completed) toast(tr('اكتمل التدريب — حظاً موفقاً!', 'Training complete — good luck!'));
+  }
+
+  function skipTutorial() {
+    endTutorial(false);
+    toast(tr('تم تخطي التدريب', 'Training skipped'));
+  }
+
+  function tickTutorial(input) {
+    if (!tutorialActive || !input) return;
+    const step = TUTORIAL_STEPS[tutorialStep];
+    if (!step) return;
+    const prev = tutorialPrevInput || {};
+    let done = false;
+    if (step.id === 'move') done = Math.abs(input.moveX) + Math.abs(input.moveY) > 0.3;
+    else if (step.id === 'fire') done = !!input.fire;
+    else if (step.id === 'skill') done = !!input.skill && !prev.skill;
+    else if (step.id === 'swap') done = !!input.swap && !prev.swap;
+    else if (step.id === 'door') done = false; // advanced via bus event
+    if (done) advanceTutorial();
+    tutorialPrevInput = { skill: !!input.skill, swap: !!input.swap };
+  }
+
+  function tutorialBusEvent(name) {
+    if (!tutorialActive) return;
+    const step = TUTORIAL_STEPS[tutorialStep];
+    if (step && step.event === name) advanceTutorial();
+  }
+
+  /* ---------------- boot ---------------- */
+
+  function bindStaticButtons() {
+    const on = function (id, fn) { const el = $(id); if (el) el.addEventListener('click', fn); };
+
+    // Shop tabs
+    document.querySelectorAll('#sk-modal-shop .sk-shop-tab').forEach(function (b) {
+      b.addEventListener('click', function () { setShopTab(b.getAttribute('data-tab')); });
+    });
+    on('sk-btn-shop-close', function () { closeModal('sk-modal-shop'); });
+    on('sk-btn-claim-daily', function () {
+      const res = Daily.claim();
+      if (res && res.ok) {
+        toast(tr('مكافأة اليوم: ', "Today's reward: ") + (res.reward.currency === 'gems' ? res.reward.amount + ' ◆' : res.reward.amount + ' ◈'));
+        refreshCurrencies();
+        renderShopDaily();
+      }
+    });
+    on('sk-btn-open-freebox', function () {
+      if (!Daily.boxAvailable()) return;
+      const res = Daily.openBox();
+      if (res && res.ok) {
+        toast(tr('الصندوق: ', 'Chest: ') + '+' + res.coins + ' ◈' + (res.gems ? ' +' + res.gems + ' ◆' : ''));
+        refreshCurrencies();
+        renderShopDaily();
+      }
+    });
+
+    on('sk-btn-quests-close', function () { closeModal('sk-modal-quests'); });
+    on('sk-btn-ach-close', function () { closeModal('sk-modal-achievements'); });
+    on('sk-btn-wk-close', function () { closeModal('sk-modal-workshop'); });
+    on('sk-btn-tutorial-skip', skipTutorial);
+  }
+
+  /* ---------------- exported API ---------------- */
+
+  const SKUI = {
+    openShop: openShop,
+    openQuests: openQuests,
+    openAchievements: openAchievements,
+    openWorkshop: openWorkshop,
+    ensureQuests: ensureQuests,
+    progress: questProgress,
+    claimQuest: claimQuest,
+    claimAchievement: claimAchievement,
+    tutorialBusEvent: tutorialBusEvent,
+    refreshCurrencies: refreshCurrencies,
+    toast: toast,
+    startTutorial: startTutorial,
+    skipTutorial: skipTutorial,
+    tick: tickTutorial,
+    bind: bindStaticButtons,
+    drawHeroPortrait: drawHeroPortrait,
+    QUEST_POOL: QUEST_POOL,
+    ACHIEVEMENTS: ACHIEVEMENTS
+  };
+
+  if (typeof module === 'object' && module.exports) {
+    module.exports = { SKUI };
+  } else {
+    root.DL = root.DL || {};
+    root.DL.SKUI = SKUI;
+  }
+})(typeof window !== 'undefined' ? window : globalThis);

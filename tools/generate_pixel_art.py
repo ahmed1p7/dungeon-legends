@@ -258,6 +258,43 @@ HERO_SPECS = {
     'engineer':  dict(head='#f5b83d', body='#d47f2a', accent='#5ce1ff', face='goggles', hat='helmet_eng', boot='#3e2d24'),
 }
 
+# Hero skins — palette-swapped variants drawn as extra sheet rows.
+# Sprite key: hero_<heroId>_<skinId>
+HERO_SKIN_SPECS = {
+    'knight': [
+        ('crimson', dict(head='#f0d0d0', body='#b8323f', accent='#ffd54f', face='visor', eye='#ff8a80', hat='plume', cape='#3a96ff')),
+        ('jade',    dict(head='#d0f0dc', body='#2ea86e', accent='#ffe169', face='visor', eye='#a8ff60', hat='plume', cape='#1f5e46')),
+    ],
+    'rogue': [
+        ('shadow',  dict(head='#1c2230', body='#2b3450', accent='#5ce1ff', face='open', eye='#a8f0ff', hat='hood', cape='#3d2875', blush=True)),
+        ('gilded',  dict(head='#3d2f18', body='#8a6a2f', accent='#ffd54f', face='open', eye='#ffe082', hat='hood', cape='#b8860b', blush=True)),
+    ],
+    'wizard': [
+        ('frost',   dict(head='#2a4a7a', body='#4f8ad6', accent='#d8f0ff', face='open', eye='#a8f0ff', hat='wizard', cape='#1f3d66')),
+        ('ember',   dict(head='#7a2a1e', body='#d65a3a', accent='#ffcf4f', face='open', eye='#ffab40', hat='wizard', cape='#5e1a0c')),
+    ],
+    'assassin': [
+        ('venom',   dict(head='#1e2a1c', body='#3a5230', accent='#a5ff73', face='mask', eye='#c8ff8a', hat='assassin', cape='#2e7d32')),
+        ('royal',   dict(head='#2a1e40', body='#4f3a7a', accent='#ce93d8', face='mask', eye='#e040fb', hat='assassin', cape='#9c27b0')),
+    ],
+    'elf': [
+        ('moon',    dict(head='#d0d8f0', body='#5c6bc0', accent='#b3e5fc', face='open', eye='#29513c', hat='elf', cape='#3949ab', blush=True)),
+        ('sunset',  dict(head='#f0b890', body='#e5734f', accent='#ffd180', face='open', eye='#6e3b1e', hat='elf', cape='#bf360c', blush=True)),
+    ],
+    'priestess': [
+        ('dawn',    dict(head='#f7d0c0', body='#ffd8b0', accent='#ff9e80', face='open', eye='#c85c3a', hat='halo', cape='#ff8a65', blush=True)),
+        ('twilight', dict(head='#c8b8f0', body='#e0d4ff', accent='#9c6eff', face='open', eye='#5a3ea8', hat='halo', cape='#7986cb', blush=True)),
+    ],
+    'berserker': [
+        ('obsidian', dict(head='#26262e', body='#4a4a58', accent='#ff5252', face='open', eye='#ff8a80', hat='horns', cape='#181820', boot='#1a1a22')),
+        ('goldhide', dict(head='#8a5a1e', body='#c88a2e', accent='#fff59d', face='open', eye='#ffea61', hat='horns', cape='#5e3a0c', boot='#3d2b12')),
+    ],
+    'engineer': [
+        ('toxic',   dict(head='#a8c84f', body='#7a9e2e', accent='#ffea00', face='goggles', hat='helmet_eng', boot='#2b3618')),
+        ('arctic',  dict(head='#e0e8f0', body='#9fb3c8', accent='#42f5ff', face='goggles', hat='helmet_eng', boot='#3d4b5c')),
+    ],
+}
+
 NPC_SPECS = {
     'blacksmith':     dict(head='#7d4f38', body='#523328', accent='#ff7043', face='open', eye='#181422', hat='blacksmith', beard=True),
     'merchant':       dict(head='#4c6b9c', body='#f5b83d', accent='#ffd54f', face='open', eye='#181422', hat='merchant', beard=True),
@@ -856,6 +893,29 @@ def make_weapon(kind):
         rect(d, 4, 7, 19, 9, wood)
         rect(d, 13, 2, 16, 13, steel)
         rect(d, 19, 7, 22, 8, hex_c('#ffd54f'))
+    elif kind == 'scythe':
+        rect(d, 3, 8, 17, 10, hex_c('#3d2b20'))
+        rect(d, 15, 2, 17, 9, hex_c('#3d2b20'))
+        rect(d, 15, 2, 22, 4, steel)
+        rect(d, 19, 4, 23, 7, shade(steel, 1.1))
+        px(d, 23, 4, WHITE)
+        rect(d, 13, 6, 16, 12, gold)
+    elif kind == 'trident':
+        rect(d, 2, 7, 15, 9, hex_c('#2f6e5e'))
+        rect(d, 15, 4, 17, 12, steel)
+        rect(d, 17, 3, 19, 12, steel)
+        rect(d, 20, 2, 22, 13, steel)
+        px(d, 21, 1, WHITE)
+        px(d, 18, 2, WHITE)
+        rect(d, 15, 12, 17, 14, gold)
+    elif kind == 'chakram':
+        oval(d, 6, 2, 20, 15, steel)
+        oval(d, 10, 5, 16, 12, TRANS)
+        oval(d, 11, 6, 15, 11, hex_c('#5ce1ff'))
+        rect(d, 12, 1, 13, 4, steel)
+        rect(d, 12, 13, 13, 16, steel)
+        rect(d, 5, 8, 8, 9, steel)
+        rect(d, 18, 8, 21, 9, steel)
     else:
         gem_colors = {
             'fire_staff': '#ff6430', 'ice_staff': '#6ee7ff', 'lightning_staff': '#ffea00',
@@ -872,6 +932,7 @@ WEAPON_LIST = [
     'sword', 'greatsword', 'dagger', 'spear', 'hammer', 'katana', 'dual_blades',
     'pistol', 'rifle', 'shotgun', 'sniper', 'smg', 'rocket', 'laser', 'bow', 'crossbow',
     'fire_staff', 'ice_staff', 'lightning_staff', 'poison_staff', 'summon_staff', 'void_staff', 'holy_orb',
+    'scythe', 'trident', 'chakram',
 ]
 
 
@@ -1037,7 +1098,7 @@ def build_all():
     manifest = {'sheets': {}, 'sprites': {}}
 
     # 1. Heroes + NPCs + turret + pets
-    total_rows = len(HERO_SPECS) + len(NPC_SPECS) + 1
+    total_rows = len(HERO_SPECS) + sum(len(v) for v in HERO_SKIN_SPECS.values()) + len(NPC_SPECS) + 1
     hero_sheet = Image.new('RGBA', (32 * 4, 32 * total_rows), TRANS)
     row = 0
     for hid, spec in HERO_SPECS.items():
@@ -1047,6 +1108,18 @@ def build_all():
             frames.append([f * 32, row * 32, 32, 32])
         manifest['sprites']['hero_' + hid] = {'sheet': 'sk_heroes', 'frames': frames, 'w': 32, 'h': 32}
         row += 1
+
+    # Hero skins (palette-swapped variants, 4 frames each)
+    for hid, skins in HERO_SKIN_SPECS.items():
+        for skin_id, overrides in skins:
+            spec = dict(HERO_SPECS[hid])
+            spec.update(overrides)
+            frames = []
+            for f in range(4):
+                hero_sheet.paste(make_chibi_hero(spec, f), (f * 32, row * 32))
+                frames.append([f * 32, row * 32, 32, 32])
+            manifest['sprites']['hero_' + hid + '_' + skin_id] = {'sheet': 'sk_heroes', 'frames': frames, 'w': 32, 'h': 32}
+            row += 1
 
     for nid, spec in NPC_SPECS.items():
         frames = []
@@ -1111,7 +1184,7 @@ def build_all():
     manifest['sheets']['sk_tiles'] = 'assets/pixel/sheets/sk_tiles.png'
 
     # 5. Weapons
-    wp_sheet = Image.new('RGBA', (24 * 6, 16 * 4), TRANS)
+    wp_sheet = Image.new('RGBA', (24 * 6, 16 * ((len(WEAPON_LIST) + 5) // 6)), TRANS)
     for i, wid in enumerate(WEAPON_LIST):
         c, r = i % 6, i // 6
         wp_sheet.paste(make_weapon(wid), (c * 24, r * 16))

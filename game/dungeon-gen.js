@@ -180,9 +180,10 @@
       function free(tx, ty) {
         if (tx <= 1 || ty <= 1 || tx >= r.cols - 2 || ty >= r.rows - 2) return false;
         if (Math.abs(tx - cMid) <= 1 && Math.abs(ty - rMid) <= 1) return false; // center clear
-        // keep door lanes clear
-        if ((ty <= 1 || ty >= r.rows - 2) && Math.abs(tx - cMid) <= 1) return false;
-        if ((tx <= 1 || tx >= r.cols - 2) && Math.abs(ty - rMid) <= 1) return false;
+        // keep the full door lanes clear (N/S lane = cols cMid-1..cMid, W/E lane = rows rMid-1..rMid)
+        // so the player can always walk straight from the center through any door
+        if (tx === cMid - 1 || tx === cMid) return false;
+        if (ty === rMid - 1 || ty === rMid) return false;
         return !obs.some(function (o) { return o.tx === tx && o.ty === ty; });
       }
       function add(tx, ty, kind) { if (free(tx, ty)) obs.push({ tx: tx, ty: ty, kind: kind, alive: true }); }

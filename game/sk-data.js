@@ -133,7 +133,19 @@
     { id: 'poison_staff', name: 'Poison Staff', nameAr: 'عصا السم', category: 'magic', sprite: 'poison_staff', rarity: 'rare', damage: 6, energy: 3, rate: 0.42, speed: 8.5, pellets: 2, spread: 0.20, dot: 3, crit: 0.08, color: '#7ef059' },
     { id: 'summon_staff', name: 'Summon Staff', nameAr: 'عصا الاستدعاء', category: 'magic', sprite: 'summon_staff', rarity: 'epic', damage: 8, energy: 6, rate: 0.90, speed: 8, pellets: 1, spread: 0.0, summon: true, crit: 0.10, color: '#ce93d8' },
     { id: 'void_staff', name: 'Void Staff', nameAr: 'عصا الفراغ', category: 'magic', sprite: 'void_staff', rarity: 'epic', damage: 9, energy: 4, rate: 0.56, speed: 7.5, pellets: 1, spread: 0.0, pull: 90, crit: 0.16, color: '#b388ff' },
-    { id: 'holy_orb', name: 'Holy Orb', nameAr: 'الكرة المقدسة', category: 'magic', sprite: 'holy_orb', rarity: 'rare', damage: 8, energy: 2, rate: 0.36, speed: 10, pellets: 1, spread: 0.04, healOnCrit: true, crit: 0.16, color: '#ffe66d' }
+    { id: 'holy_orb', name: 'Holy Orb', nameAr: 'الكرة المقدسة', category: 'magic', sprite: 'holy_orb', rarity: 'rare', damage: 8, energy: 2, rate: 0.36, speed: 10, pellets: 1, spread: 0.04, healOnCrit: true, crit: 0.16, color: '#ffe66d' },
+
+    // EXPANSION (v2.1) — 10 additional weapons
+    { id: 'reaper_scythe', name: 'Reaper Scythe', nameAr: 'منجل الحاصد', category: 'melee', sprite: 'scythe', rarity: 'epic', damage: 22, energy: 1, rate: 0.55, range: 78, arc: 2.6, knockback: 14, crit: 0.20, lifesteal: true, color: '#b388ff' },
+    { id: 'tide_trident', name: 'Tide Trident', nameAr: 'رمح المد', category: 'melee', sprite: 'trident', rarity: 'rare', damage: 15, energy: 0, rate: 0.34, range: 92, arc: 0.7, knockback: 12, crit: 0.16, slow: 0.4, linear: true, color: '#4fc3f7' },
+    { id: 'storm_chakram', name: 'Storm Chakram', nameAr: 'قرص العاصفة', category: 'melee', sprite: 'chakram', rarity: 'epic', damage: 12, energy: 1, rate: 0.22, range: 60, arc: 6.28, knockback: 7, crit: 0.26, aoe: 56, color: '#5ce1ff' },
+    { id: 'rune_greatblade', name: 'Rune Greatblade', nameAr: 'نصل الرّون', category: 'melee', sprite: 'greatsword', rarity: 'legendary', damage: 32, energy: 2, rate: 0.72, range: 86, arc: 3.2, knockback: 22, crit: 0.20, fireWave: true, color: '#ce93d8' },
+    { id: 'marksman_dmr', name: 'Marksman DMR', nameAr: 'بندقية القناص الثقيلة', category: 'ranged', sprite: 'rifle', rarity: 'epic', damage: 15, energy: 2, rate: 0.48, speed: 14, pellets: 1, spread: 0.02, pierce: true, crit: 0.28, color: '#ffd780' },
+    { id: 'twin_smg', name: 'Twin SMG', nameAr: 'رشاش مزدوج', category: 'ranged', sprite: 'smg', rarity: 'rare', damage: 5, energy: 1, rate: 0.09, speed: 10, pellets: 1, spread: 0.18, crit: 0.10, color: '#ffe082' },
+    { id: 'flare_launcher', name: 'Flare Launcher', nameAr: 'قاذف الشهب', category: 'ranged', sprite: 'rocket', rarity: 'legendary', damage: 42, energy: 6, rate: 0.88, speed: 8.5, pellets: 1, spread: 0.02, explosive: 104, crit: 0.18, color: '#ffab40' },
+    { id: 'plasma_lancer', name: 'Plasma Lancer', nameAr: 'رماح البلازما', category: 'ranged', sprite: 'laser', rarity: 'epic', damage: 7, energy: 2, rate: 0.11, speed: 17, pellets: 1, spread: 0.02, laser: true, pierce: true, crit: 0.16, color: '#ff80ab' },
+    { id: 'venom_mist_staff', name: 'Venom Mist Staff', nameAr: 'عصا ضباب السم', category: 'magic', sprite: 'poison_staff', rarity: 'epic', damage: 9, energy: 4, rate: 0.40, speed: 8, pellets: 4, spread: 0.34, dot: 4, crit: 0.12, color: '#a5ff73' },
+    { id: 'astral_orb', name: 'Astral Orb', nameAr: 'كرة النجوم', category: 'magic', sprite: 'holy_orb', rarity: 'legendary', damage: 14, energy: 3, rate: 0.34, speed: 11, pellets: 2, spread: 0.10, chain: 3, healOnCrit: true, crit: 0.22, color: '#b3e5fc' }
   ];
 
   /* 15 enemies across 3 worlds — 5 archetypes each (melee rusher / shooter / dasher / bomber / summoner).
@@ -192,6 +204,35 @@
     { id: 'magnet',     name: 'Coin Magnet',       nameAr: 'مغناطيس العملات',      icon: '◎' }
   ];
 
+  /* Hero skins — palette-swapped sprite variants (sprite: hero_<heroId>_<skinId>).
+     Purchased with gems earned from bosses, victories and missions. */
+  const SK_SKINS = [
+    { id: 'crimson',   heroId: 'knight',    name: 'Crimson Knight',    nameAr: 'الفارس القرمزي',   price: 40 },
+    { id: 'jade',      heroId: 'knight',    name: 'Jade Knight',       nameAr: 'فارس اليشم',       price: 60 },
+    { id: 'shadow',    heroId: 'rogue',     name: 'Shadow Rogue',      nameAr: 'مارق الظل',        price: 40 },
+    { id: 'gilded',    heroId: 'rogue',     name: 'Gilded Rogue',      nameAr: 'المارق المذهّب',   price: 60 },
+    { id: 'frost',     heroId: 'wizard',    name: 'Frost Wizard',      nameAr: 'ساحر الصقيع',      price: 40 },
+    { id: 'ember',     heroId: 'wizard',    name: 'Ember Wizard',      nameAr: 'ساحر الجمر',       price: 60 },
+    { id: 'venom',     heroId: 'assassin',  name: 'Venom Assassin',    nameAr: 'قاتل السم',        price: 40 },
+    { id: 'royal',     heroId: 'assassin',  name: 'Royal Assassin',    nameAr: 'القاتل الملكي',    price: 60 },
+    { id: 'moon',      heroId: 'elf',       name: 'Moonlight Elf',     nameAr: 'آلف ضوء القمر',    price: 40 },
+    { id: 'sunset',    heroId: 'elf',       name: 'Sunset Elf',        nameAr: 'آلف الغروب',       price: 60 },
+    { id: 'dawn',      heroId: 'priestess', name: 'Dawn Priestess',    nameAr: 'كاهنة الفجر',      price: 40 },
+    { id: 'twilight',  heroId: 'priestess', name: 'Twilight Priestess', nameAr: 'كاهنة الشفق',     price: 60 },
+    { id: 'obsidian',  heroId: 'berserker', name: 'Obsidian Berserker', nameAr: 'الهائج الحجري',   price: 40 },
+    { id: 'goldhide',  heroId: 'berserker', name: 'Golden Berserker',  nameAr: 'الهائج الذهبي',    price: 60 },
+    { id: 'toxic',     heroId: 'engineer',  name: 'Toxic Engineer',    nameAr: 'المهندس السام',    price: 40 },
+    { id: 'arctic',    heroId: 'engineer',  name: 'Arctic Engineer',   nameAr: 'مهندس القطب',      price: 60 }
+  ];
+
+  /* Shop pricing — both currencies are earned purely from gameplay */
+  const WEAPON_PRICES = {
+    common:    { coins: 60,  gems: 0 },
+    rare:      { coins: 150, gems: 0 },
+    epic:      { coins: 0,  gems: 45 },
+    legendary: { coins: 0,  gems: 90 }
+  };
+
   const SK_PETS = [
     { id: 'cat',        name: 'Lucky Cat',   nameAr: 'القط المحظوظ', price: 0,   dmg: 5, speed: 3.1 },
     { id: 'slime_pet',  name: 'Aqua Slime',  nameAr: 'سلايم الماء',  price: 250, dmg: 7, speed: 2.9 },
@@ -213,6 +254,8 @@
     BOSSES: SK_BOSSES,
     BIOMES: SK_BIOMES,
     BUFFS: SK_BUFFS,
+    SKINS: SK_SKINS,
+    WEAPON_PRICES: WEAPON_PRICES,
     PETS: SK_PETS,
     getHero: function (id) { return HERO_MAP[id] || HERO_MAP.knight; },
     getWeapon: function (id) { return WEAPON_MAP[id] || WEAPON_MAP.pistol; },

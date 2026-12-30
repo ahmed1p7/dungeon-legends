@@ -15,6 +15,16 @@
   const Audio = DL.Audio;
   const Input = new DL.InputManager();
   const Art = DL.SKArt;
+  const SKUI = DL.SKUI;
+  // Bridge used by SKUI (hero change inside the shop refreshes hub/menu art)
+  DL.SKGameAPI = {
+    onHeroChanged: function () {
+      applyI18n();
+      if (engine && engine.state.scene === 'hub') {
+        engine.enterHub(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, Save.data.selectedSkin[Save.data.selectedHero] || null);
+      }
+    }
+  };
 
   const $ = (id) => document.getElementById(id);
 
@@ -32,7 +42,15 @@
       kills: 'Kills', coins: 'Coins', time: 'Time', bosses: 'Bosses',
       enterDungeon: 'ENTER DUNGEON', locked: 'Unlock', owned: 'Owned', equip: 'Equip', equipped: 'Equipped',
       buy: 'Upgrade', maxLv: 'MAX', fortuneRoll: 'Roll Random Buff (30 ◈)',
-      heroSelect: 'Select Hero (8)', noEnergy: 'No Energy'
+      heroSelect: 'Select Hero (8)', noEnergy: 'No Energy',
+      lanNeedsServer: 'LAN requires running the local server',
+      shopTitle: 'SHOP / DAILY', tabWeapons: 'Weapons', tabSkins: 'Skins', tabHeroes: 'Heroes', tabDaily: 'Daily',
+      dailyStreak: 'Daily Streak — 7 days', freeBox: 'Free Chest — every 4 hours',
+      claimDaily: 'Claim daily reward', openBox: 'Open free chest',
+      quests: 'Daily Quests', achievements: 'Achievements', workshop: 'Workshop — Permanent Upgrades',
+      skipTraining: 'Skip Training ⏭',
+      navWeapons: 'Weapons', navSkins: 'Skins', navHeroes: 'Heroes', navQuests: 'Quests',
+      navAch: 'Achievements', navWorkshop: 'Workshop', navDaily: 'Daily'
     },
     ar: {
       play: 'ادخل اللوبي (HUB)', quick: 'جولة سريعة', lan: 'لعب جماعي Wi-Fi',
@@ -47,7 +65,15 @@
       kills: 'القتلى', coins: 'العملات', time: 'الوقت', bosses: 'الزعماء',
       enterDungeon: 'دخول الدنجن', locked: 'فتح', owned: 'مملوك', equip: 'تجهيز', equipped: 'مجهّز',
       buy: 'ترقية', maxLv: 'أقصى مستوى', fortuneRoll: 'سحب قدرة عشوائية (30 ◈)',
-      heroSelect: 'اختر بطلك (8 أبطال)', noEnergy: 'لا توجد طاقة'
+      heroSelect: 'اختر بطلك (8 أبطال)', noEnergy: 'لا توجد طاقة',
+      lanNeedsServer: 'اللعب الجماعي يتطلب تشغيل الخادم المحلي',
+      shopTitle: 'المتجر / اليومي', tabWeapons: 'الأسلحة', tabSkins: 'السكنات', tabHeroes: 'الأبطال', tabDaily: 'اليومي',
+      dailyStreak: 'التسجيل اليومي — سلسلة 7 أيام', freeBox: 'الصندوق المجاني — كل 4 ساعات',
+      claimDaily: 'استلم مكافأة اليوم', openBox: 'افتح الصندوق المجاني',
+      quests: 'المهام اليومية', achievements: 'الإنجازات', workshop: 'الورشة — ترقيات دائمة',
+      skipTraining: 'تخطي التدريب ⏭',
+      navWeapons: 'الأسلحة', navSkins: 'السكنات', navHeroes: 'الأبطال', navQuests: 'المهام',
+      navAch: 'الإنجازات', navWorkshop: 'الورشة', navDaily: 'اليومي'
     }
   };
 
@@ -165,7 +191,7 @@
       hctx.clearRect(0, 0, menuHeroCanvas.width, menuHeroCanvas.height);
       hctx.imageSmoothingEnabled = false;
       const hid = Save.data.selectedHero || 'knight';
-      const hm = Art.sprite('hero_' + hid);
+      const hm = Art.sprite('hero_' + hid + (Save.data.selectedSkin[hid] ? '_' + Save.data.selectedSkin[hid] : ''));
       if (hm) {
         const fr = hm.frames[Math.floor(menuTick / 16) % 2];
         hctx.fillStyle = 'rgba(0,0,0,0.45)';
@@ -206,24 +232,46 @@
     engine.bus.on('bossDefeated', function () {
       const b = Data.getBiome(engine.state.biomeIdx);
       Audio.playMusic(b.music);
+      SKUI.progress('boss', 1);
+    });
+    engine.bus.on('enemyKilled', function (e) {
+      SKUI.progress('kills', 1);
+      if (e && e.isElite) SKUI.progress('elites', 1);
+    });
+    engine.bus.on('roomCleared', function () {
+      SKUI.progress('rooms', 1);
+    });
+    engine.bus.on('roomEnter', function () {
+      SKUI.tutorialBusEvent('roomEnter');
+    });
+    engine.bus.on('stageCompleted', function () {
+      SKUI.progress('stages', 1);
+    });
+    engine.bus.on('coinsGained', function (v) {
+      SKUI.progress('coins', v || 0);
     });
     engine.bus.on('hubEnterDungeon', function () {
       startDungeonRun(0);
     });
     engine.bus.on('hubNpc', function (npcId) {
-      openNpcModal(npcId);
+      if (npcId === 'blacksmith' || npcId === 'skill_trainer') SKUI.openWorkshop();
+      else if (npcId === 'merchant') SKUI.openShop('weapons');
+      else if (npcId === 'wardrobe') SKUI.openShop('skins');
+      else openNpcModal(npcId);
     });
     engine.bus.on('buffOffer', function (choices) {
       showBuffPicker(choices);
     });
     engine.bus.on('gameover', function (stats) {
-      Save.recordRun({ kills: stats.kills, coins: stats.coins, time: stats.time, bossKills: stats.bossKills, won: false });
+      Save.recordRun({ kills: stats.kills, coins: stats.coins, gems: stats.gems, time: stats.time, bossKills: stats.bossKills, won: false, roomsCleared: stats.roomsCleared, stagesCleared: stats.stagesCleared });
       Audio.stopMusic();
+      SKUI.refreshCurrencies();
       showEndOverlay('gameover', stats);
     });
     engine.bus.on('victory', function (stats) {
-      Save.recordRun({ kills: stats.kills, coins: stats.coins, time: stats.time, bossKills: stats.bossKills, won: true });
+      Save.recordRun({ kills: stats.kills, coins: stats.coins, gems: stats.gems, time: stats.time, bossKills: stats.bossKills, won: true, roomsCleared: stats.roomsCleared, stagesCleared: stats.stagesCleared });
       startConfetti();
+      SKUI.refreshCurrencies();
       showEndOverlay('victory', stats);
     });
     return engine;
@@ -235,7 +283,7 @@
     const eng = ensureEngine();
     showSKScreen('screen-sk-play');
     resizeCanvas();
-    eng.enterHub(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet);
+    eng.enterHub(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, Save.data.selectedSkin[Save.data.selectedHero] || null);
     closeModal('sk-modal-pause');
     closeModal('sk-modal-end');
     closeModal('sk-modal-buffs');
@@ -250,12 +298,14 @@
     resizeCanvas();
     eng.state.autoAim = Save.data.settings.autoAim;
     eng.state.shakeEnabled = Save.data.settings.shake;
-    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, ngPlus || 0, activeBonusBuff);
+    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, ngPlus || 0, activeBonusBuff, undefined, Save.data.loadout, Save.data.selectedSkin[Save.data.selectedHero] || null);
     activeBonusBuff = null;
     closeModal('sk-modal-pause');
     closeModal('sk-modal-end');
     closeModal('sk-modal-buffs');
     startLoop();
+    SKUI.ensureQuests();
+    SKUI.startTutorial();
   }
 
   function showBuffPicker(choices) {
@@ -354,7 +404,7 @@
           if (!owned && !Save.unlockPet(pet.id, pet.price)) return;
           Save.data.selectedPet = pet.id;
           Save.save();
-          if (engine) engine.enterHub(Save.data.selectedHero, Save.data.permanentUpgrades, pet.id);
+          if (engine) engine.enterHub(Save.data.selectedHero, Save.data.permanentUpgrades, pet.id, Save.data.selectedSkin[Save.data.selectedHero] || null);
           Audio.playSfx('buff');
           openNpcModal('pet_keeper');
         };
@@ -383,8 +433,8 @@
       };
       bodyEl.appendChild(btn);
     } else {
-      // Hero Select (also triggered by Wardrobe/Merchant/Skill Trainer)
-      openHeroSelect();
+      // Any other NPC routes into the new shop (heroes tab)
+      SKUI.openShop('heroes');
       return;
     }
 
@@ -418,7 +468,7 @@
         Save.save();
         Audio.playSfx('buff');
         if (engine && engine.state.scene === 'hub') {
-          engine.enterHub(h.id, Save.data.permanentUpgrades, Save.data.selectedPet);
+          engine.enterHub(h.id, Save.data.permanentUpgrades, Save.data.selectedPet, Save.data.selectedSkin[h.id] || null);
         }
         applyI18n();
         openHeroSelect();
@@ -451,7 +501,7 @@
     resizeCanvas();
     eng.state.autoAim = Save.data.settings.autoAim;
     eng.state.shakeEnabled = Save.data.settings.shake;
-    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, 0, activeBonusBuff, seed);
+    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, 0, activeBonusBuff, seed, Save.data.loadout, Save.data.selectedSkin[Save.data.selectedHero] || null);
     activeBonusBuff = null;
     closeModal('sk-modal-pause');
     closeModal('sk-modal-end');
@@ -466,7 +516,7 @@
     fetch('/api/lan/rooms', { cache: 'no-store' })
       .then((r) => r.json())
       .then((data) => {
-        const rooms = data.rooms || [];
+        const rooms = (data.rooms || []).filter(function (rm) { return rm.mode === 'sk'; });
         if (rooms.length === 0) {
           listEl.innerHTML = '<div class="sk-hint">' + tr('lanEmpty') + '</div>';
           return;
@@ -489,11 +539,8 @@
                 startCoopRun(info.seed);
               });
             } else {
-              const codeIn = document.getElementById('join-code');
-              if (codeIn) codeIn.value = rm.code;
-              const joinBtn = document.getElementById('btn-join-room');
-              showSKScreen('screen-online');
-              if (joinBtn) joinBtn.click();
+              // Classic mode retired — only Soul Knight rooms are joinable
+              SKUI.toast('الغرف الكلاسيكية لم تعد مدعومة');
             }
           };
           row.appendChild(btn);
@@ -531,6 +578,8 @@
     $('sk-hud-energy').style.width = (Math.max(0, p.energy / p.maxEnergy) * 100) + '%';
     $('sk-hud-energy-txt').textContent = p.energy + '/' + p.maxEnergy;
     $('sk-hud-coins').textContent = engine.state.scene === 'hub' ? Save.data.totalCoins : engine.state.runCoins;
+    const gemsEl = $('sk-hud-gems');
+    if (gemsEl) gemsEl.textContent = engine.state.scene === 'hub' ? Save.data.totalGems : engine.state.runGems;
 
     const biome = Data.getBiome(engine.state.biomeIdx);
     $('sk-hud-biome').textContent = engine.state.scene === 'hub'
@@ -595,6 +644,7 @@
     while (acc >= 33) {
       acc -= 33;
       const inp = Input.consumeState();
+      SKUI.tick(inp);
       if (inp.pause && engine.state.scene !== 'gameover' && engine.state.scene !== 'victory') {
         engine.state.paused = !engine.state.paused;
         if (engine.state.paused) openModal('sk-modal-pause');
@@ -688,6 +738,7 @@
     if (Art) Art.load();
     syncAudioSettings();
     applyI18n();
+    if (SKUI) SKUI.bind();
 
     // Start menu background animation immediately
     startLoop();
@@ -705,10 +756,26 @@
     on('sk-btn-play', enterHubScreen);
     on('sk-btn-quick', () => startDungeonRun(0));
     on('sk-btn-lan', () => { Audio.playSfx('click'); openLanModal(); });
-    on('sk-btn-heroes', () => { Audio.playSfx('click'); openHeroSelect(); });
+    on('sk-btn-heroes', () => { Audio.playSfx('click'); SKUI.openShop('heroes'); });
     on('sk-btn-settings', () => { Audio.playSfx('click'); openSettings(); });
-    on('sk-btn-shop', () => { Audio.playSfx('click'); showSKScreen('screen-store'); });
+    on('sk-btn-shop', () => { Audio.playSfx('click'); SKUI.openShop('weapons'); });
     on('sk-btn-credits', () => { Audio.playSfx('click'); openModal('sk-modal-credits'); });
+    // New-UI navigation grid (classic screens are retired)
+    const shopNav = [
+      ['sk-nav-weapons', 'weapons', null],
+      ['sk-nav-skins', 'skins', null],
+      ['sk-nav-daily', 'daily', null],
+      ['sk-nav-quests', null, () => SKUI.openQuests()],
+      ['sk-nav-achievements', null, () => SKUI.openAchievements()],
+      ['sk-nav-workshop', null, () => SKUI.openWorkshop()]
+    ];
+    shopNav.forEach(function (item) {
+      on(item[0], () => {
+        Audio.playSfx('click');
+        if (item[2]) item[2]();
+        else SKUI.openShop(item[1]);
+      });
+    });
     on('sk-btn-lang', () => {
       Save.setSetting('lang', Save.data.settings.lang === 'ar' ? 'en' : 'ar');
       applyI18n();
@@ -748,7 +815,7 @@
           startCoopRun(info.seed);
         });
       } else {
-        showSKScreen('screen-online');
+        SKUI.toast(tr('lanNeedsServer', 'LAN requires the local server'));
       }
     });
 

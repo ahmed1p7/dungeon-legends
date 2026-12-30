@@ -1,24 +1,36 @@
-/* Dungeon Legends — Soul Knight Progression Save (localStorage, separate key so DL.Save v2 tests stay intact) */
+/* Dungeon Legends — Soul Knight Progression Save (localStorage, key dungeonLegends.sk.v1)
+ * Owns: currencies (coins/gems), hero & weapon & skin unlocks, permanent upgrades,
+ * loadout, quests, achievements, daily streak state, run stats, settings.
+ * A soft one-time migration adopts a larger legacy classic balance so the player
+ * never loses coins/gems earned in the old UI. */
 (function (root) {
   'use strict';
 
   const KEY = 'dungeonLegends.sk.v1';
+  const CLASSIC_KEY = 'dungeonLegends.save.v1';
 
   function defaultData() {
     return {
       profileId: 'dl-' + Math.random().toString(36).slice(2, 10),
-      version: 1,
+      version: 2,
       selectedHero: 'knight',
       selectedPet: 'cat',
-      selectedSkin: {},
+      selectedSkin: {},            // heroId -> skinId
+      ownedSkins: [],              // ['knight_crimson', ...]
+      loadout: { slot0: null, slot1: null }, // equipped weapon overrides (null = hero default)
       characterUnlocks: ['knight', 'rogue'],
       permanentUpgrades: { maxHp: 0, armor: 0, damage: 0, energy: 0, crit: 0 },
       unlockedWeapons: ['pistol', 'sword', 'dagger', 'twin_pistols'],
       pets: ['cat'],
       totalCoins: 150,
       totalGems: 20,
+      tutorialDone: false,
+      quests: { day: null, list: [] },
+      achievements: [],            // claimed achievement ids
+      daily: { lastClaim: null, streak: 0, freeBox: { lastOpen: 0 } },
+      time: { lastSeen: 0 },
       skillUpgrades: {},
-      stats: { totalKills: 0, totalRuns: 0, wins: 0, bestTime: 0, bossKills: [] },
+      stats: { totalKills: 0, totalRuns: 0, wins: 0, bestTime: 0, bossKills: [], stagesCleared: 0, roomsCleared: 0 },
       settings: {
         music: true,
         sfx: true,
@@ -30,16 +42,41 @@
     };
   }
 
+  /* One-time soft migration from the legacy classic save: if it holds a larger
+     balance than the SK profile, adopt it so the player never loses progress. */
+  function migrateFromClassic(data) {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const raw = localStorage.getItem(CLASSIC_KEY);
+      if (!raw) return;
+      const classic = JSON.parse(raw);
+      if (!classic || typeof classic !== 'object') return;
+      const cCoins = Math.floor(Number(classic.coins) || 0);
+      const cGems = Math.floor(Number(classic.gems) || 0);
+      if (cCoins > data.totalCoins) data.totalCoins = cCoins;
+      if (cGems > data.totalGems) data.totalGems = cGems;
+    } catch (e) {}
+  }
+
   function load() {
     try {
       const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(KEY) : null;
-      if (!raw) return defaultData();
+      if (!raw) {
+        const fresh = defaultData();
+        migrateFromClassic(fresh);
+        return fresh;
+      }
       const parsed = JSON.parse(raw);
       const base = defaultData();
       return Object.assign({}, base, parsed, {
         stats: Object.assign({}, base.stats, parsed.stats || {}),
         settings: Object.assign({}, base.settings, parsed.settings || {}),
-        permanentUpgrades: Object.assign({}, base.permanentUpgrades, parsed.permanentUpgrades || {})
+        permanentUpgrades: Object.assign({}, base.permanentUpgrades, parsed.permanentUpgrades || {}),
+        loadout: Object.assign({}, base.loadout, parsed.loadout || {}),
+        time: Object.assign({}, base.time, parsed.time || {}),
+        daily: Object.assign({}, base.daily, parsed.daily || {}),
+        quests: Object.assign({}, base.quests, parsed.quests || {}),
+        selectedSkin: Object.assign({}, base.selectedSkin, parsed.selectedSkin || {})
       });
     } catch (e) {
       return defaultData();
@@ -58,15 +95,25 @@
     addCoins: function (n) {
       const v = Math.max(0, Math.floor(Number(n) || 0));
       this.data.totalCoins += v;
-      if (root.DL && root.DL.Save && typeof root.DL.Save.addCoins === 'function') {
-        try { root.DL.Save.addCoins(v); } catch (e) {}
-      }
+      this.data.stats.coinsEarned = (this.data.stats.coinsEarned || 0) + v;
       this.save();
     },
     spendCoins: function (n) {
       const v = Math.max(0, Math.floor(Number(n) || 0));
       if (this.data.totalCoins < v) return false;
       this.data.totalCoins -= v;
+      this.save();
+      return true;
+    },
+    addGems: function (n) {
+      const v = Math.max(0, Math.floor(Number(n) || 0));
+      this.data.totalGems += v;
+      this.save();
+    },
+    spendGems: function (n) {
+      const v = Math.max(0, Math.floor(Number(n) || 0));
+      if (this.data.totalGems < v) return false;
+      this.data.totalGems -= v;
       this.save();
       return true;
     },
@@ -84,10 +131,37 @@
       this.save();
       return true;
     },
+    unlockWeapon: function (id) {
+      if (this.data.unlockedWeapons.indexOf(id) >= 0) return true;
+      this.data.unlockedWeapons.push(id);
+      this.save();
+    },
+    unlockSkin: function (heroId, skinId, price) {
+      const key = heroId + '_' + skinId;
+      if (this.data.ownedSkins.indexOf(key) >= 0) return true;
+      if (!this.spendGems(price)) return false;
+      this.data.ownedSkins.push(key);
+      this.save();
+      return true;
+    },
+    selectSkin: function (heroId, skinId) {
+      if (skinId === null) delete this.data.selectedSkin[heroId];
+      else this.data.selectedSkin[heroId] = skinId;
+      this.save();
+    },
+    setLoadoutSlot: function (slot, weaponId) {
+      if (slot !== 0 && slot !== 1) return;
+      this.data.loadout[slot === 0 ? 'slot0' : 'slot1'] = weaponId || null;
+      this.save();
+    },
     recordRun: function (res) {
       this.data.stats.totalRuns++;
       this.data.stats.totalKills += res.kills || 0;
+      this.data.stats.roomsCleared += res.roomsCleared || 0;
+      this.data.stats.stagesCleared += res.stagesCleared || 0;
+      this.data.stats.bossKillsTotal = (this.data.stats.bossKillsTotal || 0) + ((res.bossKills && res.bossKills.length) || 0);
       if (res.coins) this.data.totalCoins += Math.floor(res.coins);
+      if (res.gems) this.data.totalGems += Math.floor(res.gems);
       if (res.bossKills && res.bossKills.length) {
         res.bossKills.forEach(function (b) {
           if (this.data.stats.bossKills.indexOf(b) < 0) this.data.stats.bossKills.push(b);
@@ -104,6 +178,10 @@
     },
     setSetting: function (k, v) {
       this.data.settings[k] = v;
+      this.save();
+    },
+    markTutorialDone: function () {
+      this.data.tutorialDone = true;
       this.save();
     },
     reset: function () {

@@ -26,8 +26,10 @@
   'use strict';
 
   const isNode = typeof module === 'object' && module.exports;
-  if (isNode) require('./save.js');       /* save.js يصدّر عبر globalThis.DL.Save */
-  const Save = isNode ? globalThis.DL.Save : root.DL.Save;
+  /* يعمل فوق حفظ Soul Knight (SKSave) — نفس الحقول المطلوبة: data.time / data.daily / addCoins / addGems */
+  const Save = isNode
+    ? ((globalThis.DL && globalThis.DL.SKSave) || require('./sk-save.js').SKSave)
+    : (root.DL.SKSave || root.DL.Save);
 
   /* ---------------- ثوابت عامة ---------------- */
 

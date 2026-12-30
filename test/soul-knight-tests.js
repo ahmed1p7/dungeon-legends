@@ -17,6 +17,7 @@ function ok(name, fn) {
     console.log('  ✓ ' + name);
   } catch (e) {
     console.error('  ✗ ' + name + ': ' + e.message);
+    if (process.env.SK_TEST_STACK) console.error(e.stack.split('\n').slice(0, 8).join('\n'));
     process.exitCode = 1;
   }
 }
@@ -386,3 +387,118 @@ ok('Death ends the run (gameover) — coins are reported for saving', () => {
 });
 
 console.log('\nSoul Knight tests passed: ' + passed);
+
+/* ================= v2.1 additions: doors, quests, shop, skins ================= */
+
+const { SKSave } = require('../game/sk-save.js');
+const DailyCore = require('../game/daily.js');
+
+ok('Doors: the player can WALK through an open door into the next room (regression)', () => {
+  const eng = createSKEngine({ seed: 41 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 4242); // fixed dungeon seed = deterministic layout
+  const d = eng.state.dungeon;
+  const start = d.rooms[d.startId];
+  const dir = ['N', 'S', 'E', 'W'].find((k) => start.doors[k]);
+  assert.ok(dir, 'start room must have at least one door');
+  const p = eng.state.player;
+  const mv = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] }[dir];
+  // Start from the room center and hold the stick toward the door
+  p.x = start.w / 2;
+  p.y = start.h / 2;
+  p.x = Math.max(start.cols % 2 === 1 ? 100 : 0, p.x);
+  let reached = false;
+  for (let i = 0; i < 300 && !reached; i++) {
+    eng.step(Object.assign({}, idle, { moveX: mv[0], moveY: mv[1] }), 0, 0);
+    if (d.currentId !== start.id) reached = true;
+  }
+  assert.ok(reached, 'Walking toward the door must transition to the next room');
+});
+
+ok('Loadout & skin: purchased weapons equip, skin applies to the player', () => {
+  const eng = createSKEngine({ seed: 43 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, undefined, { slot0: 'shotgun', slot1: 'katana' }, 'crimson');
+  assert.strictEqual(eng.state.player.weapons[0], 'shotgun');
+  assert.strictEqual(eng.state.player.weapons[1], 'katana');
+  assert.strictEqual(eng.state.player.skinId, 'crimson');
+});
+
+ok('Gems: elites and bosses drop gem orbs that count toward the run balance', () => {
+  const eng = createSKEngine({ seed: 45 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  const p = eng.state.player;
+  room.locked = true;
+  room.waves = [[{ elite: true }]];
+  room.waveIdx = 0;
+  room.spawnQueue = [{ type: 'mossling', elite: true, x: p.x + 40, y: p.y, timer: 1 }];
+  for (let i = 0; i < 12; i++) eng.step(idle, 0, 0);
+  const elite = room.enemies.find((e) => e.isElite);
+  assert.ok(elite, 'elite spawned');
+  eng.damageEnemy(elite, 99999, false);
+  assert.ok(eng.state.orbs.some((o) => o.kind === 'gem'), 'elite drops a gem orb');
+  for (let i = 0; i < 200 && eng.state.orbs.some((o) => o.kind === 'gem'); i++) eng.step(idle, 0, 0);
+  assert.ok(eng.state.runGems >= 2, 'gem orb picked up adds run gems, got ' + eng.state.runGems);
+});
+
+ok('Quests: daily deterministic roll, progress tracking, claim rewards', () => {
+  globalThis.DL = { SKData: Data, SKSave: SKSave, Daily: DailyCore };
+  delete require.cache[require.resolve('../game/sk-ui.js')];
+  const { SKUI } = require('../game/sk-ui.js');
+  SKSave.reset();
+  SKSave.data.totalCoins = 500;
+  SKSave.data.totalGems = 50;
+  const q1 = SKUI.ensureQuests();
+  assert.strictEqual(q1.list.length, 3, 'three daily quests rolled');
+  const q2 = SKUI.ensureQuests();
+  assert.strictEqual(q2, q1, 'same day returns the same quests');
+  SKUI.progress('kills', 999);
+  const killsQuest = q1.list.find((x) => x.id === 'kills');
+  if (killsQuest) {
+    assert.strictEqual(killsQuest.progress, killsQuest.goal, 'quest progress clamps to goal');
+    const coinsBefore = SKSave.data.totalCoins;
+    const idx = q1.list.indexOf(killsQuest);
+    assert.strictEqual(SKUI.claimQuest(idx), true, 'quest claim succeeds');
+    assert.strictEqual(killsQuest.claimed, true);
+    assert.ok(SKSave.data.totalCoins > coinsBefore, 'quest reward paid');
+    assert.strictEqual(SKUI.claimQuest(idx), false, 'cannot double-claim');
+  }
+});
+
+ok('Achievements: milestones claim from tracked stats', () => {
+  const { SKUI } = require('../game/sk-ui.js');
+  SKSave.data.stats.bossKillsTotal = 5;
+  SKSave.data.achievements = [];
+  SKSave.data.totalGems = 100;
+  const bossAch = SKUI.ACHIEVEMENTS.find((a) => a.id === 'boss5');
+  const gemsBefore = SKSave.data.totalGems;
+  assert.strictEqual(SKUI.claimAchievement(bossAch), true);
+  assert.ok(SKSave.data.totalGems > gemsBefore, 'gem reward paid');
+  assert.strictEqual(SKUI.claimAchievement(bossAch), false, 'no double claim');
+  const locked = SKUI.ACHIEVEMENTS.find((a) => a.id === 'boss15');
+  assert.strictEqual(SKUI.claimAchievement(locked), false, 'locked achievements cannot claim');
+});
+
+ok('Shop economy: weapon prices exist for every rarity & skins list matches sprites', () => {
+  Data.WEAPONS.forEach((w) => {
+    const p = Data.WEAPON_PRICES[w.rarity];
+    assert.ok(p && (p.coins > 0 || p.gems > 0), 'price missing for ' + w.rarity);
+  });
+  Data.SKINS.forEach((sk) => {
+    assert.ok(SK_ASSETS.sprites['hero_' + sk.heroId + '_' + sk.id], 'skin sprite missing: ' + sk.heroId + '_' + sk.id);
+  });
+  assert.strictEqual(Data.SKINS.length, 16);
+});
+
+ok('Save: skin unlock/select and loadout persistence', () => {
+  SKSave.reset();
+  SKSave.data.totalGems = 100;
+  assert.strictEqual(SKSave.unlockSkin('knight', 'crimson', 40), true, 'skin bought with gems');
+  assert.strictEqual(SKSave.unlockSkin('knight', 'crimson', 40), true, 'already owned is a no-op');
+  assert.strictEqual(SKSave.data.totalGems, 60, 'gems deducted once');
+  SKSave.selectSkin('knight', 'crimson');
+  assert.strictEqual(SKSave.data.selectedSkin.knight, 'crimson');
+  SKSave.setLoadoutSlot(0, 'katana');
+  assert.strictEqual(SKSave.data.loadout.slot0, 'katana');
+  SKSave.markTutorialDone();
+  assert.strictEqual(SKSave.data.tutorialDone, true);
+});

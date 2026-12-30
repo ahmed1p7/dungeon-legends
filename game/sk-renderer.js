@@ -291,6 +291,22 @@
     // 5. Orbs
     st.orbs.forEach(function (o) {
       const bob = Math.sin(st.tick * 0.18 + o.x) * 3;
+      if (o.kind === 'gem') {
+        // Cyan gem diamond with sparkle
+        ctx.save();
+        ctx.translate(o.x, o.y + bob);
+        ctx.rotate(Math.sin(st.tick * 0.06 + o.x) * 0.25);
+        ctx.fillStyle = '#2ee6d6';
+        ctx.beginPath();
+        ctx.moveTo(0, -9); ctx.lineTo(7, 0); ctx.lineTo(0, 9); ctx.lineTo(-7, 0);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#b2fff4';
+        ctx.beginPath();
+        ctx.moveTo(0, -9); ctx.lineTo(7, 0); ctx.lineTo(0, 0);
+        ctx.closePath(); ctx.fill();
+        ctx.restore();
+        return;
+      }
       const key = o.kind === 'coin' ? 'pickup_coin' : o.kind === 'energy' ? 'pickup_energy' : 'pickup_heart';
       const meta = Art && Art.sprite(key);
       if (itemImg && meta) {
@@ -304,7 +320,7 @@
     // 6. Afterimages
     st.afterimages.forEach(function (a) {
       ctx.globalAlpha = a.life / 16;
-      const hm = Art && Art.sprite('hero_' + a.heroId);
+      const hm = Art && Art.sprite('hero_' + a.heroId + (a.skinId ? '_' + a.skinId : ''));
       if (heroImg && hm) {
         const fr = hm.frames[0];
         ctx.drawImage(heroImg, fr[0], fr[1], fr[2], fr[3], a.x - 24, a.y - 28, 48, 48);
@@ -434,7 +450,7 @@
         ctx.beginPath(); ctx.arc(p.x, p.y, 24, 0, Math.PI * 2); ctx.stroke();
       }
 
-      const hm = Art && Art.sprite('hero_' + p.heroId);
+      const hm = Art && Art.sprite('hero_' + p.heroId + (p.skinId ? '_' + p.skinId : ''));
       const moving = Math.hypot(p.vx, p.vy) > 0.35;
       const frameIdx = moving ? (2 + (Math.floor(p.anim) % 2)) : (Math.floor(st.tick / 14) % 2);
       ctx.save();

@@ -1,9 +1,9 @@
 'use strict';
 
 /*
- * Dungeon Legends — خادم اللعب الجماعي عبر Wi-Fi
- * يقدّم ملفات اللعبة، ويدير غرفاً مستقلة، ويشغّل محرك اللعب بشكل موثوق
- * (الخادم هو المصدر الوحيد للحقيقة: الحركة، الأعداء، الطلقات، الصحة، العملات).
+ * Dungeon Legends — خادم اللعب الجماعي عبر Wi-Fi (Soul Knight Edition)
+ * يقدّم ملفات اللعبة، ويدير غرف SK، ويحوّل حالة اللاعبين بينهم (P2P-lite relay).
+ * الوضع الكلاسيكي أُزيل مع واجهته القديمة — كل الغرف الآن وضع «sk».
  */
 
 const http = require('http');
@@ -12,10 +12,6 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const WebSocket = require('ws');
-
-const { createGame } = require('../game/engine.js');
-const { HEROES } = require('../game/heroes.js');
-const { WEAPONS } = require('../game/weapons.js');
 
 const PORT = Number(process.env.PORT || 8080);
 const ROOT = path.join(__dirname, '..');
@@ -48,19 +44,6 @@ const server = http.createServer((req, res) => {
 
   /* ---------------- Minecraft-style LAN Discovery API ---------------- */
   if (urlPath === '/api/lan/rooms' || urlPath === '/api/lan/info') {
-    const list = [];
-    for (const r of rooms.values()) {
-      const host = r.players.get(r.hostId);
-      list.push({
-        code: r.code,
-        mode: r.mode || 'classic',
-        hostName: host ? host.name : 'Host',
-        status: r.status,
-        players: r.players.size,
-        maxPlayers: MAX_PLAYERS,
-        createdAt: r.createdAt
-      });
-    }
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8',
       'Access-Control-Allow-Origin': '*',
@@ -70,7 +53,7 @@ const server = http.createServer((req, res) => {
       game: 'dungeon-legends',
       port: PORT,
       lanIps: getLanIps(),
-      rooms: list
+      rooms: getPublicRooms()
     }));
   }
 
@@ -111,15 +94,15 @@ function makeCode() {
   }
 }
 
-function createRoom() {
+function createRoom(mode) {
   const code = makeCode();
   const room = {
     code: code,
+    mode: mode || 'sk',
     hostId: null,
-    status: 'lobby',            /* lobby | playing */
-    engine: null,
-    players: new Map(),         /* id -> { id, name, ws, token, connected, classId, weaponId, expire } */
-    tickTimer: null,
+    status: 'lobby',
+    seed: Math.floor(Math.random() * 999999),
+    players: new Map(),         /* id -> { id, name, ws, token, connected, heroId, expire } */
     createdAt: Date.now()
   };
   rooms.set(code, room);
@@ -148,14 +131,14 @@ function cleanName(name) {
 function roomInfo(room) {
   return {
     code: room.code,
+    mode: room.mode,
     hostId: room.hostId,
     status: room.status,
     players: Array.from(room.players.values()).map((p) => ({
       id: p.id,
       name: p.name,
+      heroId: p.heroId,
       connected: p.connected,
-      classId: p.classId,
-      weaponId: p.weaponId,
       isHost: p.id === room.hostId
     }))
   };
@@ -173,16 +156,15 @@ function addPlayer(room, ws, info) {
   const token = crypto.randomBytes(12).toString('hex');
   const player = {
     id: id,
-    name: cleanName(info.name) || 'لاعب',
+    name: cleanName(info.name) || 'Player',
     ws: ws,
     token: token,
     connected: true,
-    classId: HEROES[info.classId] ? info.classId : 'knight',
-    weaponId: WEAPONS[info.weaponId] ? info.weaponId : 0,
+    heroId: info.heroId || 'knight',
     expire: null
   };
   room.players.set(id, player);
-  ws.meta = { room: room, playerId: id, token: token };
+  ws.meta = { room: room, playerId: id, token: token, isSK: room.mode === 'sk' };
   if (!room.hostId) room.hostId = id;
   return player;
 }
@@ -197,15 +179,7 @@ function promoteHost(room) {
   room.hostId = next;
 }
 
-function stopRoomLoop(room) {
-  if (room.tickTimer) {
-    clearInterval(room.tickTimer);
-    room.tickTimer = null;
-  }
-}
-
 function destroyRoom(room) {
-  stopRoomLoop(room);
   rooms.delete(room.code);
 }
 
@@ -214,7 +188,6 @@ function removePlayer(room, playerId) {
   if (!p) return;
   if (p.expire) { clearTimeout(p.expire); p.expire = null; }
   room.players.delete(playerId);
-  if (room.engine) room.engine.removePlayer(playerId);
 
   if (room.hostId === playerId) {
     room.hostId = null;
@@ -228,79 +201,50 @@ function removePlayer(room, playerId) {
   broadcastRoom(room);
 }
 
-function startMatch(room) {
-  if (room.status !== 'lobby') return;
+/* ---------------- رسائل SK ---------------- */
+
+function skWelcome(ws, room, player, resumed) {
+  send(ws, {
+    t: 'sk_welcome',
+    code: room.code,
+    playerId: player.id,
+    token: player.token,
+    seed: room.seed,
+    resumed: !!resumed
+  });
+}
+
+function handleSkCreate(ws, msg) {
+  const room = createRoom('sk');
   room.status = 'playing';
-
-  const engine = createGame({ mode: 'online' });
-  for (const p of room.players.values()) {
-    engine.addPlayer(p.id, { name: p.name, classId: p.classId, weaponId: p.weaponId });
-  }
-  engine.start();
-  room.engine = engine;
-
-  room.tickTimer = setInterval(() => {
-    if (!room.engine) return;
-    room.engine.update();
-    const raw = JSON.stringify(room.engine.serialize());
-    for (const p of room.players.values()) {
-      if (p.connected) rawSend(p.ws, raw);
-    }
-  }, 33);
-
-  broadcastRoom(room);
+  room.seed = Number(msg.seed) || Math.floor(Math.random() * 999999);
+  const player = addPlayer(room, ws, { name: msg.name || 'Host', heroId: msg.heroId || 'knight' });
+  skWelcome(ws, room, player);
 }
 
-/* ---------------- الرسائل ---------------- */
-
-function handleCreate(ws, msg) {
-  const name = cleanName(msg.name);
-  if (!name) return sendError(ws, 'أدخل اسم اللاعب أولاً');
-
-  const room = createRoom();
-  const player = addPlayer(room, ws, msg);
-  send(ws, {
-    t: 'welcome',
-    playerId: player.id,
-    token: player.token,
-    code: room.code
-  });
-  broadcastRoom(room);
-}
-
-function handleJoin(ws, msg) {
-  const name = cleanName(msg.name);
-  if (!name) return sendError(ws, 'أدخل اسم اللاعب أولاً');
-
-  const code = String(msg.code || '').trim().toUpperCase();
+function handleSkJoin(ws, msg) {
+  const code = String(msg.code || '').toUpperCase().trim();
   const room = rooms.get(code);
-  if (!room) return sendError(ws, 'الغرفة غير موجودة');
-  if (room.status !== 'lobby') return sendError(ws, 'المباراة بدأت بالفعل');
-  if (room.players.size >= MAX_PLAYERS) return sendError(ws, 'الغرفة ممتلئة');
-
-  const player = addPlayer(room, ws, msg);
-  send(ws, {
-    t: 'welcome',
-    playerId: player.id,
-    token: player.token,
-    code: room.code
-  });
+  if (!room || room.mode !== 'sk') return sendError(ws, 'Room not found');
+  if (room.players.size >= MAX_PLAYERS) return sendError(ws, 'Room full');
+  const player = addPlayer(room, ws, { name: msg.name || 'Player', heroId: msg.heroId || 'knight' });
+  skWelcome(ws, room, player);
   broadcastRoom(room);
 }
 
-function handleResume(ws, msg) {
-  const code = String(msg.code || '').trim().toUpperCase();
+function handleSkResume(ws, msg) {
+  const code = String(msg.code || '').toUpperCase().trim();
   const token = String(msg.token || '');
   const room = rooms.get(code);
-  if (!room) return sendError(ws, 'انتهت صلاحية الجلسة');
+  if (!room || room.mode !== 'sk') return sendError(ws, 'Session expired');
 
   let found = null;
   for (const p of room.players.values()) {
     if (p.token === token) { found = p; break; }
   }
-  if (!found) return sendError(ws, 'انتهت صلاحية الجلسة');
+  if (!found) return sendError(ws, 'Session expired');
   if (found.ws && found.ws !== ws && found.ws.readyState === WebSocket.OPEN) {
-    return sendError(ws, 'هذا اللاعب متصل بالفعل');
+    return sendError(ws, 'This player is already connected');
   }
 
   found.ws = ws;
@@ -308,53 +252,29 @@ function handleResume(ws, msg) {
   if (found.expire) { clearTimeout(found.expire); found.expire = null; }
   if (!room.hostId) room.hostId = found.id;
 
-  ws.meta = { room: room, playerId: found.id, token: found.token };
-  send(ws, {
-    t: 'welcome',
-    playerId: found.id,
-    token: found.token,
-    code: room.code,
-    resumed: true
-  });
+  ws.meta = { room: room, playerId: found.id, token: found.token, isSK: true };
+  skWelcome(ws, room, found, true);
   broadcastRoom(room);
-  if (room.engine) send(ws, room.engine.serialize());
 }
 
-function handleSelect(ws, msg) {
+function handleSkState(ws, msg) {
   const meta = ws.meta;
-  if (!meta) return;
-  const p = meta.room.players.get(meta.playerId);
-  if (!p) return;
-
-  if (HEROES[msg.classId]) p.classId = msg.classId;
-  if (WEAPONS[msg.weaponId]) p.weaponId = msg.weaponId;
-
-  if (meta.room.engine) {
-    meta.room.engine.setClass(meta.playerId, p.classId);
-    meta.room.engine.setWeapon(meta.playerId, p.weaponId);
-  }
-  broadcastRoom(meta.room);
-}
-
-function handleInput(ws, msg) {
-  const meta = ws.meta;
-  if (!meta || !meta.room.engine) return;
-  meta.room.engine.setInput(meta.playerId, {
-    x: Number(msg.x) || 0,
-    y: Number(msg.y) || 0,
+  if (!meta || !meta.room || meta.room.mode !== 'sk') return;
+  const payload = JSON.stringify({
+    t: 'sk_peer_state',
+    playerId: meta.playerId,
+    name: cleanName(msg.name) || 'Ally',
+    heroId: msg.heroId || 'knight',
+    skinId: msg.skinId || null,
+    x: Number(msg.x) || 400,
+    y: Number(msg.y) || 260,
     aim: Number(msg.aim) || 0,
-    fire: !!msg.fire,
-    skill: !!msg.skill
+    roomId: Number(msg.roomId),
+    biomeIdx: Number(msg.biomeIdx) || 0
   });
-}
-
-function handleStart(ws) {
-  const meta = ws.meta;
-  if (!meta) return;
-  if (meta.room.hostId !== meta.playerId) {
-    return sendError(ws, 'المضيف فقط من يبدأ المباراة');
+  for (const pl of meta.room.players.values()) {
+    if (pl.id !== meta.playerId && pl.connected) rawSend(pl.ws, payload);
   }
-  startMatch(meta.room);
 }
 
 function handleLeave(ws) {
@@ -363,6 +283,11 @@ function handleLeave(ws) {
   const room = meta.room;
   const playerId = meta.playerId;
   ws.meta = null;
+  if (room.mode === 'sk') {
+    for (const pl of room.players.values()) {
+      if (pl.id !== playerId && pl.connected) send(pl.ws, { t: 'sk_peer_left', playerId: playerId });
+    }
+  }
   removePlayer(room, playerId);
   send(ws, { t: 'left', reason: 'left' });
 }
@@ -379,8 +304,10 @@ function onDisconnect(ws) {
   p.connected = false;
   p.ws = null;
 
-  if (room.engine) {
-    room.engine.setInput(meta.playerId, { x: 0, y: 0, aim: 0, fire: false, skill: false });
+  if (room.mode === 'sk') {
+    for (const pl of room.players.values()) {
+      if (pl.id !== meta.playerId && pl.connected) send(pl.ws, { t: 'sk_peer_left', playerId: meta.playerId });
+    }
   }
   if (room.hostId === meta.playerId) promoteHost(room);
   broadcastRoom(room);
@@ -403,56 +330,18 @@ wss.on('connection', (ws) => {
 
     try {
       switch (msg.t) {
-        case 'create': return handleCreate(ws, msg);
-        case 'join': return handleJoin(ws, msg);
-        case 'resume': return handleResume(ws, msg);
-        case 'select': return handleSelect(ws, msg);
-        case 'input': return handleInput(ws, msg);
-        case 'start': return handleStart(ws);
-        case 'leave': return handleLeave(ws);
-        case 'list_rooms': return send(ws, { t: 'rooms_update', rooms: getPublicRooms() });
-        case 'sk_create': {
-          const room = createRoom();
-          room.mode = 'sk';
-          room.seed = Number(msg.seed) || Math.floor(Math.random() * 999999);
-          room.status = 'playing';
-          const p = addPlayer(room, ws, { name: msg.name || 'Host', classId: msg.heroId || 'knight', weaponId: 0 });
-          p.heroId = msg.heroId || 'knight';
-          ws.meta.isSK = true;
-          send(ws, { t: 'sk_welcome', code: room.code, playerId: p.id, seed: room.seed });
-          return;
-        }
-        case 'sk_join': {
-          const code = String(msg.code || '').toUpperCase().trim();
-          const room = rooms.get(code);
-          if (!room || room.mode !== 'sk') return sendError(ws, 'Room not found');
-          if (room.players.size >= MAX_PLAYERS) return sendError(ws, 'Room full');
-          const p = addPlayer(room, ws, { name: msg.name || 'Player', classId: msg.heroId || 'knight', weaponId: 0 });
-          p.heroId = msg.heroId || 'knight';
-          ws.meta.isSK = true;
-          send(ws, { t: 'sk_welcome', code: room.code, playerId: p.id, seed: room.seed });
-          return;
-        }
-        case 'sk_state': {
+        case 'sk_create': return handleSkCreate(ws, msg);
+        case 'sk_join': return handleSkJoin(ws, msg);
+        case 'sk_resume': return handleSkResume(ws, msg);
+        case 'sk_state': return handleSkState(ws, msg);
+        case 'room_info': {
           const meta = ws.meta;
-          if (!meta || !meta.room || meta.room.mode !== 'sk') return;
-          const payload = JSON.stringify({
-            t: 'sk_peer_state',
-            playerId: meta.playerId,
-            name: cleanName(msg.name) || 'Ally',
-            heroId: msg.heroId || 'knight',
-            x: Number(msg.x) || 400,
-            y: Number(msg.y) || 260,
-            aim: Number(msg.aim) || 0,
-            roomId: Number(msg.roomId),
-            biomeIdx: Number(msg.biomeIdx) || 0
-          });
-          for (const pl of meta.room.players.values()) {
-            if (pl.id !== meta.playerId && pl.connected) rawSend(pl.ws, payload);
-          }
+          if (meta && meta.room) return send(ws, { t: 'room', room: roomInfo(meta.room) });
           return;
         }
+        case 'list_rooms': return send(ws, { t: 'rooms_update', rooms: getPublicRooms() });
         case 'ping': return send(ws, { t: 'pong', ts: msg.ts });
+        case 'leave': return handleLeave(ws);
         default: return;
       }
     } catch (e) {
@@ -460,16 +349,7 @@ wss.on('connection', (ws) => {
     }
   });
 
-  ws.on('close', () => {
-    if (ws.meta && ws.meta.isSK && ws.meta.room) {
-      const r = ws.meta.room;
-      const pid = ws.meta.playerId;
-      for (const pl of r.players.values()) {
-        if (pl.id !== pid && pl.connected) send(pl.ws, { t: 'sk_peer_left', playerId: pid });
-      }
-    }
-    onDisconnect(ws);
-  });
+  ws.on('close', () => onDisconnect(ws));
   ws.on('error', () => { /* تجاهل */ });
 });
 
@@ -489,7 +369,7 @@ function getPublicRooms() {
     const host = r.players.get(r.hostId);
     list.push({
       code: r.code,
-      mode: r.mode || 'classic',
+      mode: r.mode,
       hostName: host ? host.name : 'Host',
       status: r.status,
       players: r.players.size,

@@ -50,7 +50,7 @@ echo "== build-tools: $BT"
 
 # ---- 2) نسخ ملفات اللعبة من جذر المستودع
 mkdir -p assets/www build/gen build/classes build/dex "$OUT_DIR"
-for f in index.html client.js style.css sk-style.css menu.js shop.js ads.js daily.js; do
+for f in index.html sk-style.css; do
   if [ -f "../$f" ]; then cp "../$f" "assets/www/$f"; fi
 done
 # ملفات محرك اللعب (تُحمّل محلياً داخل التطبيق — لا اتصال خارجي)
