@@ -597,7 +597,15 @@
     /* ---------- 13. reveal start neighbors ---------- */
     for (const dirName in start.neighbors) {
       const nid = start.neighbors[dirName];
-      if (list[nid] && list[nid].type !== 'secret') list[nid].seen = true;
+      if (!list[nid]) continue;
+      list[nid].seen = true;
+      // also reveal rooms at the other end of corridors from start
+      if (list[nid].type === 'corridor') {
+        for (const dirName2 in list[nid].neighbors) {
+          const nid2 = list[nid].neighbors[dirName2];
+          if (list[nid2] && list[nid2].type !== 'secret') list[nid2].seen = true;
+        }
+      }
     }
 
     return {

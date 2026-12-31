@@ -11,6 +11,7 @@
   'use strict';
 
   const isNode = typeof module === 'object' && module.exports;
+    const BAL = (isNode ? require('./balance.js') : (root.DL && root.DL.BALANCE)) || {};
   const Data = isNode ? require('./sk-data.js') : root.DL.SKData;
   const { generateDungeon } = isNode ? require('./dungeon-gen.js') : root.DL;
   const { ObjectPool } = isNode ? require('./core/pool.js') : root.DL;
@@ -171,7 +172,7 @@
 
     /* Global difficulty: grows with world, stage and New Game+ */
     function difficultyScale() {
-      let scale = 1 + state.worldIdx * 0.32 + (state.stageNum - 1) * 0.09 + state.newGamePlus * 0.45;
+      let scale = 1 + state.worldIdx * 0.15 + (state.stageNum - 1) * 0.25 + state.newGamePlus * 0.45;
       if (state.mode === 'nightmare') scale *= 1.6;
       if (state.mode === 'endless') scale += state.endlessWave * 0.12;
       return scale;
@@ -355,7 +356,10 @@
       if (!p) return;
       if (buffId === 'armor_1') { p.maxArmor += 1; p.armor += 1; }
       if (buffId === 'max_hp_3') { p.maxHp += 3; p.hp += 3; }
-      if (buffId === 'dmg_20') { p.dmgMul *= 1.2; }
+            if (buffId === 'dmg_20') {
+        if (p.dmgMul < (BAL.buffDmgCap || 2.5)) p.dmgMul = Math.min(2.5, p.dmgMul * 1.15);
+        else { state.runCoins += 30; spawnText(p.x, p.y - 20, '+30◈', '#ffd54f', 1.0); }
+      }
       if (buffId === 'crit_10') { p.crit += 0.10; }
       if (buffId === 'speed_15') { p.baseSpeed *= 1.15; }
       if (buffId === 'extra_life') { p.extraLives += 1; }
@@ -368,6 +372,13 @@
 
     function pickBuff(buffId) {
       if (!state.buffChoices) return;
+      if (state.buffs.indexOf(buffId) >= 0) {
+        state.runCoins += 30;
+        spawnText(state.player.x, state.player.y - 20, '+30◈', '#ffd54f', 1.0);
+        state.buffChoices = null;
+        bus.emit('buffPicked', buffId);
+        return;
+      }
       state.buffs.push(buffId);
       applyBuffImmediate(buffId);
       if (state.fuseNext) {
@@ -757,15 +768,15 @@
 
     /* Sticky auto-aim: keep the current target while valid; switch only when
        another visible enemy is clearly (25%) closer — no rapid flickering. */
-    function acquireTarget(room, p) {
+    function acquireTarget(room, p, aimRange) {
       // Hard lock (tap) wins until the target dies
       if (state.lockTargetId) {
         const locked = room.enemies.find((e) => e.id === state.lockTargetId && e.hp > 0);
-        if (locked) return locked;
+        if (locked && dist(p.x, p.y, locked.x, locked.y) < (aimRange || 480)) return locked;
         state.lockTargetId = null;
       }
       const soft = state.softTargetId ? room.enemies.find((e) => e.id === state.softTargetId && e.hp > 0) : null;
-      const softValid = soft && dist(p.x, p.y, soft.x, soft.y) < 480;
+      const softValid = soft && dist(p.x, p.y, soft.x, soft.y) < (aimRange || 480);
       let best = null;
       let bestD = Infinity;
       for (const e of room.enemies) {
@@ -818,7 +829,7 @@
       }
 
       p.armorDelay = 120; // shield regens after 4s without being hit
-      p.invuln = 34;
+      p.invuln = BAL.playerInvulnFrames || 45;
       p.hurtFlash = 10;
       addShake(6, 9);
       state.flash = 6;
@@ -879,7 +890,7 @@
         bus.emit('sfx', isCrit ? 'crit' : 'hit');
         return;
       }
-      if (isCrit) finalDmg = Math.round(finalDmg * 2);
+      if (isCrit) finalDmg = Math.round(finalDmg * (BAL.critMultiplier || 1.5));
 
       // Shield bearer: frontal block — 80% of damage stopped from the facing side
       if (e.ai === 'shielder' && !opts.pierceShield && (kx !== undefined || ky !== undefined)) {
@@ -1052,7 +1063,7 @@
     function fireWeapon(p, w) {
       const rar = Data.RARITIES[w.rarity] || Data.RARITIES.common;
       const dmgBase = w.damage * rar.dmgMul * p.dmgMul * (p.rageTimer > 0 ? 2.0 : 1.0);
-      const critChance = p.crit + (w.crit || 0) + rar.critBonus + (hasBuff('crit_10') ? 0.1 : 0);
+      const critChance = Math.min(BAL.critCapTotal || 0.45, p.crit + (w.crit || 0) + rar.critBonus + (hasBuff("crit_10") ? 0.1 : 0));
       const rateMul = (p.rageTimer > 0 ? 0.66 : 1.0) * (hasBuff('fire_15') ? 0.85 : 1.0);
 
       if (w.energy > 0 && p.energy < w.energy) {
@@ -1610,7 +1621,7 @@
           e.y += Math.sin(a) * e.speed * slowMul;
           e.atkCd--;
           if (e.atkCd <= 0 && d < 260) {
-            e.telegraph = 24;
+            e.telegraph = 30;
             e.atkCd = 110;
           }
         }
@@ -2454,6 +2465,12 @@
 
       // Aiming: tap-to-lock > aim mode (auto / semi / manual)
       state.currentTarget = null;
+      // auto-aim weakens if player stationary >1s (60 frames)
+      if (!state.stationaryFrames) state.stationaryFrames = 0;
+      if (Math.abs(input.moveX) + Math.abs(input.moveY) > 0.2) state.stationaryFrames = 0;
+      else state.stationaryFrames++;
+      const aimRange = state.stationaryFrames > 60 ? 240 : 480;
+
       if (room && input.tap) {
         const wtx = (input.tapX - (state._view ? state._view.ox : 0)) / Math.max(0.01, state._view ? state._view.scale : 1);
         const wty = (input.tapY - (state._view ? state._view.oy : 0)) / Math.max(0.01, state._view ? state._view.scale : 1);
@@ -2462,7 +2479,7 @@
       const mode = state.aimMode || 'auto';
       const moving = Math.hypot(input.moveX, input.moveY) > 0.2;
       if (room && (mode === 'auto' || (mode === 'semi' && !input.touchAimActive))) {
-        const tgt = acquireTarget(room, p);
+        const tgt = acquireTarget(room, p, aimRange);
         if (tgt) {
           p.aim = Math.atan2(tgt.y - p.y, tgt.x - p.x);
           state.currentTarget = tgt;

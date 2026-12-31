@@ -4,9 +4,9 @@
 
   const RARITIES = {
     common:    { id: 'common',    name: 'Common',    nameAr: 'عادي',   color: '#b8c4d4', dmgMul: 1.0,  critBonus: 0,    price: 40 },
-    rare:      { id: 'rare',      name: 'Rare',      nameAr: 'نادر',   color: '#4da6ff', dmgMul: 1.25, critBonus: 0.04, price: 85 },
-    epic:      { id: 'epic',      name: 'Epic',      nameAr: 'ملحمي',  color: '#c06eff', dmgMul: 1.55, critBonus: 0.08, price: 140 },
-    legendary: { id: 'legendary', name: 'Legendary', nameAr: 'أسطوري', color: '#ffd54f', dmgMul: 1.95, critBonus: 0.12, price: 220 }
+    rare:      { id: 'rare',      name: 'Rare',      nameAr: 'نادر',   color: '#4da6ff', dmgMul: 1.15, critBonus: 0.03, price: 85 },
+    epic:      { id: 'epic',      name: 'Epic',      nameAr: 'ملحمي',  color: '#c06eff', dmgMul: 1.3, critBonus: 0.06, price: 140 },
+    legendary: { id: 'legendary', name: 'Legendary', nameAr: 'أسطوري', color: '#ffd54f', dmgMul: 1.5, critBonus: 0.10, price: 220 }
   };
 
   /* Exact 8 Soul Knight Heroes */
@@ -126,18 +126,18 @@
     // MELEE (12)
     { id: 'sword', name: 'Iron Sword', nameAr: 'سيف حديدي', category: 'melee', sprite: 'sword', rarity: 'common', damage: 8, energy: 0, rate: 0.36, range: 52, arc: 1.57, knockback: 9, crit: 0.10 },
     { id: 'knight_blade', name: 'Knight Blade', nameAr: 'نصل الفارس', category: 'melee', sprite: 'sword', rarity: 'rare', damage: 11, energy: 0, rate: 0.32, range: 56, arc: 1.75, knockback: 11, crit: 0.14 },
-    { id: 'sun_sword', name: 'Solaris Edge', nameAr: 'نصل الشمس', category: 'melee', sprite: 'sword', rarity: 'legendary', damage: 18, energy: 1, rate: 0.28, range: 64, arc: 2.0, knockback: 13, crit: 0.24, fireWave: true },
+    { id: 'sun_sword', name: 'Solaris Edge', nameAr: 'نصل الشمس', category: 'melee', sprite: 'sword', rarity: 'legendary', damage: 14, energy: 1, rate: 0.22, range: 64, arc: 2.0, knockback: 13, crit: 0.24, fireWave: true },
     { id: 'greatsword', name: 'Greatsword', nameAr: 'سيف عظيم', category: 'melee', sprite: 'greatsword', rarity: 'rare', damage: 18, energy: 0, rate: 0.65, range: 72, arc: 3.14, knockback: 16, crit: 0.12 },
-    { id: 'titan_cleaver', name: 'Titan Cleaver', nameAr: 'ساطور العملاق', category: 'melee', sprite: 'greatsword', rarity: 'epic', damage: 26, energy: 0, rate: 0.68, range: 80, arc: 3.14, knockback: 20, crit: 0.15 },
+    { id: 'titan_cleaver', name: 'Titan Cleaver', nameAr: 'ساطور العملاق', category: 'melee', sprite: 'greatsword', rarity: 'epic', damage: 20, energy: 0, rate: 0.58, range: 80, arc: 3.14, knockback: 20, crit: 0.15 },
     { id: 'dagger', name: 'Quick Dagger', nameAr: 'خنجر سريع', category: 'melee', sprite: 'dagger', rarity: 'common', damage: 6, energy: 0, rate: 0.18, range: 38, arc: 1.2, knockback: 4, crit: 0.28 },
     { id: 'shadow_fang', name: 'Shadow Fang', nameAr: 'ناب الظل', category: 'melee', sprite: 'dagger', rarity: 'epic', damage: 11, energy: 0, rate: 0.16, range: 44, arc: 1.4, knockback: 5, crit: 0.38 },
     { id: 'spear', name: 'Long Spear', nameAr: 'رمح طويل', category: 'melee', sprite: 'spear', rarity: 'common', damage: 9, energy: 0, rate: 0.38, range: 82, arc: 0.65, knockback: 10, crit: 0.14, linear: true },
     { id: 'frost_pike', name: 'Frost Pike', nameAr: 'رمح الصقيع', category: 'melee', sprite: 'spear', rarity: 'rare', damage: 13, energy: 1, rate: 0.36, range: 88, arc: 0.7, knockback: 11, crit: 0.16, slow: 0.45, linear: true },
     { id: 'hammer', name: 'War Hammer', nameAr: 'مطرقة حرب', category: 'melee', sprite: 'hammer', rarity: 'rare', damage: 16, energy: 0, rate: 0.72, range: 64, arc: 6.28, knockback: 18, crit: 0.10, aoe: 64 },
-    { id: 'quake_maul', name: 'Quake Maul', nameAr: 'مطرقة الزلزال', category: 'melee', sprite: 'hammer', rarity: 'legendary', damage: 28, energy: 2, rate: 0.76, range: 84, arc: 6.28, knockback: 22, crit: 0.18, aoe: 84 },
+    { id: 'quake_maul', name: 'Quake Maul', nameAr: 'مطرقة الزلزال', category: 'melee', sprite: 'hammer', rarity: 'legendary', damage: 22, energy: 2, rate: 0.66, range: 84, arc: 6.28, knockback: 22, crit: 0.18, aoe: 84 },
     { id: 'dual_blades', name: 'Dual Blades', nameAr: 'نصلان مزدوجان', category: 'melee', sprite: 'dual_blades', rarity: 'rare', damage: 7, energy: 0, rate: 0.16, range: 46, arc: 2.1, knockback: 6, crit: 0.22 },
     { id: 'katana', name: 'Katana', nameAr: 'كاتانا', category: 'melee', sprite: 'katana', rarity: 'epic', damage: 14, energy: 0, rate: 0.25, range: 66, arc: 1.9, knockback: 8, crit: 0.32, dashStrike: true },
-    { id: 'blood_katana', name: 'Crimson Katana', nameAr: 'كاتانا القرمزي', category: 'melee', sprite: 'katana', rarity: 'legendary', damage: 21, energy: 1, rate: 0.23, range: 74, arc: 2.2, knockback: 10, crit: 0.40, dashStrike: true },
+    { id: 'blood_katana', name: 'Crimson Katana', nameAr: 'كاتانا القرمزي', category: 'melee', sprite: 'katana', rarity: 'legendary', damage: 16, energy: 1, rate: 0.19, range: 74, arc: 2.2, knockback: 10, crit: 0.40, dashStrike: true },
 
     // RANGED (18)
     { id: 'pistol', name: 'Bad Pistol', nameAr: 'مسدس البداية', category: 'ranged', sprite: 'pistol', rarity: 'common', damage: 5, energy: 0, rate: 0.28, speed: 9, pellets: 1, spread: 0.04, crit: 0.08, color: '#ffe58a' },
@@ -149,14 +149,14 @@
     { id: 'shotgun', name: 'Short Shotgun', nameAr: 'بندقية صيد', category: 'ranged', sprite: 'shotgun', rarity: 'common', damage: 4, energy: 2, rate: 0.62, speed: 8.5, pellets: 5, spread: 0.38, crit: 0.08, color: '#ffab6b' },
     { id: 'heavy_shotgun', name: 'Riot Shotgun', nameAr: 'بندقية ثقيلة', category: 'ranged', sprite: 'shotgun', rarity: 'epic', damage: 5, energy: 3, rate: 0.58, speed: 9, pellets: 7, spread: 0.46, crit: 0.12, color: '#ff8a65' },
     { id: 'sniper', name: 'Scout Sniper', nameAr: 'قناصة كشّاف', category: 'ranged', sprite: 'sniper', rarity: 'rare', damage: 22, energy: 3, rate: 0.85, speed: 16, pellets: 1, spread: 0.0, pierce: true, crit: 0.32, color: '#80deea' },
-    { id: 'rail_sniper', name: 'Rail Sniper', nameAr: 'قناصة كهرومغناطيسية', category: 'ranged', sprite: 'sniper', rarity: 'legendary', damage: 38, energy: 4, rate: 0.78, speed: 19, pellets: 1, spread: 0.0, pierce: true, crit: 0.45, color: '#42f5ff' },
+    { id: 'rail_sniper', name: 'Rail Sniper', nameAr: 'قناصة كهرومغناطيسية', category: 'ranged', sprite: 'sniper', rarity: 'legendary', damage: 30, energy: 3, rate: 0.68, speed: 19, pellets: 1, spread: 0.0, pierce: true, crit: 0.45, color: '#42f5ff' },
     { id: 'hunter_bow', name: 'Hunter Bow', nameAr: 'قوس الصياد', category: 'ranged', sprite: 'bow', rarity: 'common', damage: 11, energy: 1, rate: 0.48, speed: 11.5, pellets: 1, spread: 0.02, crit: 0.22, color: '#d8f0a0', arrow: true },
     { id: 'storm_bow', name: 'Tempest Bow', nameAr: 'قوس العاصفة', category: 'ranged', sprite: 'bow', rarity: 'epic', damage: 14, energy: 2, rate: 0.40, speed: 13, pellets: 3, spread: 0.18, crit: 0.25, color: '#69f0ae', arrow: true },
     { id: 'crossbow', name: 'Iron Crossbow', nameAr: 'نشّاب حديدي', category: 'ranged', sprite: 'crossbow', rarity: 'rare', damage: 14, energy: 2, rate: 0.50, speed: 13, pellets: 1, spread: 0.01, pierce: true, crit: 0.24, color: '#ffe082', arrow: true },
     { id: 'smg', name: 'SMG-9', nameAr: 'رشاش خفيف', category: 'ranged', sprite: 'smg', rarity: 'common', damage: 4, energy: 1, rate: 0.10, speed: 9.5, pellets: 1, spread: 0.20, crit: 0.06, color: '#fff59d' },
     { id: 'viper_smg', name: 'Viper SMG', nameAr: 'رشاش الأفعى', category: 'ranged', sprite: 'smg', rarity: 'epic', damage: 6, energy: 1, rate: 0.085, speed: 10.5, pellets: 1, spread: 0.16, crit: 0.14, color: '#a5ff73' },
     { id: 'rocket_launcher', name: 'Rocket Launcher', nameAr: 'قاذف صواريخ', category: 'ranged', sprite: 'rocket', rarity: 'epic', damage: 24, energy: 5, rate: 0.90, speed: 7.5, pellets: 1, spread: 0.03, explosive: 72, crit: 0.10, color: '#ff6e40' },
-    { id: 'omega_launcher', name: 'Doom Bazooka', nameAr: 'بازوكا الدمار', category: 'ranged', sprite: 'rocket', rarity: 'legendary', damage: 36, energy: 6, rate: 0.85, speed: 8.5, pellets: 1, spread: 0.02, explosive: 96, crit: 0.16, color: '#ff3d00' },
+    { id: 'omega_launcher', name: 'Doom Bazooka', nameAr: 'بازوكا الدمار', category: 'ranged', sprite: 'rocket', rarity: 'legendary', damage: 28, energy: 5, rate: 0.72, speed: 8.5, pellets: 1, spread: 0.02, explosive: 96, crit: 0.16, color: '#ff3d00' },
     { id: 'laser_gun', name: 'Laser Gun', nameAr: 'مسدس الليزر', category: 'ranged', sprite: 'laser', rarity: 'rare', damage: 5, energy: 1, rate: 0.085, speed: 19, pellets: 1, spread: 0.01, laser: true, pierce: true, crit: 0.14, color: '#42f5ff' },
 
     // MAGIC (10)
@@ -175,10 +175,10 @@
     { id: 'reaper_scythe', name: 'Reaper Scythe', nameAr: 'منجل الحاصد', category: 'melee', sprite: 'scythe', rarity: 'epic', damage: 22, energy: 1, rate: 0.55, range: 78, arc: 2.6, knockback: 14, crit: 0.20, lifesteal: true, color: '#b388ff' },
     { id: 'tide_trident', name: 'Tide Trident', nameAr: 'رمح المد', category: 'melee', sprite: 'trident', rarity: 'rare', damage: 15, energy: 0, rate: 0.34, range: 92, arc: 0.7, knockback: 12, crit: 0.16, slow: 0.4, linear: true, color: '#4fc3f7' },
     { id: 'storm_chakram', name: 'Storm Chakram', nameAr: 'قرص العاصفة', category: 'melee', sprite: 'chakram', rarity: 'epic', damage: 12, energy: 1, rate: 0.22, range: 60, arc: 6.28, knockback: 7, crit: 0.26, aoe: 56, color: '#5ce1ff' },
-    { id: 'rune_greatblade', name: 'Rune Greatblade', nameAr: 'نصل الرّون', category: 'melee', sprite: 'greatsword', rarity: 'legendary', damage: 32, energy: 2, rate: 0.72, range: 86, arc: 3.2, knockback: 22, crit: 0.20, fireWave: true, color: '#ce93d8' },
+    { id: 'rune_greatblade', name: 'Rune Greatblade', nameAr: 'نصل الرّون', category: 'melee', sprite: 'greatsword', rarity: 'legendary', damage: 24, energy: 2, rate: 0.62, range: 86, arc: 3.2, knockback: 22, crit: 0.20, fireWave: true, color: '#ce93d8' },
     { id: 'marksman_dmr', name: 'Marksman DMR', nameAr: 'بندقية القناص الثقيلة', category: 'ranged', sprite: 'rifle', rarity: 'epic', damage: 15, energy: 2, rate: 0.48, speed: 14, pellets: 1, spread: 0.02, pierce: true, crit: 0.28, color: '#ffd780' },
     { id: 'twin_smg', name: 'Twin SMG', nameAr: 'رشاش مزدوج', category: 'ranged', sprite: 'smg', rarity: 'rare', damage: 5, energy: 1, rate: 0.09, speed: 10, pellets: 1, spread: 0.18, crit: 0.10, color: '#ffe082' },
-    { id: 'flare_launcher', name: 'Flare Launcher', nameAr: 'قاذف الشهب', category: 'ranged', sprite: 'rocket', rarity: 'legendary', damage: 42, energy: 6, rate: 0.88, speed: 8.5, pellets: 1, spread: 0.02, explosive: 104, crit: 0.18, color: '#ffab40' },
+    { id: 'flare_launcher', name: 'Flare Launcher', nameAr: 'قاذف الشهب', category: 'ranged', sprite: 'rocket', rarity: 'legendary', damage: 32, energy: 5, rate: 0.78, speed: 8.5, pellets: 1, spread: 0.02, explosive: 104, crit: 0.18, color: '#ffab40' },
     { id: 'plasma_lancer', name: 'Plasma Lancer', nameAr: 'رماح البلازما', category: 'ranged', sprite: 'laser', rarity: 'epic', damage: 7, energy: 2, rate: 0.11, speed: 17, pellets: 1, spread: 0.02, laser: true, pierce: true, crit: 0.16, color: '#ff80ab' },
     { id: 'venom_mist_staff', name: 'Venom Mist Staff', nameAr: 'عصا ضباب السم', category: 'magic', sprite: 'poison_staff', rarity: 'epic', damage: 9, energy: 4, rate: 0.40, speed: 8, pellets: 4, spread: 0.34, dot: 4, crit: 0.12, color: '#a5ff73' },
     { id: 'astral_orb', name: 'Astral Orb', nameAr: 'كرة النجوم', category: 'magic', sprite: 'holy_orb', rarity: 'legendary', damage: 14, energy: 3, rate: 0.34, speed: 11, pellets: 2, spread: 0.10, chain: 3, healOnCrit: true, crit: 0.22, color: '#b3e5fc' },
@@ -189,8 +189,8 @@
     { id: 'boomerang_spear', name: 'Returning Spear', nameAr: 'الرمح الذي يرجع', category: 'ranged', sprite: 'spear', rarity: 'rare', damage: 16, energy: 1, rate: 0.55, speed: 10, pellets: 1, spread: 0.02, returning: true, pierce: true, crit: 0.18, color: '#a8f0ff' },
     { id: 'sticky_bombs', name: 'Sticky Bombs', nameAr: 'القنابل اللاصقة', category: 'ranged', sprite: 'rocket', rarity: 'rare', damage: 10, energy: 2, rate: 0.62, speed: 8, pellets: 1, spread: 0.05, sticky: true, crit: 0.12, color: '#ffa726' },
     { id: 'reflect_shield', name: 'Aegis Shield', nameAr: 'درع الانعكاس', category: 'melee', sprite: 'dual_blades', rarity: 'epic', damage: 10, energy: 0, rate: 0.42, range: 58, arc: 2.4, knockback: 12, reflect: true, crit: 0.10, color: '#ffe082' },
-    { id: 'void_reaper', name: 'Void Reaper', nameAr: 'حاصد الفراغ', category: 'melee', sprite: 'scythe', rarity: 'legendary', damage: 30, energy: 2, rate: 0.5, range: 82, arc: 2.8, knockback: 16, lifesteal: true, pull: 110, crit: 0.24, color: '#9d4edd' },
-    { id: 'starfall_bow', name: 'Starfall Bow', nameAr: 'قوس نجمي', category: 'ranged', sprite: 'bow', rarity: 'legendary', damage: 20, energy: 3, rate: 0.5, speed: 14, pellets: 3, spread: 0.2, explosive: 60, crit: 0.28, arrow: true, color: '#ffe28a' }
+    { id: 'void_reaper', name: 'Void Reaper', nameAr: 'حاصد الفراغ', category: 'melee', sprite: 'scythe', rarity: 'legendary', damage: 24, energy: 2, rate: 0.45, range: 82, arc: 2.8, knockback: 16, lifesteal: true, pull: 110, crit: 0.24, color: '#9d4edd' },
+    { id: 'starfall_bow', name: 'Starfall Bow', nameAr: 'قوس نجمي', category: 'ranged', sprite: 'bow', rarity: 'legendary', damage: 16, energy: 2, rate: 0.45, speed: 14, pellets: 3, spread: 0.2, explosive: 60, crit: 0.28, arrow: true, color: '#ffe28a' }
   ];
 
   /* 15 enemies across 3 worlds — 5 archetypes each (melee rusher / shooter / dasher / bomber / summoner).

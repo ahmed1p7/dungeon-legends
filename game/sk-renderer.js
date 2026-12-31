@@ -340,12 +340,13 @@
     const cMid = Math.floor(COLS / 2);
     const rMid = Math.floor(ROWS / 2);
 
-    // ---------- Camera: static, shows the whole room clear of HUD ----------
+    // ---------- Camera: uniform scale for ALL rooms (no per-room zoom) ----------
     const topInset = st.scene === 'dungeon' ? 52 : 10;
     const botInset = st.scene === 'dungeon' ? 92 : 10;
-    let scale = Math.min((viewW - 16) / RW, (viewH - topInset - botInset) / RH);
-    if (scale > 2.2) scale = 2.2;
-    if (scale < 0.3) scale = 0.3;
+    const MAX_ROOM_W = 840, MAX_ROOM_H = 760; // largest room dims (cross 19×19)
+    let scale = Math.min((viewW - 16) / MAX_ROOM_W, (viewH - topInset - botInset) / MAX_ROOM_H);
+    if (scale > 1.8) scale = 1.8;
+    if (scale < 0.35) scale = 0.35;
     const availH = viewH - topInset - botInset;
     let sx = 0, sy = 0;
     if (st.shake > 0) {
@@ -1240,12 +1241,21 @@
       }
     }
 
-    // corridors drawn as connecting lines
+    // corridors drawn as connecting lines (draw if either end is seen)
     d.rooms.forEach(function (r) {
       if (!r.seen || r.type !== 'corridor') return;
       for (const dirName in r.neighbors) {
         const nb = d.rooms[r.neighbors[dirName]];
-        if (!nb || !nb.seen) continue;
+        if (!nb || (!nb.seen && r.seen)) {
+          // draw half-line toward unseen room (shows exploration direction)
+          ctx.strokeStyle = 'rgba(157, 176, 196, 0.25)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(cx + (r.gx - cur.gx) * cell, cy + (r.gy - cur.gy) * cell);
+          ctx.lineTo(cx + (r.gx - cur.gx) * cell + (nb.gx - r.gx) * cell * 0.4, cy + (r.gy - cur.gy) * cell + (nb.gy - r.gy) * cell * 0.4);
+          ctx.stroke();
+          continue;
+        }
         ctx.strokeStyle = 'rgba(157, 176, 196, 0.5)';
         ctx.lineWidth = 3;
         ctx.beginPath();

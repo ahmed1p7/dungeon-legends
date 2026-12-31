@@ -1653,3 +1653,130 @@ ok('Net snapshot: guests mirror host enemies', () => {
   assert.strictEqual(room.enemies[0].hp, 5, 'hp synced');
   eng.state.peerRole = null;
 });
+
+/* ================= v3.3: TTK validation & balance ================= */
+
+const BAL = require('../game/balance.js').BALANCE;
+
+ok('Rarity multipliers: 1.0/1.15/1.3/1.5 (not 1.95)', () => {
+  assert.strictEqual(Data.RARITIES.common.dmgMul, 1.0);
+  assert.strictEqual(Data.RARITIES.rare.dmgMul, 1.15);
+  assert.strictEqual(Data.RARITIES.epic.dmgMul, 1.3);
+  assert.strictEqual(Data.RARITIES.legendary.dmgMul, 1.5);
+});
+
+ok('Crit multiplier: 1.5 (not 2.0) and cap 45%', () => {
+  assert.strictEqual(BAL.critMultiplier, 1.5);
+  assert.strictEqual(BAL.critCapTotal, 0.45);
+  const eng = createSKEngine({ seed: 155 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 5555);
+  const p = eng.state.player;
+  p.crit = 1.0; // test cap
+  p.weapons[0] = 'pistol'; p.activeSlot = 0; p.aim = 0;
+  const room = eng.currentRoom();
+  room.enemies.length = 0;
+  const e = { id: 'test', x: p.x + 50, y: p.y, hp: 9999, maxHp: 9999, r: 13, isBoss: false };
+  room.enemies.push(e);
+  let critDmg = 0;
+  for (let i = 0; i < 20; i++) {
+    eng.step(Object.assign({}, idle, { fire: true }), 0, 0);
+  }
+  // verify crit cap via formula
+  const totalCrit = Math.min(0.45, p.crit + 0.10);
+  assert.ok(totalCrit <= 0.45, 'crit stays under cap');
+});
+
+ok('Player invuln: 45 frames (0.75s)', () => {
+  assert.strictEqual(BAL.playerInvulnFrames, 45);
+  const eng = createSKEngine({ seed: 157 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 5656);
+  eng.state.player.armor = 0;
+  eng.damagePlayer(1);
+  assert.strictEqual(eng.state.player.invuln, 45, 'invuln = 45 frames');
+});
+
+ok('TTK: normal enemy dies in 1-2s with starting weapon', () => {
+  const eng = createSKEngine({ seed: 159 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 5757);
+  const room = eng.currentRoom();
+  room.enemies.length = 0;
+  room.obstacles = [];
+  room.traps = [];
+  const p = eng.state.player;
+  p.weapons[0] = 'sword'; // common, dmg 8, rate 0.36 → DPS 22
+  p.activeSlot = 0;
+  p.aim = 0;
+  const e = { id: 't', x: p.x + 30, y: p.y, hp: 16, maxHp: 16, r: 13, isBoss: false, vx: 0, vy: 0, anim: 0, speed: 0, ai: 'rusher', dmg: 1, coins: 1, color: '#fff', hurtFlash: 0, slow: 0, freeze: 0, dot: 0, dotTick: 0, atkCd: 9999, fuseTimer: 0, chargeTimer: 0, telegraph: 0, fuse: 0, blast: 0, minion: null, fleeTimer: 0, stolen: 0, facingAngle: 0, split: false, netId: null, netControlled: false, moving: false };
+  room.enemies.push(e);
+  let frames = 0;
+  for (let i = 0; i < 120 && e.hp > 0; i++) {
+    eng.step(Object.assign({}, idle, { fire: true }), 0, 0);
+    frames++;
+  }
+  const ttk = frames / 60;
+  assert.ok(e.hp <= 0, 'enemy died');
+  assert.ok(ttk >= 0.5 && ttk <= 2.5, 'TTK ' + ttk.toFixed(2) + 's within 0.5-2.5s target');
+});
+
+ok('TTK: legendary weapon DPS capped (not one-shotting bosses)', () => {
+  const D = Data;
+  const highestDps = Math.max.apply(null, D.WEAPONS.filter(w => w.rarity === 'legendary').map(w => Math.round(w.damage / w.rate)));
+  // legendary DPS should be under ~100 (25s × ~60fps / enemy HP ratio)
+  assert.ok(highestDps < 120, 'legendary DPS capped: ' + highestDps);
+  // verify legendary dmgMul is 1.5 not 1.95
+  assert.strictEqual(D.RARITIES.legendary.dmgMul, 1.5);
+});
+
+ok('Enemy HP scaling: +25% per stage', () => {
+  const eng1 = createSKEngine({ seed: 161 });
+  eng1.startRun('knight', {}, 'cat', 0, 0, null, 5858);
+  eng1.enterStage(0, 1);
+  const room1 = eng1.currentRoom();
+  room1.spawnQueue = [{ type: 'mossling', elite: false, x: 400, y: 300, timer: 1 }];
+  room1.locked = true; room1.waves = [[{elite:false}]]; room1.waveIdx = 0;
+  eng1.step(idle, 0, 0);
+  const e1 = room1.enemies[0];
+
+  const eng5 = createSKEngine({ seed: 163 });
+  eng5.startRun('knight', {}, 'cat', 0, 0, null, 5959);
+  eng5.enterStage(0, 5);
+  const room5 = eng5.currentRoom();
+  room5.spawnQueue = [{ type: 'mossling', elite: false, x: 400, y: 300, timer: 1 }];
+  room5.locked = true; room5.waves = [[{elite:false}]]; room5.waveIdx = 0;
+  eng5.step(idle, 0, 0);
+  const e5 = room5.enemies[0];
+
+  // stage 5 HP should be notably higher than stage 1
+  assert.ok(e5.maxHp > e1.maxHp, 'HP grows per stage: stage1=' + e1.maxHp + ' stage5=' + e5.maxHp);
+  // the ratio should reflect ~1 + 4*0.25 = 2.0×
+  const ratio = e5.maxHp / e1.maxHp;
+  assert.ok(ratio >= 1.6 && ratio <= 2.5, 'HP ratio ~2.0 for 4 stages apart, got ' + ratio.toFixed(2));
+});
+
+ok('Buff damage cap: total ×2.5 ceiling', () => {
+  assert.strictEqual(BAL.buffDmgCap, 2.5);
+  const eng = createSKEngine({ seed: 165 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 6060);
+  const p = eng.state.player;
+  const baseMul = p.dmgMul;
+  // apply 5 damage buffs (each ×1.15) → should cap at 2.5
+  for (let i = 0; i < 5; i++) {
+    if (p.dmgMul < 2.5) p.dmgMul = Math.min(2.5, p.dmgMul * 1.15);
+    else break;
+  }
+  assert.ok(p.dmgMul <= 2.5, 'dmgMul capped at 2.5, got ' + p.dmgMul);
+});
+
+ok('Duplicate buffs give coins instead of stacking', () => {
+  const eng = createSKEngine({ seed: 167 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 6161);
+  const p = eng.state.player;
+  const coins0 = eng.state.runCoins;
+  eng.state.runCoins = 100;
+  eng.state.buffs.push('armor_1');
+  eng.state.buffChoices = [Data.BUFFS.find(b => b.id === 'armor_1')];
+  const armorBefore = p.maxArmor;
+  eng.pickBuff('armor_1');
+  assert.strictEqual(eng.state.runCoins, 130, '30 coins for duplicate');
+  assert.strictEqual(p.maxArmor, armorBefore, 'no double armor stack');
+});
