@@ -100,6 +100,9 @@
       remotePlayers: [],
       dying: [],
       corridor: null,
+      peerRole: null,        // 'host' | 'guest' | null (solo)
+      downed: null,          // { timer } when downed in peer mode
+      stageGrace: null,      // host waits for friends at the portal
 
       // Run state
       buffs: [],
@@ -407,6 +410,17 @@
     }
 
     function goToNextStage() {
+      // الضيف لا يقدّم المرحلة بنفسه — المضيف يرسل الأمر للجميع
+      if (state.peerRole === 'guest') {
+        bus.emit('stageCompleted', { worldIdx: state.worldIdx, stageNum: state.stageNum, stagesCleared: state.stagesCleared });
+        return;
+      }
+      // المضيف ينتظر أصدقاءه عند البوابة قبل الانتقال
+      if (state.peerRole === 'host' && state.remotePlayers.length > 0 && !state.stageGrace) {
+        state.stageGrace = 240;
+        showBanner('WARP GATE OPEN', 'الانتقال بعد لحظات…', 120);
+        return;
+      }
       state.stagesCleared++;
       bus.emit('stageCompleted', { worldIdx: state.worldIdx, stageNum: state.stageNum, stagesCleared: state.stagesCleared });
 
@@ -620,6 +634,12 @@
     function populateRoom(room) {
       if (room.spawned) return;
       room.spawned = true;
+      if (state.peerRole === 'guest') {
+        // الأعداء تأتي من لقطات المضيف — الغرف والتقدم تُدار شبكياً
+        if (room.type === 'combat' || room.type === 'challenge') room.locked = true;
+        room.obsVersion = (room.obsVersion || 0) + 1;
+        return;
+      }
 
       if (room.type === 'combat' || room.type === 'challenge') {
         room.locked = true;
@@ -806,6 +826,14 @@
           spawnParticles(p.x, p.y, '#ffd54f', 24, 5, 5);
           spawnText(p.x, p.y - 20, 'REVIVE!', '#ffd54f', 1.3);
           bus.emit('sfx', 'buff');
+        } else if (state.peerRole) {
+          // لعب تعاوني: سقوط بدل موت فوري — يمكن للأصدقاء إحيائك
+          p.hp = 0;
+          state.downed = { timer: 20 * 30, reviveProgress: 0 };
+          p.invuln = 30;
+          spawnText(p.x, p.y - 30, 'DOWN!', '#ff425e', 1.3);
+          bus.emit('sfx', 'defeat');
+          bus.emit('peerDowned');
         } else {
           state.scene = 'gameover';
           bus.emit('sfx', 'defeat');
@@ -818,6 +846,17 @@
       if (e.hp <= 0) return;
       opts = opts || {};
       let finalDmg = Math.max(1, Math.round(dmg));
+      // في وضع الضيف: الضرر يُحسب لدى المضيف — نرسل الطلب ونعرض الأثر فقط
+      if (state.peerRole === 'guest' && !opts.fromNet && e.netId && typeof opts.noRelay === 'undefined') {
+        if (root.DL && root.DL.SKPeer && root.DL.SKPeer.started) {
+          root.DL.SKPeer.sendGame({ t: 'dmg', id: e.netId, dmg: finalDmg, crit: !!isCrit });
+        }
+        e.hurtFlash = 6;
+        spawnText(e.x, e.y - 14, finalDmg + (isCrit ? '!' : ''), isCrit ? '#ffea00' : '#ffffff', isCrit ? 1.3 : 1.0);
+        spawnParticles(e.x, e.y, '#fff59d', 4, 3.2, 3);
+        bus.emit('sfx', isCrit ? 'crit' : 'hit');
+        return;
+      }
       if (isCrit) finalDmg = Math.round(finalDmg * 2);
 
       // Shield bearer: frontal block — 80% of damage stopped from the facing side
@@ -960,6 +999,7 @@
 
       if (e.isBoss && room) {
         if (state.player) state.player.celebrateTimer = 60;
+        bus.emit('roomState', { locked: room.locked, cleared: room.cleared, portalActive: room.portalActive });
         if (room.secretBossActive) {
           room.secretBossActive = false;
           room.locked = false;
@@ -1454,6 +1494,15 @@
         if (e.dotTick % 30 === 0) damageEnemy(e, e.dot, false);
         if (e.hp <= 0) return;
       }
+      if (e.netControlled) {
+        // أعداء يحكم بها المضيف عبر الشبكة: الموضع والصحة من اللقطة — يبقى ضرر التلامس
+        e.anim += 0.14;
+        if (e.hurtFlash > 0) e.hurtFlash--;
+        if (e.ai !== 'bomber' && dist(e.x, e.y, p.x, p.y) < e.r + p.r) {
+          damagePlayer(e.dmg);
+        }
+        return;
+      }
       if (e.freeze > 0) { e.freeze--; return; }
       let slowMul = e.slow > 0 ? 0.5 : 1.0;
       if (e.slow > 0) e.slow--;
@@ -1792,6 +1841,7 @@
           if (state.player) state.player.celebrateTimer = 44;
           bus.emit('sfx', 'door_open');
           bus.emit('roomCleared', room);
+          bus.emit('roomState', { locked: room.locked, cleared: room.cleared, portalActive: room.portalActive });
           checkGate(room);
           dropRewardBurst(room, room.type === 'challenge');
           if (room.type === 'challenge') {
@@ -1983,6 +2033,7 @@
       if (allClear) {
         portal.portalActive = true;
         bus.emit('sfx', 'door_open');
+        bus.emit('roomState', { locked: portal.locked, cleared: portal.cleared, portalActive: portal.portalActive });
         showBanner('GATE OPEN!', 'البوابة فُتحت!', 70);
       }
     }
@@ -2050,6 +2101,49 @@
       else if (room.doors.E && Math.abs(p.y - my) < 46 && p.x > room.w - edge) startCorridor(room.neighbors.E, 'E');
     }
 
+    /* Net snapshot: guests mirror the host's authoritative enemies */
+    function applyNetSnapshot(enemies) {
+      const room = currentRoom();
+      if (!room || state.peerRole !== 'guest') return;
+      const seen = {};
+      for (let i = 0; i < enemies.length; i++) {
+        const ne = enemies[i];
+        seen[ne.id] = true;
+        let e = null;
+        for (let j = 0; j < room.enemies.length; j++) {
+          if (room.enemies[j].netId === ne.id) { e = room.enemies[j]; break; }
+        }
+        if (!e) {
+          spawnEnemyEntity(ne.type, ne.x, ne.y, room, { elite: ne.elite, mini: ne.mini });
+          e = room.enemies[room.enemies.length - 1];
+          e.netId = ne.id;
+          e.netControlled = true;
+          e.hp = ne.hp;
+        }
+        e.x = ne.x; e.y = ne.y;
+        e.hp = ne.hp;
+        e.hurtFlash = Math.min(e.hurtFlash, 4);
+      }
+      // enemies the host no longer reports are dead
+      for (let j = room.enemies.length - 1; j >= 0; j--) {
+        const e = room.enemies[j];
+        if (e.netId && !seen[e.netId]) {
+          spawnParticles(e.x, e.y, e.color, 12, 3.8, 4);
+          room.enemies.splice(j, 1);
+        }
+      }
+    }
+
+    function reviveMe() {
+      const p = state.player;
+      state.downed = null;
+      p.hp = Math.max(1, Math.ceil(p.maxHp / 2));
+      p.armor = p.maxArmor;
+      p.invuln = 60;
+      spawnText(p.x, p.y - 30, 'REVIVED!', '#7ef08a', 1.3);
+      bus.emit('sfx', 'heal');
+    }
+
     /* Short corridor passage between rooms (Soul Knight style) */
     function startCorridor(target, dir) {
       if (state.corridor) return;
@@ -2079,6 +2173,26 @@
       for (let i = state.dying.length - 1; i >= 0; i--) {
         state.dying[i].timer--;
         if (state.dying[i].timer <= 0) state.dying.splice(i, 1);
+      }
+
+      // Host portal grace: everyone gets time to walk through
+      if (state.stageGrace) {
+        state.stageGrace--;
+        if (state.stageGrace <= 0) { state.stageGrace = null; goToNextStage(); }
+      }
+
+      // Downed in peer co-op: countdown; revive via nearby allies
+      if (state.downed) {
+        const pd = state.player;
+        state.downed.timer--;
+        pd.invuln = 30;
+        if (state.downed.timer <= 0) {
+          state.downed = null;
+          state.scene = 'gameover';
+          bus.emit('sfx', 'defeat');
+          bus.emit('gameover', { kills: state.kills, coins: state.runCoins, gems: state.runGems, time: state.runTime, bossKills: state.bossKills, worldIdx: state.worldIdx, stageNum: state.stageNum, roomsCleared: state.roomsCleared, stagesCleared: state.stagesCleared, endlessWave: state.endlessWave, mode: state.mode });
+          return;
+        }
       }
 
       // Corridor walk: short passage between rooms (movement locked)
@@ -2152,6 +2266,32 @@
       const room = currentRoom();
       const RW = room ? room.w : ROOM_W;
       const RH = room ? room.h : ROOM_H;
+
+      // Movement (locked while downed)
+      if (state.downed) {
+        p.vx = 0; p.vy = 0;
+        if (input.skill || input.fire || input.dash || input.swap) { /* ممنوع أثناء السقوط */ }
+        const roomD = currentRoom();
+        if (roomD) {
+          let nearAlly = false;
+          state.remotePlayers.forEach(function (rp) {
+            if (!rp.downed && dist(rp.x, rp.y, p.x, p.y) < 80) nearAlly = true;
+          });
+          if (nearAlly) state.downed.reviveProgress = (state.downed.reviveProgress || 0) + 1;
+          else state.downed.reviveProgress = 0;
+          // شريط 2.5 ثانية من قرب الأصدقاء → إحياء فوري محلياً (والرسالة تعمم للحالة)
+          if (state.downed.reviveProgress >= 75) {
+            state.downed = null;
+            p.hp = Math.max(1, Math.ceil(p.maxHp / 2));
+            p.armor = p.maxArmor;
+            spawnText(p.x, p.y - 30, 'REVIVED!', '#7ef08a', 1.3);
+            bus.emit('sfx', 'heal');
+            bus.emit('peerRevivedMe');
+            return;
+          }
+        }
+        return; // باقي المحاكاة تتوقف أثناء السقوط
+      }
 
       // Movement
       const spdMul = p.slowTimer > 0 ? 0.6 : 1.0;
@@ -2553,7 +2693,8 @@
       bulletPool, particlePool, textPool,
       currentRoom, enterHub, startRun, enterStage, enterBiome, advanceStage, goToNextStage, loadRoom,
       step, pickBuff, doInteract, damagePlayer, damageEnemy,
-      startWave, dropRewardBurst, hitObstacle, explodeBomber, updateWaves, hasLineOfSight, acquireTarget, tapAim, checkGate, rollRoomEvent, enterArena
+      startWave, dropRewardBurst, hitObstacle, explodeBomber, updateWaves, hasLineOfSight, acquireTarget, tapAim, checkGate, rollRoomEvent, enterArena,
+      applyNetSnapshot, reviveMe
     };
   }
 

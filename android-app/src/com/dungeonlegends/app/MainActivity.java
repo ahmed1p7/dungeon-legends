@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -20,6 +21,9 @@ public class MainActivity extends Activity {
 
     private static final long OPEN_RECHECK_MS = 30L * 60 * 1000; // إعادة فحص كل 30 دقيقة أثناء اللعب
     private static final int REQ_NOTIF = 5001;
+
+    static WebView webView; // للوصول من GoogleAuth (دفع نتيجة الدخول إلى JS)
+    private GoogleAuth googleAuth;
 
     private WebView web;
     private Handler handler;
@@ -62,6 +66,9 @@ public class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         web.setWebChromeClient(new WebChromeClient());
         web.addJavascriptInterface(new Bridge(), "AndroidUpdate");
+        googleAuth = new GoogleAuth(this);
+        web.addJavascriptInterface(new GoogleAuthBridge(), "AndroidAuth");
+        webView = web;
         hideBars();
         setContentView(web);
         web.loadUrl("file:///android_asset/www/index.html");
@@ -96,6 +103,25 @@ public class MainActivity extends Activity {
             return;
         }
         super.onBackPressed();
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        // عودة من متصفح جوجل بعد تسجيل الدخول (dungeonlegends://oauth2callback)
+        if (googleAuth != null && intent != null && intent.getData() != null) {
+            Uri uri = intent.getData();
+            if ("dungeonlegends".equals(uri.getScheme())) {
+                googleAuth.onOAuthRedirect(uri);
+            }
+        }
+    }
+
+    /** جسر JS: تسجيل الدخول بحساب جوجل (PKCE عبر المتصفح) */
+    private class GoogleAuthBridge {
+        @JavascriptInterface public boolean isConfigured() { return googleAuth.isConfigured(); }
+        @JavascriptInterface public String getSavedAccount() { return googleAuth.getSavedAccount(); }
+        @JavascriptInterface public void signIn() { googleAuth.signIn(); }
+        @JavascriptInterface public void signOut() { googleAuth.signOut(); }
     }
 
     @Override protected void onDestroy() {

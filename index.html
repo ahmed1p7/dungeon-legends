@@ -54,6 +54,8 @@
         <button id="sk-nav-modes" class="sk-nav-tile" type="button">🎮 <span data-i18n="navModes">الأوضاع</span></button>
         <button id="sk-nav-encyclopedia" class="sk-nav-tile" type="button">📖 <span data-i18n="navEnc">الموسوعة</span></button>
         <button id="sk-nav-stats" class="sk-nav-tile" type="button">📊 <span data-i18n="navStats">الإحصائيات</span></button>
+        <button id="sk-nav-profile" class="sk-nav-tile" type="button">🪪 <span data-i18n="navProfile">البروفيل</span></button>
+        <button id="sk-nav-friends" class="sk-nav-tile" type="button">👥 <span data-i18n="navFriends">الأصدقاء</span></button>
       </div>
 
       <div class="sk-btn-sub-row">
@@ -214,6 +216,40 @@
     <div id="sk-community-body"></div>
     <div class="sk-modal-actions">
       <button id="sk-btn-community-close" class="sk-btn-gold" type="button" data-i18n="close">CLOSE</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= NAME (الاسم لأول مرة) ================= -->
+<div id="sk-modal-name" class="sk-modal hidden">
+  <div class="sk-panel">
+    <h2 data-i18n="nameTitle">ما اسم بطلك؟</h2>
+    <div id="sk-name-body"></div>
+    <div class="sk-modal-actions">
+      <button id="sk-btn-name-ok" class="sk-btn-gold" type="button">✓</button>
+      <button id="sk-btn-name-cancel" class="sk-btn-dark hidden" type="button" data-i18n="close">CLOSE</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= PROFILE (البروفيل) ================= -->
+<div id="sk-modal-profile" class="sk-modal hidden">
+  <div class="sk-panel sk-panel-wide">
+    <h2 data-i18n="profileTitle">البروفيل</h2>
+    <div id="sk-profile-body"></div>
+    <div class="sk-modal-actions">
+      <button id="sk-btn-profile-close" class="sk-btn-gold" type="button" data-i18n="close">CLOSE</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= FRIENDS (اللعب مع الأصدقاء) ================= -->
+<div id="sk-modal-friends" class="sk-modal hidden">
+  <div class="sk-panel sk-panel-wide">
+    <h2 data-i18n="friendsTitle">اللعب مع الأصدقاء</h2>
+    <div id="sk-friends-body"></div>
+    <div class="sk-modal-actions">
+      <button id="sk-btn-friends-close" class="sk-btn-gold" type="button" data-i18n="close">CLOSE</button>
     </div>
   </div>
 </div>
@@ -383,6 +419,9 @@
     </div>
   </div>
 </div>
+
+<!-- PeerJS: اللعب مع الأصدقاء عبر WebRTC (يعمل فقط عند توفر الإنترنت) -->
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js?v=3.2.0"></script>
 
 <!-- Soul Knight Edition Core & Engine -->
 <script src="game/core/event-bus.js?v=3.1.0"></script>

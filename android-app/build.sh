@@ -56,6 +56,8 @@ done
 # ملفات محرك اللعب (تُحمّل محلياً داخل التطبيق — لا اتصال خارجي)
 mkdir -p assets/www/game
 cp -r ../game/* assets/www/game/
+# معرف عميل جوجل (اختياري — انظر SETUP.md)؛ وبدونه يظهر أن الدخول غير مُعد
+if [ -f ../google-client-id.txt ]; then cp ../google-client-id.txt assets/www/google-client-id.txt; else touch assets/www/google-client-id.txt; fi
 # أوراق الرسومات البكسلية (فن اللعبة — إلزامية داخل الحزمة)
 if [ -d ../assets/pixel/sheets ]; then
   mkdir -p assets/www/assets/pixel/sheets

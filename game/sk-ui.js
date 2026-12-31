@@ -837,6 +837,234 @@
     openModal('sk-modal-modes');
   }
 
+  /* ---------------- Name modal (الاسم لأول مرة أو التعديل) ---------------- */
+
+  function openNameModal(firstTime) {
+    const body = $('sk-name-body');
+    if (!body) return;
+    const cur = Save.data.playerName || '';
+    const cancelBtn = $('sk-btn-name-cancel');
+    if (cancelBtn) cancelBtn.classList.toggle('hidden', !!firstTime);
+    body.innerHTML =
+      '<p class="sk-hint">' + tr('اختر اسم بطلك (3–15 حرفاً، عربي أو إنجليزي)', 'Pick your hero name (3–15 chars, Arabic or English)') + '</p>' +
+      '<input id="sk-name-input" maxlength="15" value="' + esc(cur) + '" style="width:100%;background:#1d2340;border:2px solid #3c4566;color:#fff;border-radius:8px;padding:10px 12px;font-family:inherit;font-size:16px;text-align:center;" />' +
+      '<p id="sk-name-err" class="sk-hint" style="color:#ff8a80;"></p>';
+    openModal('sk-modal-name');
+    const input = $('sk-name-input');
+    input.focus();
+    $('sk-btn-name-ok').onclick = function () {
+      const v = input.value;
+      if (!Save.isNameValid(v)) {
+        $('sk-name-err').textContent = tr('الاسم يجب أن يكون 3–15 حرفاً (حروف عربية أو إنجليزية وأرقام فقط)', 'Name must be 3–15 letters (Arabic/English letters & numbers only)');
+        return;
+      }
+      Save.setName(v);
+      closeModal('sk-modal-name');
+      toast(tr('أهلاً ', 'Welcome, ') + Save.data.playerName + '!');
+      refreshCurrencies();
+      if (DL.SKGameAPI && DL.SKGameAPI.onProfileChanged) DL.SKGameAPI.onProfileChanged();
+    };
+  }
+
+  /* ---------------- Profile (البروفيل) ---------------- */
+
+  function openProfile() {
+    const body = $('sk-profile-body');
+    if (!body) return;
+    const st = Save.data.stats;
+    const lv = Save.playerLevel();
+    const xp = Save.playerXpInto();
+    const frame = (Save.data.selectedCosmetics && Save.data.selectedCosmetics.frame) || 'bronze';
+    const frameDef = Data.FRAMES.find(function (f) { return f.id === frame; }) || Data.FRAMES[0];
+    const account = Save.data.account;
+    const accName = account.mode === 'google' ? (account.googleName || '') : tr('ضيف', 'Guest');
+    const heroId = Save.data.selectedHero || 'knight';
+    const h = Data.getHero(heroId);
+    const fav = Save.favoriteHero();
+    const favH = fav ? Data.getHero(fav) : null;
+    const titleId = Save.data.selectedTitle;
+    const titleAch = titleId ? ACHIEVEMENTS.find(function (a) { return a.id === titleId; }) : null;
+
+    const rows = [
+      ['🗺', tr('أعلى مرحلة', 'Highest stage'), Save.data.highestStage ? ((Math.floor((Save.data.highestStage - 1) / 5) + 1) + '-' + (((Save.data.highestStage - 1) % 5) + 1)) : '—'],
+      ['⚔', tr('الأعداء المقتولون', 'Enemies slain'), st.totalKills || 0],
+      ['👑', tr('الزعماء المقتولون', 'Bosses slain'), st.bossKillsTotal || 0],
+      ['🏆', tr('مرات الفوز', 'Wins'), st.wins || 0],
+      ['💀', tr('مرات الموت', 'Deaths'), st.deaths || 0],
+      ['⏱', tr('وقت اللعب', 'Play time'), Math.floor((Save.data.playtime || 0) / 60) + ' ' + tr('دقيقة', 'min')]
+    ];
+
+    let html = '<div style="display:flex;gap:14px;align-items:center;margin-bottom:10px;">' +
+      '<div style="border:3px solid ' + frameDef.color + ';border-radius:10px;padding:3px;">' +
+      '<canvas width="64" height="64" id="sk-profile-face" style="border-radius:8px;"></canvas></div>' +
+      '<div style="flex:1;">' +
+      '<b style="font-size:17px;">' + esc(Save.data.playerName || tr('بلا اسم', 'No name')) + '</b>' +
+      '<button id="sk-btn-edit-name" class="sk-btn-sm" style="margin-inline-start:8px;">✏️</button>' +
+      '<small style="display:block;color:#a5b4cf;margin-top:3px;">' + tr('الحساب:', 'Account: ') + esc(accName) + (account.mode === 'google' ? ' ✓' : '') + '</small>' +
+      (account.mode === 'google'
+        ? '<button id="sk-btn-logout" class="sk-btn-sm" style="margin-top:4px;border-color:#ff8a80;color:#ff8a80;">🚪 ' + tr('تسجيل الخروج', 'Log out') + '</button>'
+        : (typeof window !== 'undefined' && window.AndroidAuth
+            ? '<button id="sk-btn-google-login" class="sk-btn-sm" style="margin-top:4px;">🔴 ' + tr('الدخول بحساب جوجل', 'Sign in with Google') + '</button>'
+            : '<small style="display:block;color:#5a6270;margin-top:3px;">' + tr('دخول جوجل متاح داخل تطبيق الأندرويد', 'Google sign-in is available in the Android app') + '</small>')) +
+      '<small style="display:block;color:#5ce1ff;">ID: <span id="sk-profile-id">' + esc(Save.data.profileId) + '</span></small>' +
+      '<button id="sk-btn-copy-id" class="sk-btn-sm" style="margin-top:3px;">📋 ' + tr('نسخ المعرف', 'Copy ID') + '</button>' +
+      '</div></div>';
+
+    html += '<div class="sk-quest-row"><span class="sk-quest-ico">⭐</span>' +
+      '<div class="sk-quest-info"><b>' + tr('المستوى', 'Level') + ' ' + lv + '</b>' +
+      '<div class="sk-quest-bar"><i style="width:' + Math.round(xp.into / xp.need * 100) + '%"></i></div>' +
+      '<small>' + xp.into + '/' + xp.need + ' XP</small></div>' +
+      '<span class="sk-quest-reward">◈ ' + Save.data.totalCoins + ' · ◆ ' + Save.data.totalGems + '</span></div>';
+
+    html += '<div class="sk-skin-grid" style="margin:8px 0;">';
+    html += '<div class="sk-cos-chip"><b>' + (favH ? esc(tr(favH.nameAr, favH.name)) : '—') + '</b><small>' + tr('البطل المفضل', 'Favorite hero') + '</small></div>';
+    html += '<div class="sk-cos-chip"><b>' + Save.data.characterUnlocks.length + '</b><small>' + tr('أبطال مملوكة', 'Heroes owned') + '</small></div>';
+    html += '<div class="sk-cos-chip"><b>' + Save.data.unlockedWeapons.length + '</b><small>' + tr('أسلحة مملوكة', 'Weapons owned') + '</small></div>';
+    html += '<div class="sk-cos-chip"><b>' + Save.data.ownedSkins.length + '</b><small>' + tr('سكنات مملوكة', 'Skins owned') + '</small></div>';
+    html += '<div class="sk-cos-chip"><b>' + (Save.data.achievements || []).length + '</b><small>' + tr('إنجازات', 'Achievements') + '</small></div>';
+    html += '<div class="sk-cos-chip"><b>' + esc(titleAch ? tr(titleAch.nameAr, titleAch.nameEn) : '—') + '</b><small>' + tr('اللقب', 'Title') + '</small></div>';
+    html += '</div>';
+
+    rows.forEach(function (r) {
+      html += '<div class="sk-quest-row"><span class="sk-quest-ico">' + r[0] + '</span>' +
+        '<div class="sk-quest-info"><b>' + r[1] + '</b></div><b class="sk-stat-val">' + r[2] + '</b></div>';
+    });
+
+    body.innerHTML = html;
+    drawHeroPortrait($('sk-profile-face'), heroId, Save.data.selectedSkin[heroId]);
+
+    $('sk-btn-copy-id').addEventListener('click', function () {
+      const id = Save.data.profileId;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(id).then(function () { toast(tr('تم نسخ المعرف!', 'ID copied!')); }, function () { toast(id); });
+      } else {
+        toast(id);
+      }
+    });
+    $('sk-btn-edit-name').addEventListener('click', function () { openNameModal(false); });
+    const gBtn = $('sk-btn-google-login');
+    if (gBtn) gBtn.addEventListener('click', function () {
+      if (window.AndroidAuth && window.AndroidAuth.signIn) {
+        toast(tr('جارٍ فتح نافذة جوجل…', 'Opening Google…'));
+        window.AndroidAuth.signIn();
+      }
+    });
+    const lBtn = $('sk-btn-logout');
+    if (lBtn) lBtn.addEventListener('click', function () {
+      Save.logoutAccount();
+      if (window.AndroidAuth && window.AndroidAuth.signOut) { try { window.AndroidAuth.signOut(); } catch (e) {} }
+      toast(tr('تم تسجيل الخروج — تقدمك محفوظ', 'Logged out — your progress is safe'));
+      openProfile();
+      if (DL.SKGameAPI && DL.SKGameAPI.onProfileChanged) DL.SKGameAPI.onProfileChanged();
+    });
+    openModal('sk-modal-profile');
+  }
+
+  /* ---------------- Friends play (اللعب مع الأصدقاء) ---------------- */
+
+  let friendsMode = null; // 'create' | 'join'
+
+  function openFriends() {
+    const body = $('sk-friends-body');
+    if (!body) return;
+    if (typeof root.Peer === 'undefined') {
+      body.innerHTML = '<p class="sk-hint">⚠ ' + tr('تعذر تحميل خدمة الاتصال — تحقق من الإنترنت وأعد المحاولة', 'Connection service unavailable — check internet and retry') + '</p>' +
+        '<div class="sk-modal-actions"><button id="sk-btn-friends-close2" class="sk-btn-gold">' + tr('إغلاق', 'Close') + '</button></div>';
+      const c2 = $('sk-btn-friends-close2');
+      if (c2) c2.addEventListener('click', function () { closeModal('sk-modal-friends'); });
+      openModal('sk-modal-friends');
+      return;
+    }
+    if (SKPeerIsActive()) {
+      renderFriendsLobby();
+      return;
+    }
+    body.innerHTML =
+      '<p class="sk-hint">' + tr('العب مع أصدقائك عبر الإنترنت مباشرة (2–4 لاعبين) — بلا سيرفر خاص', 'Play with friends over the internet (2–4 players) — no dedicated server') + '</p>' +
+      '<div class="sk-quest-row"><span class="sk-quest-ico">📡</span>' +
+      '<div class="sk-quest-info"><b>' + tr('إنشاء غرفة', 'Create room') + '</b>' +
+      '<small>' + tr('تحصل على كود تشاركه مع أصدقائك', 'Get a code to share') + '</small></div>' +
+      '<button id="sk-btn-friends-create" class="sk-btn-sm">' + tr('إنشاء', 'Create') + '</button></div>' +
+      '<div class="sk-quest-row"><span class="sk-quest-ico">🔑</span>' +
+      '<div class="sk-quest-info"><b>' + tr('انضمام بغرفة صديق', 'Join a friend') + '</b></div>' +
+      '<input id="sk-friends-code" maxlength="6" placeholder="ABC123" style="width:110px;background:#1d2340;border:2px solid #3c4566;color:#fff;border-radius:6px;padding:6px;text-align:center;font-family:inherit;" />' +
+      '<button id="sk-btn-friends-join" class="sk-btn-sm">' + tr('انضمام', 'Join') + '</button></div>' +
+      '<p id="sk-friends-status" class="sk-hint"></p>';
+    $('sk-btn-friends-create').addEventListener('click', function () {
+      $('sk-friends-status').textContent = tr('جارٍ إنشاء الغرفة…', 'Creating room…');
+      DL.SKGameAPI.peerCreate(function (code, err) {
+        if (err) { $('sk-friends-status').textContent = tr('فشل الاتصال — أعد المحاولة', 'Connection failed — retry'); return; }
+        renderFriendsLobby();
+      });
+    });
+    $('sk-btn-friends-join').addEventListener('click', function () {
+      const code = ($('sk-friends-code').value || '').trim().toUpperCase();
+      if (code.length < 4) { $('sk-friends-status').textContent = tr('أدخل كود الغرفة', 'Enter the room code'); return; }
+      $('sk-friends-status').textContent = tr('جارٍ الانضمام…', 'Joining…');
+      DL.SKGameAPI.peerJoin(code, function (ok, err) {
+        if (!ok) { $('sk-friends-status').textContent = tr('الغرفة غير موجودة أو رفض الاتصال', 'Room not found or refused'); return; }
+        renderFriendsLobby();
+      });
+    });
+    openModal('sk-modal-friends');
+  }
+
+  function SKPeerIsActive() {
+    return DL.SKPeer && DL.SKPeer.active;
+  }
+
+  function renderFriendsLobby() {
+    const body = $('sk-friends-body');
+    const isHost = DL.SKPeer.isHost;
+    const players = DL.SKPeer.playersSnapshot();
+    let html = '<div class="sk-quest-row"><span class="sk-quest-ico">🏠</span>' +
+      '<div class="sk-quest-info"><b>' + tr('كود الغرفة:', 'Room code:') + ' <span style="color:var(--sk-gold);letter-spacing:2px;">' + DL.SKPeer.code + '</span></b></div>' +
+      '<button id="sk-btn-share-code" class="sk-btn-sm">📤 ' + tr('مشاركة', 'Share') + '</button></div>';
+    players.forEach(function (pl) {
+      html += '<div class="sk-quest-row"><span class="sk-quest-ico">🦸</span>' +
+        '<div class="sk-quest-info"><b>' + esc(pl.name) + (pl.id === DL.SKPeer.myId ? ' ' + tr('(أنت)', '(you)') : '') + '</b>' +
+        '<small>' + tr('المستوى', 'Level') + ' ' + (pl.level || 1) + ' · ' + esc(Data.getHero(pl.heroId || 'knight').nameAr) + '</small></div>' +
+        '<button class="sk-btn-sm" data-fprof="' + pl.id + '">' + tr('البروفيل', 'Profile') + '</button></div>';
+    });
+    html += '<p class="sk-hint">' + (isHost
+      ? tr('أنت المضيف — ابدأ عندما يكون الجميع جاهزاً (2–4 لاعبين)', 'You are the host — start when everyone is ready (2–4 players)')
+      : tr('بانتظار بدء المضيف…', 'Waiting for the host to start…')) + '</p>';
+    if (isHost) {
+      html += '<div class="sk-modal-actions"><button id="sk-btn-friends-start" class="sk-btn-gold">' + tr('بدء الجولة!', 'START!') + '</button>' +
+        '<button id="sk-btn-friends-leave" class="sk-btn-dark">' + tr('مغادرة', 'Leave') + '</button></div>';
+    } else {
+      html += '<div class="sk-modal-actions"><button id="sk-btn-friends-leave" class="sk-btn-dark">' + tr('مغادرة', 'Leave') + '</button></div>';
+    }
+    body.innerHTML = html;
+
+    const shareBtn = $('sk-btn-share-code');
+    if (shareBtn) shareBtn.addEventListener('click', function () {
+      const text = tr('انضم لجولة Dungeon Legends بكود: ', 'Join my Dungeon Legends run with code: ') + DL.SKPeer.code;
+      if (navigator.share) {
+        navigator.share({ text: text }).catch(function () {});
+      } else if (navigator.clipboard) {
+        navigator.clipboard.writeText(text).then(function () { toast(tr('تم نسخ الدعوة!', 'Invite copied!')); });
+      } else toast(text);
+    });
+    body.querySelectorAll('[data-fprof]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const pl = players.find(function (x) { return x.id === btn.getAttribute('data-fprof'); });
+        if (pl) toast(pl.name + ' · ' + tr('المستوى', 'Level') + ' ' + (pl.level || 1) + ' · ' + Data.getHero(pl.heroId || 'knight').nameAr);
+      });
+    });
+    const startBtn = $('sk-btn-friends-start');
+    if (startBtn) startBtn.addEventListener('click', function () {
+      if (players.length < 2) { toast(tr('انتظر انضمام صديق واحد على الأقل', 'Wait for at least one friend')); return; }
+      closeModal('sk-modal-friends');
+      if (DL.SKGameAPI && DL.SKGameAPI.peerStart) DL.SKGameAPI.peerStart();
+    });
+    const leaveBtn = $('sk-btn-friends-leave');
+    if (leaveBtn) leaveBtn.addEventListener('click', function () {
+      DL.SKPeer.leave();
+      closeModal('sk-modal-friends');
+    });
+  }
+
   /* ---------------- Skill tree (شجرة المهارات) ---------------- */
 
   function openSkillTree(heroId) {
@@ -1411,6 +1639,9 @@
     on('sk-btn-enc-close', function () { closeModal('sk-modal-enc'); });
     on('sk-btn-stats-close', function () { closeModal('sk-modal-stats'); });
     on('sk-btn-community-close', function () { closeModal('sk-modal-community'); });
+    on('sk-btn-profile-close', function () { closeModal('sk-modal-profile'); });
+    on('sk-btn-name-cancel', function () { closeModal('sk-modal-name'); });
+    on('sk-btn-friends-close', function () { closeModal('sk-modal-friends'); });
     on('sk-btn-tutorial-skip', skipTutorial);
   }
 
@@ -1428,6 +1659,9 @@
     openEncyclopedia: openEncyclopedia,
     openStats: openStats,
     openCommunity: openCommunity,
+    openProfile: openProfile,
+    openNameModal: openNameModal,
+    openFriends: openFriends,
     HOME_UPGRADES: HOME_UPGRADES,
     watchAd: watchAd,
     grantLastDouble: grantLastDouble,

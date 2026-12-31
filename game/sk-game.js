@@ -66,7 +66,11 @@
       delAccNote: 'Wipes ALL player data from this device (and the server if connected) after double confirmation.',
       delAcc1: 'This permanently deletes ALL player data. Are you sure?',
       delAcc2: 'Final confirm: press OK to wipe. No undo!', resumed: 'Run resumed!',
-      comboLbl: 'COMBO'
+      comboLbl: 'COMBO',
+      nameTitle: 'What is your hero name?', profileTitle: 'Profile', friendsTitle: 'Play with Friends',
+      navProfile: 'Profile', navFriends: 'Friends', peerRun: 'Co-op run — good luck everyone!',
+      hostLost: '\u26a0 Host disconnected \u2014 your coins are saved!', peerLost: 'Disconnected: ',
+      theHost: 'the host', aPlayer: 'a player', revivedByFriend: 'Your friend revived you!'
     },
     ar: {
       play: 'ادخل اللوبي (HUB)', quick: 'جولة سريعة', lan: 'لعب جماعي Wi-Fi',
@@ -99,7 +103,11 @@
       delAccNote: 'يمسح كل بيانات اللاعب من هذا الجهاز (ومن السيرفر إن وُجد) بعد تأكيد مزدوج.',
       delAcc1: 'سيؤدي هذا إلى مسح كل بيانات اللاعب نهائياً. هل أنت متأكد؟',
       delAcc2: 'تأكيد أخير: اضغط موافقاً للمسح النهائي. لا يمكن التراجع!', resumed: 'تم استئناف الجولة!',
-      comboLbl: 'متتالية'
+      comboLbl: 'متتالية',
+      nameTitle: 'ما اسم بطلك؟', profileTitle: 'البروفيل', friendsTitle: 'اللعب مع الأصدقاء',
+      navProfile: 'البروفيل', navFriends: 'الأصدقاء', peerRun: 'جولة تعاونية — حظاً موفقاً للجميع!',
+      hostLost: '⚠ انقطع المضيف — تم حفظ عملاتك!', peerLost: 'انقطع اتصال: ',
+      theHost: 'المضيف', aPlayer: 'لاعب', revivedByFriend: 'أعادك صديقك إلى المعركة!'
     }
   };
 
@@ -270,6 +278,9 @@
     engine.bus.on('enemyKilled', function (e) {
       SKUI.progress('kills', 1);
       if (e && e.isElite) SKUI.progress('elites', 1);
+      if (SKPeer && SKPeer.started && SKPeer.isHost) {
+        SKPeer.sendGame({ t: 'edeath', x: Math.round(e.x), y: Math.round(e.y), sprite: e.sprite || e.type });
+      }
     });
     engine.bus.on('roomCleared', function () {
       SKUI.progress('rooms', 1);
@@ -319,6 +330,7 @@
       SKUI.refreshCurrencies();
       submitScore(false);
       showEndOverlay('gameover', stats);
+      if (SKPeer && SKPeer.started) { SKPeer.leave(); }
     });
     engine.bus.on('victory', function (stats) {
       Save.recordRun({ kills: stats.kills, coins: stats.coins, gems: stats.gems, time: stats.time, bossKills: stats.bossKills, won: true, roomsCleared: stats.roomsCleared, stagesCleared: stats.stagesCleared });
@@ -332,7 +344,11 @@
       showEndOverlay('victory', stats);
     });
     // Hero trial: one stage only
-    engine.bus.on('stageCompleted', function () {
+    engine.bus.on('stageCompleted', function (sc) {
+      Save.setHighestStage(sc.worldIdx * 5 + sc.stageNum);
+      if (SKPeer && SKPeer.started && SKPeer.isHost) {
+        SKPeer.sendGame({ t: 'stage', worldIdx: engine.state.worldIdx, stageNum: engine.state.stageNum });
+      }
       if (engine.state.trialHero) {
         const heroId = engine.state.trialHero;
         engine.state.trialHero = null;
@@ -913,6 +929,211 @@
     }
   }
 
+  /* ---------------- Peer co-op relay (المضيف موثوق) ---------------- */
+  let peerFrame = 0;
+
+  function myPeerId() {
+    return (SKPeer.isHost || SKPeer.peer === null) ? 'HOST' : (SKPeer.myId || 'GUEST');
+  }
+
+  function setupPeerRelay() {
+    if (!SKPeer) return;
+
+    SKPeer.onStartCb = function (payload) {
+      startPeerRun(payload);
+    };
+    SKPeer.onCloseCb = function (peerId) {
+      const pl = SKPeer.players[peerId];
+      const name = pl ? pl.name : (peerId === 'HOST' ? tr('theHost', 'المضيف') : tr('aPlayer', 'لاعب'));
+      delete SKPeer.players[peerId];
+      if (engine) engine.state.remotePlayers = engine.state.remotePlayers.filter(function (rp) { return rp.id !== peerId; });
+      if (peerId === 'HOST' && !SKPeer.isHost) {
+        SKPeer.leave();
+        if (engine && engine.state.scene === 'dungeon') {
+          Save.addCoins(engine.state.runCoins);
+          Save.addPlayerXp(engine.state.kills * 2 + engine.state.stagesCleared * 25);
+        }
+        Audio.stopMusic();
+        showSKScreen('screen-sk-menu');
+        applyI18n();
+        SKUI.toast(tr('hostLost', '⚠ انقطع المضيف — تم حفظ عملاتك!'));
+        if (Audio) Audio.playMusic('menu');
+        return;
+      }
+      SKUI.toast('⚠ ' + tr('peerLost', 'انقطع اتصال: ') + name);
+      SKUI.refreshCurrencies();
+    };
+    SKPeer.onGoodbyeCb = function (peerId) {
+      const pl = SKPeer.players[peerId];
+      SKUI.toast('👋 ' + (pl ? pl.name : tr('aPlayer', 'لاعب')) + ' ' + tr('غادر الغرفة', 'left the room'));
+    };
+    SKPeer.onDownedCb = function (peerId) {
+      const rp = engine && engine.state.remotePlayers.find(function (r) { return r.id === peerId; });
+      if (rp) rp.downed = true;
+      const pl = SKPeer.players[peerId];
+      SKUI.toast('💀 ' + (pl ? pl.name : tr('aPlayer', 'لاعب')) + ' ' + tr('سقط — اقترب لإحيائه!', 'is down — get close to revive!'));
+    };
+    SKPeer.onReviveCb = function (targetId) {
+      if (myPeerId() === targetId && engine) {
+        engine.reviveMe();
+        SKUI.toast(tr('أحياك صديقك!', 'Your friend revived you!'));
+      }
+      const rp = engine && engine.state.remotePlayers.find(function (r) { return r.id === targetId; });
+      if (rp) rp.downed = false;
+    };
+
+    SKPeer.onMessage('pstates', function (fromId, msg) {
+      if (!engine || !msg.players) return;
+      const me = myPeerId();
+      engine.state.remotePlayers = msg.players
+        .filter(function (pl) { return pl.id !== me; })
+        .map(function (pl) { return pl; });
+    });
+    SKPeer.onMessage('pstate', function (fromId, msg) {
+      if (SKPeer.isHost) {
+        SKPeer.sendGame({ t: 'pstates', players: collectPlayerStates() });
+      }
+    });
+    SKPeer.onMessage('dmg', function (fromId, msg) {
+      if (!SKPeer.isHost || !engine || !msg.id) return;
+      const room = engine.currentRoom();
+      if (!room) return;
+      const e = room.enemies.find(function (x) { return x.netId === msg.id; });
+      if (e) engine.damageEnemy(e, msg.dmg, !!msg.crit, 0, 0, { fromNet: true });
+    });
+    engine.bus.on('peerDowned', function () {
+      SKPeer.sendGame({ t: 'downed', id: myPeerId() });
+    });
+    engine.bus.on('peerRevivedMe', function () {
+      SKUI.toast(tr('revivedByFriend', 'أعادك صديقك إلى المعركة!'));
+    });
+    engine.bus.on('roomState', function (rs) {
+      if (SKPeer && SKPeer.started && SKPeer.isHost) {
+        SKPeer.sendGame({ t: 'roomstate', locked: rs.locked, cleared: rs.cleared, portalActive: rs.portalActive });
+      }
+    });
+    SKPeer.onMessage('esnap', function (fromId, msg) {
+      if (!SKPeer.isHost && engine) engine.applyNetSnapshot(msg.enemies || []);
+    });
+    SKPeer.onMessage('edeath', function (fromId, msg) {
+      if (SKPeer.isHost || !engine) return;
+      const room = engine.currentRoom();
+      if (room) {
+        eng_dropLootFor(room, msg.x, msg.y);
+        eng.state.dying.push({ type: msg.sprite, x: msg.x, y: msg.y, timer: 14, dur: 14 });
+        eng.state.kills++;
+      }
+    });
+    SKPeer.onMessage('stage', function (fromId, msg) {
+      if (SKPeer.isHost || !engine) return;
+      if (engine.state.buffChoices && engine.state.buffChoices.length) {
+        engine.pickBuff(engine.state.buffChoices[Math.floor(Math.random() * engine.state.buffChoices.length)].id);
+      }
+      engine.state.pendingAdvance = false;
+      if (typeof msg.worldIdx === 'number' && typeof msg.stageNum === 'number') {
+        engine.enterStage(msg.worldIdx, msg.stageNum);
+      }
+    });
+    SKPeer.onMessage('roomstate', function (fromId, msg) {
+      if (SKPeer.isHost || !engine) return;
+      const room = engine.currentRoom();
+      if (room && typeof msg.locked === 'boolean') {
+        room.locked = msg.locked;
+        room.cleared = !!msg.cleared;
+        room.portalActive = !!msg.portalActive;
+      }
+    });
+  }
+
+  function collectPlayerStates() {
+    const st = engine.state;
+    const me = myPeerId();
+    const list = [{
+      id: me,
+      name: Save.data.playerName || tr('playerName', 'البطل'),
+      level: Save.playerLevel(),
+      heroId: st.player.heroId,
+      skinId: st.player.skinId,
+      x: st.player.x, y: st.player.y, aim: st.player.aim,
+      hp: st.player.hp, maxHp: st.player.maxHp,
+      downed: !!(st.downed)
+    }];
+    st.remotePlayers.forEach(function (rp) { list.push(rp); });
+    return list;
+  }
+
+  function eng_dropLootFor(room, x, y) {
+    const nCoins = 4 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < nCoins; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const dd = 20 + Math.random() * 50;
+      engine.state.orbs.push({ kind: 'coin', x: x + Math.cos(ang) * dd, y: y + Math.sin(ang) * dd, val: 2, life: 700 });
+    }
+    if (Math.random() < 0.4) {
+      engine.state.orbs.push({ kind: 'energy', x: x + 20, y: y, val: 10, life: 700 });
+    }
+  }
+
+  function peerTick() {
+    if (!SKPeer || !SKPeer.started || !engine || engine.state.scene !== 'dungeon') return;
+    peerFrame++;
+    const room = engine.currentRoom();
+    if (SKPeer.isHost) {
+      room.enemies.forEach(function (e) { if (!e.netId) e.netId = 'E' + (++peerNetSeq); });
+      if (peerFrame % 4 === 0 && room) {
+        const enemies = room.enemies.map(function (e) {
+          return { id: e.netId, type: e.type, x: Math.round(e.x), y: Math.round(e.y), hp: e.hp, elite: !!e.isElite, mini: !!e.isMini };
+        });
+        SKPeer.sendGame({ t: 'esnap', enemies: enemies });
+      }
+      if (peerFrame % 6 === 0) {
+        SKPeer.sendGame({ t: 'pstates', players: collectPlayerStates() });
+      }
+      if (room && peerFrame % 30 === 0) {
+        SKPeer.sendGame({ t: 'roomstate', locked: !!room.locked, cleared: !!room.cleared, portalActive: !!room.portalActive });
+      }
+    } else {
+      if (peerFrame % 6 === 0 && engine.state.player) {
+        const st = engine.state;
+        SKPeer.sendGame({
+          t: 'pstate',
+          id: myPeerId(),
+          name: Save.data.playerName,
+          level: Save.playerLevel(),
+          heroId: st.player.heroId,
+          skinId: st.player.skinId,
+          x: Math.round(st.player.x), y: Math.round(st.player.y),
+          aim: Math.round(st.player.aim * 100) / 100,
+          hp: st.player.hp, maxHp: st.player.maxHp,
+          downed: !!st.downed
+        });
+      }
+    }
+  }
+
+  function startPeerRun(payload) {
+    Audio.unlock();
+    Audio.playSfx('click');
+    const eng = ensureEngine();
+    showSKScreen('screen-sk-play');
+    resizeCanvas();
+    eng.state.autoAim = Save.data.settings.autoAim;
+    eng.state.shakeEnabled = Save.data.settings.shake;
+    eng.state.aimMode = Save.data.settings.aimMode || 'auto';
+    eng.state.peerRole = SKPeer.isHost ? 'host' : 'guest';
+    const meta = buildMeta(Save.data.selectedHero);
+    meta.mode = 'stages';
+    eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, 0, null, (payload && payload.seed), Save.data.loadout, Save.data.selectedSkin[Save.data.selectedHero] || null, buildCosmetics(), meta);
+    Save.addHeroRun(Save.data.selectedHero);
+    activeBonusBuff = null;
+    closeModal('sk-modal-friends');
+    closeModal('sk-modal-pause');
+    closeModal('sk-modal-end');
+    startLoop();
+    SKUI.ensureQuests();
+    SKUI.toast(tr('peerRun', 'جولة تعاونية — حظاً موفقاً للجميع!'));
+  }
+
   document.addEventListener('visibilitychange', function () {
     if (document.hidden && engine && engine.state.scene === 'dungeon' && !engine.state.paused && !engine.state.buffChoices) {
       engine.state.paused = true;
@@ -921,6 +1142,9 @@
   });
 
   let batterySaverFrame = 0;
+  let playAcc = 0;
+  let playSaveCounter = 0;
+  let peerNetSeq = 0;
 
   function loop(ts) {
     rafId = requestAnimationFrame(loop);
@@ -953,6 +1177,19 @@
         if (pad.buttons[9] && pad.buttons[9].pressed) Input.triggerEdge('pause');
       }
     }
+
+    // وقت اللعب — ثانية كل 30 إطاراً تقريباً، يُحفظ كل 30 ثانية
+    if (engine && (engine.state.scene === 'dungeon' || engine.state.scene === 'hub')) {
+      playAcc++;
+      if (playAcc >= 30) {
+        playAcc = 0;
+        Save.addPlaytime(1);
+        playSaveCounter++;
+        if (playSaveCounter >= 30) { playSaveCounter = 0; Save.save(); }
+      }
+    }
+
+    peerTick();
 
     while (acc >= 33) {
       acc -= 33;
@@ -1054,6 +1291,56 @@
     applyI18n();
     if (SKUI) SKUI.bind();
     refreshResumeButton();
+    setupPeerRelay();
+
+    // أول تشغيل: إدخال الاسم قبل أي شيء
+    if (!Save.data.playerName) {
+      setTimeout(function () { SKUI.openNameModal(true); }, 600);
+    }
+
+    // زر الرجوع في أندرويد: إيقاف مؤقت داخل الجولة قبل الخروج
+    window.DLBack = function () {
+      if (!engine) return false;
+      if (engine.state.scene === 'dungeon' && !engine.state.paused && !engine.state.buffChoices && !engine.state.downed) {
+        engine.state.paused = true;
+        openModal('sk-modal-pause');
+        return true;
+      }
+      return false;
+    };
+
+    // استعادة حساب جوجل المحفوظ داخل التطبيق (إن وُجد جسر أندرويد)
+    if (typeof window.AndroidAuth !== 'undefined' && window.AndroidAuth.getSavedAccount) {
+      try {
+        const saved = window.AndroidAuth.getSavedAccount();
+        if (saved) {
+          const acc = JSON.parse(saved);
+          if (acc && acc.sub) Save.setAccount('google', acc);
+        }
+      } catch (e) {}
+    }
+
+    // نتيجة تسجيل الدخول بجوجل (تستدعيها نافذة الأندرويد الأصلية)
+    window.onGoogleSignedIn = function (res) {
+      if (!res) return;
+      if (res.error) {
+        if (res.error === 'not_configured') {
+          SKUI.toast(tr('googleNotConfigured', 'أضف معرف عميل جوجل أولاً — راجع SETUP.md'));
+        } else {
+          SKUI.toast('⚠ ' + res.error);
+        }
+        return;
+      }
+      Save.setAccount('google', { sub: res.sub, name: res.name, picture: res.picture });
+      SKUI.toast(tr('googleWelcome', 'أهلاً ') + (res.name || '') + ' — ' + tr('progressSafe', 'تقدمك محفوظ ✓'));
+      if (SKUI.openProfile) SKUI.openProfile();
+    };
+
+    // تسجيل الدخول عبر جوجل متاح فقط داخل تطبيق أندرويد (Credential bridge)
+    const authBtnWrap = $('sk-google-login-wrap');
+    if (authBtnWrap) {
+      authBtnWrap.classList.toggle('hidden', typeof window.AndroidAuth === 'undefined');
+    }
     // Probe for server features — duel & leaderboard stay hidden until a real server answers
     if (location.protocol.startsWith('http')) {
       fetch('/api/cloud/ping', { cache: 'no-store' })

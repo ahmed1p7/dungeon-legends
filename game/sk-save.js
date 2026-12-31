@@ -31,6 +31,12 @@
       achievements: [],            // claimed achievement ids
       selectedTitle: null,
       uiLayout: { scale: 1, buttons: {} },
+      playerName: null,             // 3-15 chars, set on first launch
+      account: { mode: 'guest', googleSub: null, googleName: null, googlePicture: null },
+      playerXp: 0,
+      playtime: 0,                  // seconds of actual play
+      heroRuns: {},                 // heroId -> run count (favorite hero)
+      highestStage: 0,              // global stage number (world*5 + stage)
       homeUpgrades: { banner: false, trophy: false, fountain: false },
       daily: { lastClaim: null, streak: 0, freeBox: { lastOpen: 0 } },
       monthlyBonus: { lastMonth: null },
@@ -101,7 +107,9 @@
           return out;
         })(),
         selectedCosmetics: Object.assign({}, base.selectedCosmetics, parsed.selectedCosmetics || {}),
-        uiLayout: Object.assign({}, base.uiLayout, parsed.uiLayout || {})
+        uiLayout: Object.assign({}, base.uiLayout, parsed.uiLayout || {}),
+        account: Object.assign({}, base.account, parsed.account || {}),
+        heroRuns: Object.assign({}, base.heroRuns, parsed.heroRuns || {})
       });
     } catch (e) {
       return defaultData();
@@ -207,6 +215,8 @@
           if (this.data.stats.bossKills.indexOf(b) < 0) this.data.stats.bossKills.push(b);
         }, this);
       }
+      if (!res.won) this.data.stats.deaths = (this.data.stats.deaths || 0) + 1;
+      this.data.playerXp = (this.data.playerXp || 0) + ((res.kills || 0) * 2) + ((res.stagesCleared || 0) * 25) + (res.won ? 100 : 0);
       if (res.won) {
         this.data.stats.wins++;
         this.data.totalGems += 15;
@@ -296,6 +306,65 @@
       this.data.homeUpgrades[key] = true;
       this.save();
       return true;
+    },
+    /* ---- Account / profile ---- */
+    isNameValid: function (name) {
+      if (typeof name !== 'string') return false;
+      const t = name.trim();
+      if (t.length < 3 || t.length > 15) return false;
+      // Arabic or English letters, numbers, space, _ and -
+      return /^[\u0600-\u06FFa-zA-Z0-9_\- ]+$/.test(t);
+    },
+    setName: function (name) {
+      if (!this.isNameValid(name)) return false;
+      this.data.playerName = name.trim();
+      this.save();
+      return true;
+    },
+    setAccount: function (mode, google) {
+      this.data.account = {
+        mode: mode === 'google' ? 'google' : 'guest',
+        googleSub: (google && google.sub) || null,
+        googleName: (google && google.name) || null,
+        googlePicture: (google && google.picture) || null
+      };
+      this.save();
+    },
+    logoutAccount: function () {
+      // تقدم اللاعب لا يُمس — يعود فقط لوضع الضيف
+      this.data.account = { mode: 'guest', googleSub: null, googleName: null, googlePicture: null };
+      this.save();
+    },
+    addPlayerXp: function (n) {
+      this.data.playerXp += Math.max(0, Math.floor(n));
+      this.save();
+    },
+    playerLevel: function () {
+      return 1 + Math.floor((this.data.playerXp || 0) / 1000);
+    },
+    playerXpInto: function () {
+      const xp = this.data.playerXp || 0;
+      return { into: xp % 1000, need: 1000 };
+    },
+    addPlaytime: function (sec) {
+      this.data.playtime = (this.data.playtime || 0) + Math.max(0, sec);
+    },
+    addHeroRun: function (heroId) {
+      this.data.heroRuns[heroId] = (this.data.heroRuns[heroId] || 0) + 1;
+      this.save();
+    },
+    favoriteHero: function () {
+      let best = null, n = 0;
+      for (const k in this.data.heroRuns) {
+        if (this.data.heroRuns[k] > n) { n = this.data.heroRuns[k]; best = k; }
+      }
+      return best;
+    },
+    setHighestStage: function (globalStage) {
+      if (globalStage > (this.data.highestStage || 0)) {
+        this.data.highestStage = globalStage;
+        this.save();
+      }
     },
     markTutorialDone: function () {
       this.data.tutorialDone = true;

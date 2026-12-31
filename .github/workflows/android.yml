@@ -37,12 +37,11 @@ jobs:
       - name: Set version
         id: ver
         run: |
-          # v1.1.3 (versionCode 3) وُزّعت محلياً قبل تفعيل CI، لذا يُزاح
-          # ترقيم CI بمقدار +3 ليبدأ من v1.1.5 فلا يصدر إصدار أقدم من قائمة
+          # خط إصدارات 3.1.x — يبدأ CI من v3.1.40 ليتماشى مع إصدارات اللعبة
           RUN="${{ github.run_number }}"
           CODE="$((RUN + 3))"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
-          echo "name=1.1.$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=3.1.$CODE" >> "$GITHUB_OUTPUT"
 
       - name: Detect signing key
         id: sign
