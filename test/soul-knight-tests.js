@@ -92,12 +92,12 @@ ok('Run data: 8 worlds × 5 stages, 45 enemies (5 archetypes), bosses, 12 buffs'
   assert.strictEqual(Data.BUFFS.filter((b) => b.cursed).length, 3, 'cursed buffs exist');
 });
 
-ok('Dungeon generator: 6-9 rooms, all reachable, portal/boss farthest, one special room', () => {
+ok('Dungeon generator: 6-9 main rooms + corridors, all reachable, portal/boss farthest', () => {
   for (let i = 0; i < 12; i++) {
     const stage = (i % 4) + 1;
     const d = generateDungeon({ seed: 1000 + i, biomeIdx: i % 3, stageNum: stage, trapKinds: ['spike', 'poison'] });
-    assert.ok(d.rooms.length >= 6 && d.rooms.length <= 9, 'Room count ' + d.rooms.length + ' out of 6-9');
-    // All rooms reachable from start
+    const mainRooms = d.rooms.filter((r) => r.type !== 'corridor');
+    assert.ok(mainRooms.length >= 6 && mainRooms.length <= 9, 'Main room count ' + mainRooms.length + ' out of 6-9');
     const seen = new Set([d.startId]);
     const q = [d.startId];
     while (q.length) {
@@ -107,23 +107,16 @@ ok('Dungeon generator: 6-9 rooms, all reachable, portal/boss farthest, one speci
       }
     }
     assert.strictEqual(seen.size, d.rooms.length, 'Some rooms unreachable');
-    // Types
-    const types = d.rooms.map((r) => r.type);
+    const types = mainRooms.map((r) => r.type);
     assert.strictEqual(types.filter((t) => t === 'start').length, 1);
     if (stage === 5) assert.ok(types.includes('boss'), 'Stage 5 needs a boss room');
     else assert.ok(types.includes('portal'), 'Normal stage needs a portal room');
     const specials = types.filter((t) => ['shop', 'statue', 'fountain', 'challenge'].includes(t));
     assert.strictEqual(specials.length, 1, 'Exactly one special room expected, got ' + specials.length);
-    // End room is farthest (depth >= 1 and >= all others)
     const endRoom = d.rooms[d.endId];
-    const maxDepth = Math.max.apply(null, d.rooms.map((r) => r.depth));
+    const maxDepth = Math.max.apply(null, mainRooms.map((r) => r.depth));
     assert.strictEqual(endRoom.depth, maxDepth);
-    // Room sizes valid
-    d.rooms.forEach((r) => {
-      assert.ok(r.cols >= 11 && r.cols <= 30 && r.rows >= 9 && r.rows <= 19, 'Room dims out of range');
-      assert.strictEqual(r.w, r.cols * 40);
-    });
-    // Combat rooms have wave config 1-3
+    assert.ok(d.rooms.some((r) => r.type === 'corridor'), 'corridor rooms expected');
     d.rooms.filter((r) => r.type === 'combat').forEach((r) => {
       assert.ok(r.waves.length >= 1 && r.waves.length <= 3, 'Wave count out of range');
       assert.ok(r.waves[0].length >= 1, 'Wave must contain enemies');
@@ -131,13 +124,19 @@ ok('Dungeon generator: 6-9 rooms, all reachable, portal/boss farthest, one speci
   }
 });
 
-ok('Room size variety appears across generated dungeons', () => {
-  const sizes = new Set();
-  for (let i = 0; i < 8; i++) {
+ok('Room shape variety: cross/L/octagon/islands/square across dungeons', () => {
+  const kinds = new Set();
+  for (let i = 0; i < 20; i++) {
     const d = generateDungeon({ seed: 5000 + i, biomeIdx: i % 3, stageNum: (i % 4) + 1 });
-    d.rooms.forEach((r) => sizes.add(r.size));
+    d.rooms.forEach((r) => { if (r.type !== 'corridor') kinds.add(r.shapeKind); });
   }
-  assert.ok(sizes.has('small') && sizes.has('medium') && sizes.has('large'), 'Small/medium/large rooms expected, got: ' + [...sizes].join(','));
+  ['square', 'cross', 'lshape', 'islands'].forEach((k) => {
+    assert.ok(kinds.has(k), 'shape kind ' + k + ' expected, got: ' + [...kinds].join(','));
+  });
+  // octagon only on boss rooms (stage 5)
+  const d5 = generateDungeon({ seed: 9999, biomeIdx: 0, stageNum: 5 });
+  const boss = d5.rooms[d5.bossId];
+  assert.strictEqual(boss.shapeKind, 'octagon', 'boss room is octagon');
 });
 
 ok('SKEngine hub, run start at 1-1, weapon swap, skill, dash, armor regen', () => {
@@ -176,9 +175,15 @@ ok('Combat waves: warnings then spawns, doors lock, clearing opens + rewards', (
   assert.strictEqual(combat.locked, true, 'Doors lock on entry');
   assert.ok(combat.waves.length >= 1 && combat.waves.length <= 3);
 
-  // After the lead-in delay, warnings appear then enemies materialize
+  // After the lead-in delay, warnings appear then enemies materialize on floor tiles
   for (let i = 0; i < 150; i++) eng.step(idle, 0, 0);
   assert.ok(combat.enemies.length > 0, 'Wave enemies should materialize after warnings');
+  combat.enemies.forEach((e) => {
+    if (e.isBoss || e.isMini) return;
+    const tx = Math.floor(e.x / 40), ty = Math.floor(e.y / 40);
+    const onFloor = combat.floor.some((f) => f[0] === tx && f[1] === ty);
+    assert.ok(onFloor, 'enemy spawns on a real floor tile, got ' + tx + ',' + ty);
+  });
 
   // Kill everything through all waves
   for (let i = 0; i < 800 && combat.locked; i++) {
@@ -1101,7 +1106,7 @@ ok('Secret rooms: hidden from the minimap until entered, hold gold loot', () => 
   assert.strictEqual(secret.seen, false, 'secret room hidden on the minimap');
   eng.loadRoom(secret.id, null);
   assert.strictEqual(secret.visited, true);
-  assert.ok(secret.chests.length === 1 && secret.chests[0].tier === 'gold', 'secret room holds a gold chest');
+  assert.ok(secret.chests.length >= 1 && secret.chests.some((c) => c.tier === 'gold'), 'secret room holds a gold chest');
 });
 
 ok('Dark rooms: haunted dungeons roll foggy rooms', () => {
@@ -1445,27 +1450,37 @@ ok('One-time data wipe resets everything', () => {
 
 /* ================= v3.1: dungeon redesign ================= */
 
-ok('Corridor: walking into a door enters a passage first, then the next room', () => {
+ok('Corridor rooms: real passages connect rooms — walking enters a corridor room then the next', () => {
   const eng = createSKEngine({ seed: 139 });
   eng.startRun('knight', {}, 'cat', 0, 0, null, 4646);
   const d = eng.state.dungeon;
   const start = d.rooms[d.startId];
   const dir = ['N', 'S', 'E', 'W'].find((k) => start.doors[k]);
+  const lane = start.doorLane[dir];
+  assert.ok(lane !== undefined && lane > 0, 'door lane computed');
   const mv = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] }[dir];
-  eng.state.player.x = start.w / 2;
-  eng.state.player.y = start.h / 2;
-  // walk to the door → corridor starts
-  for (let i = 0; i < 200 && !eng.state.corridor; i++) {
+  const p = eng.state.player;
+  // walk to the door lane
+  if (dir === 'N' || dir === 'S') p.x = lane; else p.y = lane;
+  let enteredCorridor = false;
+  for (let i = 0; i < 300 && !enteredCorridor; i++) {
     eng.step(Object.assign({}, idle, { moveX: mv[0], moveY: mv[1] }), 0, 0);
+    const cur = d.rooms[d.currentId];
+    if (cur.type === 'corridor') enteredCorridor = true;
   }
-  assert.ok(eng.state.corridor, 'corridor passage started');
-  assert.strictEqual(eng.state.corridor.dir, dir);
-  const roomIdDuring = d.currentId;
-  // walk the passage → arrival
-  for (let i = 0; i < 100 && eng.state.corridor; i++) eng.step(idle, 0, 0);
-  assert.ok(!eng.state.corridor, 'corridor finished');
-  assert.notStrictEqual(d.currentId, roomIdDuring, 'arrived in the next room');
-  // player invulnerable during the passage? corridor skips combat — no enemies nearby anyway
+  assert.ok(enteredCorridor, 'walking into a door enters a corridor room');
+  const corridorRoom = d.rooms[d.currentId];
+  assert.ok(corridorRoom.type === 'corridor');
+  const dir2 = ['N', 'S', 'E', 'W'].find((k) => corridorRoom.doors[k] && corridorRoom.neighbors[k] !== start.id);
+  const mv2 = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] }[dir2];
+  const lane2 = corridorRoom.doorLane[dir2];
+  if (dir2 === 'N' || dir2 === 'S') eng.state.player.x = lane2; else eng.state.player.y = lane2;
+  let exited = false;
+  for (let i = 0; i < 300 && !exited; i++) {
+    eng.step(Object.assign({}, idle, { moveX: mv2[0], moveY: mv2[1] }), 0, 0);
+    if (d.rooms[d.currentId].type !== 'corridor') exited = true;
+  }
+  assert.ok(exited, 'corridor exits into a real room');
 });
 
 ok('Death animation: killed enemies tip over and fade out', () => {

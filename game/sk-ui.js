@@ -837,6 +837,44 @@
     openModal('sk-modal-modes');
   }
 
+  /* ---------------- Big map modal (الخريطة المكبرة) ---------------- */
+
+  const MAP_LEGEND = [
+    ['#ffe082', 'البداية', 'Start'],
+    ['#9db0c4', 'غرفة قتال', 'Combat room'],
+    ['#4a7c5c', 'غرفة مُنهية', 'Cleared room'],
+    ['#5ce1ff + $', 'صندوق كنز', 'Treasure chest'],
+    ['#7ef08a + S', 'متجر', 'Shop'],
+    ['#ff3d5a + B', 'زعيم', 'Boss'],
+    ['#9c6eff + P', 'بوابة/مخرج', 'Portal / exit'],
+    ['#ff9100 + !', 'غرفة تحدي', 'Challenge room'],
+    ['#42f5ff + ?', 'غرفة سرية', 'Secret room'],
+    ['#c06eff', 'تمثال/نافورة', 'Statue / fountain'],
+    ['#ffffff dot', 'موقعك', 'Your position'],
+    ['line', 'ممر بين الغرف', 'Corridor passage']
+  ];
+
+  function openBigMap() {
+    const body = $('sk-map-body');
+    if (!body || !DL.SKPeer && !DL.renderMapContent) { openModal('sk-modal-map'); return; }
+    body.innerHTML = '<canvas id="sk-bigmap" width="300" height="300" style="image-rendering:pixelated;display:block;margin:0 auto;border:3px solid var(--sk-gold);border-radius:10px;"></canvas>' +
+      '<div class="sk-cos-row" style="flex-wrap:wrap;justify-content:center;margin-top:10px;">' +
+      MAP_LEGEND.map(function (l) {
+        return '<div class="sk-cos-chip" style="min-width:auto;padding:4px 8px;">' +
+          '<i class="sk-cos-swatch" style="background:' + (l[0].startsWith('#') && l[0].length <= 7 && !l[0].includes(' ') ? l[0] : '#3c4566') + ';width:12px;height:12px;"></i>' +
+          '<b style="font-size:11px;">' + esc(tr(l[1], l[2])) + '</b></div>';
+      }).join('') + '</div>';
+    openModal('sk-modal-map');
+    const cv = $('sk-bigmap');
+    if (cv && DL.renderMinimap && DL.SKGameAPI && DL.SKGameAPI.engine) {
+      const cctx = cv.getContext('2d');
+      cctx.imageSmoothingEnabled = false;
+      cctx.fillStyle = 'rgba(10, 14, 24, 1)';
+      cctx.fillRect(0, 0, cv.width, cv.height);
+      DL.renderMinimap(cctx, DL.SKGameAPI.engine, 0, 0, cv.width, cv.height);
+    }
+  }
+
   /* ---------------- Name modal (الاسم لأول مرة أو التعديل) ---------------- */
 
   function openNameModal(firstTime) {
@@ -1642,6 +1680,7 @@
     on('sk-btn-profile-close', function () { closeModal('sk-modal-profile'); });
     on('sk-btn-name-cancel', function () { closeModal('sk-modal-name'); });
     on('sk-btn-friends-close', function () { closeModal('sk-modal-friends'); });
+    on('sk-btn-map-close', function () { closeModal('sk-modal-map'); });
     on('sk-btn-tutorial-skip', skipTutorial);
   }
 

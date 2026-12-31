@@ -38,53 +38,124 @@
     const ctx = cv.getContext('2d');
     ctx.imageSmoothingEnabled = false;
 
-    // Floor (calm: mostly base, subtle variants only)
-    for (let r = 1; r < ROWS - 1; r++) {
-      for (let c = 1; c < COLS - 1; c++) {
+    // Floor + walls from the room's shape mask
+    const floorSet = new Set((room.floor || []).map(function (f) { return f[0] + ',' + f[1]; }));
+    const waterSet = new Set((room.water || []).map(function (f) { return f[0] + ',' + f[1]; }));
+    const doorTileSet = new Set();
+    ['N', 'S', 'E', 'W'].forEach(function (dir) {
+      (room.doorTiles[dir] || []).forEach(function (t) { doorTileSet.add(t[0] + ',' + t[1]); });
+    });
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const px = c * TILE;
+        const py = r * TILE;
+        const ck = c + ',' + r;
+        const isEdge = r === 0 || r === ROWS - 1 || c === 0 || c === COLS - 1;
+        const isDoorTile = doorTileSet.has(ck);
+        const isFloor = floorSet.size === 0 ? true : floorSet.has(ck);
+        const isWater = waterSet.has(ck);
+
+        if (isDoorTile) {
+          // door frame behind the animated door overlay
+          drawTile(ctx, tilesImg, tileRow, 5, px, py, TILE);
+          continue;
+        }
+        if (isEdge) {
+          if (r === 0) drawTile(ctx, tilesImg, tileRow, 5, px, py, TILE); // north face
+          else drawTile(ctx, tilesImg, tileRow, r === ROWS - 1 ? 4 : 10, px, py, TILE);
+          continue;
+        }
+        if (isWater) {
+          // water pool (islands gap)
+          ctx.fillStyle = '#1a5276';
+          ctx.fillRect(px, py, TILE, TILE);
+          ctx.fillStyle = '#21618c';
+          ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 6);
+          ctx.fillStyle = 'rgba(174, 224, 247, 0.25)';
+          ctx.fillRect(px + 4, py + 3, TILE - 10, 3);
+          continue;
+        }
+        if (!isFloor) {
+          // interior wall (shape mask) — face if floor below, top otherwise
+          const floorBelow = floorSet.has(c + ',' + (r + 1));
+          drawTile(ctx, tilesImg, tileRow, floorBelow ? 5 : 4, px, py, TILE);
+          continue;
+        }
+        // floor with subtle variants
         const hash = (r * 31 + c * 17) % 20;
         let tileCol = 0;
         if (hash === 3) tileCol = 1;
         else if (hash === 7) tileCol = 2;
         else if (hash === 13) tileCol = 3;
-        drawTile(ctx, tilesImg, tileRow, tileCol, c * TILE, r * TILE, TILE);
+        drawTile(ctx, tilesImg, tileRow, tileCol, px, py, TILE);
       }
     }
 
-    // Soft shadow strip cast by the north wall onto the first floor row
-    for (let c = 1; c < COLS - 1; c++) {
-      drawTile(ctx, tilesImg, 4, 11, c * TILE, TILE, TILE);
-    }
-
-    // Walls
-    for (let r = 0; r < ROWS; r++) {
-      for (let c = 0; c < COLS; c++) {
-        const px = c * TILE;
-        const py = r * TILE;
-        const isEdge = r === 0 || r === ROWS - 1 || c === 0 || c === COLS - 1;
-        if (!isEdge) continue;
-        // Doors take over their lane
-        const isDoorN = room.doors.N && r === 0 && (c === cMid - 1 || c === cMid);
-        const isDoorS = room.doors.S && r === ROWS - 1 && (c === cMid - 1 || c === cMid);
-        const isDoorW = room.doors.W && c === 0 && (r === rMid - 1 || r === rMid);
-        const isDoorE = room.doors.E && c === COLS - 1 && (r === rMid - 1 || r === rMid);
-        if (isDoorN) {
-          drawTile(ctx, tilesImg, tileRow, 5, px, py, TILE); // face behind animated door
-        } else if (isDoorS || isDoorW || isDoorE) {
-          drawTile(ctx, tilesImg, tileRow, 4, px, py, TILE); // top surface behind opening
-        } else if (r === 0) {
-          drawTile(ctx, tilesImg, tileRow, 5, px, py, TILE); // north wall front face
-        } else if (r === ROWS - 1) {
-          drawTile(ctx, tilesImg, tileRow, 4, px, py, TILE); // south wall top
-        } else {
-          drawTile(ctx, tilesImg, tileRow, 10, px, py, TILE); // side wall top
-        }
+    // Soft shadow strip under north-facing walls (on floor rows below any wall face)
+    (room.floor || []).forEach(function (f) {
+      if (!floorSet.has(f[0] + ',' + (f[1] - 1))) return;
+      const above = f[1] - 1;
+      if (above >= 0 && !floorSet.has(f[0] + ',' + above) && !waterSet.has(f[0] + ',' + above)) {
+        drawTile(ctx, tilesImg, 4, 11, f[0] * TILE, f[1] * TILE, TILE);
       }
-    }
+    });
 
-    // Side wall inner shading (a 1px dark line where walls meet the floor)
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
-    ctx.fillRect(TILE, TILE, 3, RH - TILE * 2);
-    ctx.fillRect(RW - TILE - 3, TILE, 3, RH - TILE * 2);
+    // Edge decorations: torches, banners, skulls, roots, water pools
+    (room.decor || []).forEach(function (d) {
+      const px = d.tx * TILE;
+      const py = d.ty * TILE;
+      if (d.kind === 'torch') {
+        ctx.fillStyle = '#5b3a1e';
+        ctx.fillRect(px + TILE / 2 - 2, py + 6, 4, 14);
+        ctx.fillStyle = '#ff9100';
+        ctx.fillRect(px + TILE / 2 - 3, py + 2, 6, 6);
+        ctx.fillStyle = '#ffd54f';
+        ctx.fillRect(px + TILE / 2 - 2, py + 3, 4, 4);
+      } else if (d.kind === 'banner') {
+        ctx.fillStyle = '#8a2b3c';
+        ctx.fillRect(px + TILE / 2 - 6, py + 4, 12, 26);
+        ctx.fillStyle = '#ffd54f';
+        ctx.fillRect(px + TILE / 2 - 4, py + 7, 8, 4);
+        ctx.fillRect(px + TILE / 2 - 4, py + 14, 8, 4);
+        ctx.fillStyle = '#5b1a28';
+        ctx.fillRect(px + TILE / 2 - 6, py + 28, 12, 4);
+      } else if (d.kind === 'skull') {
+        ctx.fillStyle = '#e8e4d8';
+        ctx.fillRect(px + TILE / 2 - 5, py + TILE / 2 - 4, 10, 8);
+        ctx.fillStyle = '#2a2028';
+        ctx.fillRect(px + TILE / 2 - 3, py + TILE / 2 - 2, 2, 3);
+        ctx.fillRect(px + TILE / 2 + 1, py + TILE / 2 - 2, 2, 3);
+      } else if (d.kind === 'root') {
+        ctx.strokeStyle = '#4a3220';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(px + 4, py + 4);
+        ctx.lineTo(px + 8, py + 10);
+        ctx.lineTo(px + 6, py + 14);
+        ctx.moveTo(px + 12, py + 6);
+        ctx.lineTo(px + 9, py + 12);
+        ctx.stroke();
+      } else if (d.kind === 'crystal') {
+        ctx.fillStyle = 'rgba(140, 220, 255, 0.7)';
+        ctx.beginPath();
+        ctx.moveTo(px + TILE / 2, py + 4);
+        ctx.lineTo(px + TILE / 2 + 5, py + 12);
+        ctx.lineTo(px + TILE / 2, py + 13);
+        ctx.lineTo(px + TILE / 2 - 5, py + 12);
+        ctx.closePath(); ctx.fill();
+      } else if (d.kind === 'shell') {
+        ctx.fillStyle = '#f5cba7';
+        ctx.beginPath(); ctx.arc(px + TILE / 2, py + TILE / 2, 5, Math.PI, 0); ctx.fill();
+        ctx.fillStyle = '#ca6f1e';
+        ctx.fillRect(px + TILE / 2 - 5, py + TILE / 2 - 1, 10, 2);
+      } else if (d.kind === 'water') {
+        ctx.fillStyle = 'rgba(33, 97, 140, 0.65)';
+        ctx.beginPath(); ctx.ellipse(px + TILE / 2, py + TILE / 2, TILE * 0.4, TILE * 0.3, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(174, 224, 247, 0.3)';
+        ctx.beginPath(); ctx.ellipse(px + TILE / 2 - 4, py + TILE / 2 - 3, 6, 3, 0, 0, Math.PI * 2); ctx.fill();
+      }
+    });
 
     // Obstacle props: pillars / crates / barrels (static until broken)
     room.obstacles.forEach(function (o) {
@@ -269,31 +340,20 @@
     const cMid = Math.floor(COLS / 2);
     const rMid = Math.floor(ROWS / 2);
 
-    // ---------- Camera: close zoom with follow ----------
-    let scale = Math.min(viewW / RW, viewH / RH);
-    if (scale < 1.15) scale = 1.15; // keep characters big and clear
-    if (scale > 2.0) scale = 2.0;
-    const viewWw = viewW / scale;
-    const viewHw = viewH / scale;
-    const p0 = st.player;
-    let camX, camY;
-    if (RW <= viewWw) {
-      camX = (RW - viewWw) / 2; // negative → letterbox center
-    } else {
-      camX = Math.max(0, Math.min(RW - viewWw, (p0 ? p0.x : RW / 2) - viewWw / 2));
-    }
-    if (RH <= viewHw) {
-      camY = (RH - viewHw) / 2;
-    } else {
-      camY = Math.max(0, Math.min(RH - viewHw, (p0 ? p0.y : RH / 2) - viewHw / 2));
-    }
+    // ---------- Camera: static, shows the whole room clear of HUD ----------
+    const topInset = st.scene === 'dungeon' ? 52 : 10;
+    const botInset = st.scene === 'dungeon' ? 92 : 10;
+    let scale = Math.min((viewW - 16) / RW, (viewH - topInset - botInset) / RH);
+    if (scale > 2.2) scale = 2.2;
+    if (scale < 0.3) scale = 0.3;
+    const availH = viewH - topInset - botInset;
     let sx = 0, sy = 0;
     if (st.shake > 0) {
       sx = (Math.random() - 0.5) * st.shakeMag * 2;
       sy = (Math.random() - 0.5) * st.shakeMag * 2;
     }
-    const ox = (viewW - RW * scale) / 2 - camX * scale + sx * scale;
-    const oy = (viewH - RH * scale) / 2 - camY * scale + sy * scale;
+    const ox = (viewW - RW * scale) / 2 + sx * scale;
+    const oy = topInset + (availH - RH * scale) / 2 + sy * scale;
 
     ctx.fillStyle = isHub ? '#1a1626' : biome.bg;
     ctx.fillRect(0, 0, viewW, viewH);
@@ -514,14 +574,20 @@
         ctx.fillText(lbl, room.w / 2, 52);
       }
 
-      // Chests
+      // Chests (with open animation)
       room.chests.forEach(function (c) {
         const meta = Art && Art.sprite('chest_' + c.tier);
+        if (c.openT > 0) c.openT--;
+        const lift = c.openT > 0 ? (c.openT / 20) * 8 : 0;
         ctx.fillStyle = 'rgba(0,0,0,0.28)';
         ctx.beginPath(); ctx.ellipse(c.x, c.y + 16, 20, 7, 0, 0, Math.PI * 2); ctx.fill();
         if (itemImg && meta) {
           const fr = c.opened ? meta.open : meta.closed;
-          ctx.drawImage(itemImg, fr[0], fr[1], fr[2], fr[3], c.x - 22, c.y - 22, 44, 44);
+          ctx.drawImage(itemImg, fr[0], fr[1], fr[2], fr[3], c.x - 22, c.y - 22 - lift, 44, 44);
+          if (c.openT > 0 && c.openT % 3 === 0) {
+            ctx.fillStyle = '#ffd54f';
+            ctx.fillRect(c.x + (Math.random() - 0.5) * 30, c.y - 26 - lift, 4, 4);
+          }
         } else {
           ctx.fillStyle = c.opened ? '#6b4e2e' : '#ffd54f';
           ctx.fillRect(c.x - 16, c.y - 12, 32, 24);
@@ -589,6 +655,130 @@
           ctx.textAlign = 'center';
           ctx.fillText('!', s.x, s.y - 14 + bob);
         }
+      });
+
+      // Trap visuals
+      if (!room.trapsDisabled) {
+        room.traps.forEach(function (t) {
+          if (t.kind === 'saw') {
+            const cy = t.vertical ? t.y : t.ty * TILE + TILE / 2;
+            const cx = t.vertical ? t.tx * TILE + TILE / 2 : t.x;
+            ctx.strokeStyle = 'rgba(90, 90, 100, 0.7)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            if (t.vertical) { ctx.moveTo(cx, t.y1); ctx.lineTo(cx, t.y2); }
+            else { ctx.moveTo(t.x1, cy); ctx.lineTo(t.x2, cy); }
+            ctx.stroke();
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(st.tick * 0.2);
+            ctx.fillStyle = '#b0bec5';
+            for (let i = 0; i < 8; i++) {
+              ctx.rotate(Math.PI / 4);
+              ctx.fillRect(-2, -t.r - 3, 4, 6);
+            }
+            ctx.beginPath(); ctx.arc(0, 0, t.r, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#78909c';
+            ctx.beginPath(); ctx.arc(0, 0, t.r * 0.5, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+          } else if (t.kind === 'arrowWall') {
+            const vert = !!t.vertical;
+            const warn = t.phase < 60;
+            if (warn) {
+              ctx.save();
+              ctx.globalAlpha = 0.25 + 0.2 * Math.sin(st.tick * 0.3);
+              ctx.fillStyle = '#ff3d5a';
+              if (vert) {
+                const fx = t.tx * TILE + TILE / 2;
+                ctx.fillRect(fx - 3, TILE, 6, room.h - TILE * 2);
+              } else {
+                const fy = t.ty * TILE + TILE / 2;
+                ctx.fillRect(TILE, fy - 3, room.w - TILE * 2, 6);
+              }
+              ctx.restore();
+            }
+          } else if (t.kind === 'fireStatue') {
+            const sx2 = t.tx * TILE + TILE / 2;
+            const sy2 = t.ty * TILE + TILE / 2;
+            const firing = t.phase >= 50 && t.phase <= 89;
+            const warning = t.phase >= 20 && t.phase < 50;
+            if (warning || firing) {
+              ctx.fillStyle = firing ? 'rgba(255, 145, 0, 0.6)' : 'rgba(255, 145, 0, 0.25)';
+              ctx.beginPath(); ctx.arc(sx2, sy2 - 8, firing ? 12 : 7, 0, Math.PI * 2); ctx.fill();
+            }
+          } else if (t.kind === 'crack') {
+            const px = t.tx * TILE;
+            const py = t.ty * TILE;
+            if (t.phase >= 120 && t.phase < 190) {
+              ctx.strokeStyle = 'rgba(20, 14, 10, 0.8)';
+              ctx.lineWidth = 2;
+              const prog = (t.phase - 120) / 70;
+              ctx.beginPath();
+              ctx.moveTo(px + 8, py + 4);
+              ctx.lineTo(px + 8 + prog * 6, py + 16);
+              ctx.lineTo(px + 4, py + 26);
+              ctx.moveTo(px + 8 + prog * 6, py + 16);
+              ctx.lineTo(px + 14, py + 20);
+              ctx.stroke();
+            } else if (t.phase >= 190) {
+              ctx.fillStyle = 'rgba(8, 6, 10, 0.9)';
+              ctx.beginPath(); ctx.ellipse(px + TILE / 2, py + TILE / 2, TILE * 0.42, TILE * 0.42, 0, 0, Math.PI * 2); ctx.fill();
+            }
+          }
+        });
+        // rolling boulder
+        if (room.boulder) {
+          const bo = room.boulder;
+          ctx.fillStyle = '#8d8d95';
+          ctx.beginPath(); ctx.arc(bo.x, bo.y, bo.r, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#a8a8b0';
+          ctx.beginPath(); ctx.arc(bo.x - bo.r * 0.25, bo.y - bo.r * 0.25, bo.r * 0.55, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+
+      // Floor trap button
+      if (room.trapButton) {
+        const bx = room.trapButton.tx * TILE;
+        const by = room.trapButton.ty * TILE;
+        ctx.fillStyle = room.trapButton.pressed ? '#3a5c40' : '#5c6b7a';
+        ctx.beginPath(); ctx.arc(bx + TILE / 2, by + TILE / 2, TILE * 0.35, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = room.trapButton.pressed ? '#7ef08a' : '#8a99ad';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        if (room.trapButton.pressed) {
+          ctx.fillStyle = '#7ef08a';
+          ctx.font = uiFont(9, lang);
+          ctx.textAlign = 'center';
+          ctx.fillText('✓', bx + TILE / 2, by + TILE / 2 + 3);
+        }
+      }
+
+      // Key item
+      if (room.keyItem && !room.keyItem.taken) {
+        const kx = room.keyItem.x;
+        const ky = room.keyItem.y + Math.sin(st.tick * 0.1) * 4;
+        ctx.save();
+        ctx.translate(kx, ky);
+        ctx.rotate(Math.sin(st.tick * 0.06) * 0.3);
+        ctx.fillStyle = '#ffd54f';
+        ctx.beginPath(); ctx.arc(-4, 0, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#0e1120';
+        ctx.beginPath(); ctx.arc(-4, 0, 2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(0, -2, 10, 4);
+        ctx.fillRect(7, 0, 3, 4);
+        ctx.restore();
+      }
+
+      // Torch flames (dynamic flicker)
+      (room.decor || []).forEach(function (d) {
+        if (d.kind !== 'torch') return;
+        const px = d.tx * TILE + TILE / 2;
+        const py = d.ty * TILE + 4;
+        const flick = Math.sin(st.tick * 0.3 + d.tx) * 2;
+        ctx.fillStyle = 'rgba(255, 145, 0, 0.3)';
+        ctx.beginPath(); ctx.arc(px, py + flick, 8 + flick, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffd54f';
+        ctx.fillRect(px - 2, py - 2 + flick, 4, 5);
       });
     }
 
@@ -1028,23 +1218,14 @@
     return { ox: ox, oy: oy, scale: scale, boss: activeBoss };
   }
 
-  function renderMinimap(ctx, engine, x, y, w, h) {
+  function drawMapContent(ctx, engine, x, y, w, h, cell, showIcons) {
     const d = engine.state.dungeon;
     if (!d) return;
-    ctx.save();
-    ctx.fillStyle = 'rgba(10, 14, 24, 0.78)';
-    ctx.strokeStyle = '#ffd54f';
-    ctx.lineWidth = 2;
-    ctx.fillRect(x, y, w, h);
-    ctx.strokeRect(x, y, w, h);
-
-    const cx = x + w / 2;
-    const cy = y + h / 2;
-    const cell = 14;
     const cur = d.rooms[d.currentId];
 
     function roomColor(r) {
       if (r.id === cur.id) return '#ffd54f';
+      if (r.cleared && (r.type === 'combat' || r.type === 'challenge')) return '#4a7c5c';
       switch (r.type) {
         case 'boss': return '#ff3d5a';
         case 'portal': return '#9c6eff';
@@ -1053,24 +1234,89 @@
         case 'statue': return '#c06eff';
         case 'fountain': return '#4fc3f7';
         case 'challenge': return '#ff9100';
+        case 'secret': return '#42f5ff';
         case 'start': return '#ffe082';
         default: return r.visited ? '#9db0c4' : '#435061';
       }
     }
 
+    // corridors drawn as connecting lines
+    d.rooms.forEach(function (r) {
+      if (!r.seen || r.type !== 'corridor') return;
+      for (const dirName in r.neighbors) {
+        const nb = d.rooms[r.neighbors[dirName]];
+        if (!nb || !nb.seen) continue;
+        ctx.strokeStyle = 'rgba(157, 176, 196, 0.5)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(cx + (r.gx - cur.gx) * cell, cy + (r.gy - cur.gy) * cell);
+        ctx.lineTo(cx + (nb.gx - cur.gx) * cell, cy + (nb.gy - cur.gy) * cell);
+        ctx.stroke();
+      }
+    });
+
+    // rooms
     d.rooms.forEach(function (r) {
       if (!r.seen) return;
-      const rx = cx + (r.gx - cur.gx) * cell - 5;
-      const ry = cy + (r.gy - cur.gy) * cell - 5;
-      if (rx < x + 4 || rx > x + w - 14 || ry < y + 4 || ry > y + h - 14) return;
+      const rx = cx + (r.gx - cur.gx) * cell;
+      const ry = cy + (r.gy - cur.gy) * cell;
+      if (rx < x - cell || rx > x + w + cell || ry < y - cell || ry > y + h + cell) return;
+      const isCorr = r.type === 'corridor';
+      const sz = isCorr ? 6 : 14;
       ctx.fillStyle = roomColor(r);
-      ctx.fillRect(rx, ry, 10, 10);
+      ctx.fillRect(rx - sz / 2, ry - sz / 2, sz, sz);
+      if (!isCorr) {
+        ctx.strokeStyle = r.visited ? 'rgba(255, 213, 79, 0.4)' : 'rgba(0, 0, 0, 0.5)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(rx - sz / 2, ry - sz / 2, sz, sz);
+      }
+      if (showIcons && !isCorr) {
+        ctx.font = 'bold ' + Math.max(9, cell * 0.55) + 'px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#0e1120';
+        let icon = '';
+        if (r.type === 'treasure') icon = '$';
+        else if (r.type === 'shop') icon = 'S';
+        else if (r.type === 'boss') icon = 'B';
+        else if (r.type === 'portal') icon = 'P';
+        else if (r.type === 'challenge') icon = '!';
+        else if (r.type === 'secret') icon = '?';
+        else if (r.needsKey) icon = 'K';
+        if (icon) ctx.fillText(icon, rx, ry + cell * 0.2);
+      }
     });
+
+    // player marker (pulsing)
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3.5 + Math.sin(Date.now() / 200) * 1.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ff3d5a';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 5.5 + Math.sin(Date.now() / 200) * 1.2, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  function renderMinimap(ctx, engine, x, y, w, h) {
+    const d = engine.state.dungeon;
+    if (!d) return;
+    ctx.save();
+    ctx.fillStyle = 'rgba(10, 14, 24, 0.85)';
+    ctx.strokeStyle = '#ffd54f';
+    ctx.lineWidth = 2;
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeRect(x, y, w, h);
+    drawMapContent(ctx, engine, x + w / 2, y + h / 2, w, h, 14, false);
+    ctx.fillStyle = 'rgba(255, 213, 79, 0.5)';
+    ctx.font = '8px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('TAP', x + w / 2, y + h - 5);
     ctx.restore();
   }
 
   if (typeof module === 'object' && module.exports) {
-    module.exports = { renderSK, renderMinimap };
+    module.exports = { renderSK, renderMinimap, drawMapContent };
   } else {
     root.DL = root.DL || {};
     root.DL.renderSK = renderSK;

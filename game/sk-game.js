@@ -17,8 +17,10 @@
   const Art = DL.SKArt;
   const SKUI = DL.SKUI;
   const SKPeer = DL.SKPeer;
+  const RendererMod = DL;
   // Bridge used by SKUI (hero change inside the shop refreshes hub/menu art)
   DL.SKGameAPI = {
+    engine: null, // set by ensureEngine
     startMode: startMode,
     refreshHub: function () {
       if (engine && engine.state.scene === 'hub') {
@@ -68,7 +70,7 @@
       delAcc1: 'This permanently deletes ALL player data. Are you sure?',
       delAcc2: 'Final confirm: press OK to wipe. No undo!', resumed: 'Run resumed!',
       comboLbl: 'COMBO',
-      nameTitle: 'What is your hero name?', profileTitle: 'Profile', friendsTitle: 'Play with Friends',
+      nameTitle: 'What is your hero name?', profileTitle: 'Profile', friendsTitle: 'Play with Friends', mapTitle: 'Dungeon Map',
       navProfile: 'Profile', navFriends: 'Friends', peerRun: 'Co-op run — good luck everyone!',
       hostLost: '\u26a0 Host disconnected \u2014 your coins are saved!', peerLost: 'Disconnected: ',
       theHost: 'the host', aPlayer: 'a player', revivedByFriend: 'Your friend revived you!'
@@ -105,7 +107,7 @@
       delAcc1: 'سيؤدي هذا إلى مسح كل بيانات اللاعب نهائياً. هل أنت متأكد؟',
       delAcc2: 'تأكيد أخير: اضغط موافقاً للمسح النهائي. لا يمكن التراجع!', resumed: 'تم استئناف الجولة!',
       comboLbl: 'متتالية',
-      nameTitle: 'ما اسم بطلك؟', profileTitle: 'البروفيل', friendsTitle: 'اللعب مع الأصدقاء',
+      nameTitle: 'ما اسم بطلك؟', profileTitle: 'البروفيل', friendsTitle: 'اللعب مع الأصدقاء', mapTitle: 'خريطة الدانجن',
       navProfile: 'البروفيل', navFriends: 'الأصدقاء', peerRun: 'جولة تعاونية — حظاً موفقاً للجميع!',
       hostLost: '⚠ انقطع المضيف — تم حفظ عملاتك!', peerLost: 'انقطع اتصال: ',
       theHost: 'المضيف', aPlayer: 'لاعب', revivedByFriend: 'أعادك صديقك إلى المعركة!'
@@ -587,6 +589,7 @@
     Audio.unlock();
     Audio.playSfx('click');
     const eng = ensureEngine();
+    DL.SKGameAPI.engine = eng;
     showSKScreen('screen-sk-play');
     resizeCanvas();
     eng.enterHub(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, Save.data.selectedSkin[Save.data.selectedHero] || null);
@@ -1299,6 +1302,16 @@
     // أول تشغيل: إدخال الاسم قبل أي شيء
     if (!Save.data.playerName) {
       setTimeout(function () { SKUI.openNameModal(true); }, 600);
+    }
+
+    // الخريطة المصغرة: النقر يكبرها مع مفتاح الرموز
+    const mini = $('sk-minimap');
+    if (mini) {
+      mini.style.cursor = 'pointer';
+      mini.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        if (engine && engine.state.dungeon) SKUI.openBigMap();
+      });
     }
 
     // زر الرجوع في أندرويد: إيقاف مؤقت داخل الجولة قبل الخروج

@@ -269,7 +269,6 @@
       state.turrets = [];
       state.minions = [];
       state.dying = [];
-      state.corridor = null;
       state.slashes = [];
       state.hazards = [];
       state.orbs = [];
@@ -604,12 +603,13 @@
         const mini = state.endlessWave > 0 && state.endlessWave % 5 === 0;
         room.spawnQueue = [];
         for (let i = 0; i < n; i++) {
+          const fp = pickFloor(room);
           room.spawnQueue.push({
             type: b.enemies[rng.int(0, b.enemies.length - 1)],
             elite: rng.chance(eliteChance),
             mini: mini && i === 0,
-            x: rng.range(TILE + 70, room.w - TILE - 70),
-            y: rng.range(TILE + 70, room.h - TILE - 70),
+            x: fp.x,
+            y: fp.y,
             timer: 40 + i * 6
           });
         }
@@ -619,16 +619,37 @@
       }
       const wave = room.waves[room.waveIdx] || [];
       room.spawnQueue = wave.map(function (entry, i) {
+        const pos = pickFloor(room);
         return {
           type: b.enemies[rng.int(0, b.enemies.length - 1)],
           elite: entry.elite,
-          x: rng.range(TILE + 70, room.w - TILE - 70),
-          y: rng.range(TILE + 70, room.h - TILE - 70),
+          mini: entry.mini,
+          x: pos.x,
+          y: pos.y,
           timer: 40 + i * 7
         };
       });
       showBanner((room.waveIdx + 1) + '/' + room.waves.length + ' · WAVE ' + (room.waveIdx + 1), 'الموجة ' + (room.waveIdx + 1) + ' من ' + room.waves.length, 70);
       bus.emit('sfx', 'wave');
+    }
+
+    /* موضع عشوائي على أرضية الغرفة الفعلية (يحترم أشكال الغرف) */
+    function pickFloor(room, nearX, nearY, maxDist) {
+      if (!room.floor || room.floor.length === 0) return { x: room.w / 2, y: room.h / 2 };
+      if (nearX === undefined) {
+        const f = room.floor[rng.int(0, room.floor.length - 1)];
+        return { x: f[0] * TILE + TILE / 2, y: f[1] * TILE + TILE / 2 };
+      }
+      let best = null, bestD = Infinity;
+      for (let i = 0; i < 8; i++) {
+        const f = room.floor[rng.int(0, room.floor.length - 1)];
+        const x = f[0] * TILE + TILE / 2;
+        const y = f[1] * TILE + TILE / 2;
+        const d = dist(x, y, nearX, nearY);
+        if (d <= (maxDist || 9999)) return { x: x, y: y };
+        if (d < bestD) { bestD = d; best = { x: x, y: y }; }
+      }
+      return best || { x: room.w / 2, y: room.h / 2 };
     }
 
     function populateRoom(room) {
@@ -643,6 +664,7 @@
 
       if (room.type === 'combat' || room.type === 'challenge') {
         room.locked = true;
+        room.lockedT = 0;
         room.waveIdx = 0;
         room.waveDelay = 40; // short breath before wave 1 warnings appear
         bus.emit('sfx', 'door_lock');
@@ -1338,7 +1360,7 @@
           } else {
             const count = p2 ? 3 : 1;
             for (let i = 0; i < count; i++) {
-              state.hazards.push({ x: p.x + rng.range(-50, 50), y: p.y + rng.range(-50, 50), r: p2 ? 46 : 38, timer: 36, life: 105, color: '#5be36b' });
+              const fp = pickFloor(room, p.x, p.y, 80); state.hazards.push({ x: fp.x, y: fp.y, r: p2 ? 46 : 38, timer: 36, life: 105, color: '#5be36b' });
             }
             addShake(5, 8);
             e.atkCd = p2 ? 52 : 76;
@@ -1782,10 +1804,86 @@
     function updateTraps(room) {
       const p = state.player;
       if (!p) return;
+      // زر الأرضي: الوقوف عليه يوقف فخاخ الغرفة
+      if (room.trapButton && !room.trapButton.pressed) {
+        const bx = room.trapButton.tx * TILE + TILE / 2;
+        const by = room.trapButton.ty * TILE + TILE / 2;
+        if (dist(p.x, p.y, bx, by) < TILE * 0.6) {
+          room.trapButton.pressed = true;
+          room.trapsDisabled = true;
+          if (room.boulder) { room.boulder.vx = 0; room.boulder.vy = 0; }
+          spawnText(bx, by - 20, 'TRAPS OFF!', '#7ef08a', 1.1);
+          bus.emit('sfx', 'buff');
+          spawnParticles(bx, by, '#7ef08a', 16, 3.5, 4);
+        }
+      }
+      if (room.trapsDisabled) return;
+
       for (const t of room.traps) {
+        if (t.kind === 'saw') {
+          if (t.vertical) {
+            t.y += t.vy;
+            if (t.y < t.y1) { t.y = t.y1; t.vy = Math.abs(t.vy); }
+            if (t.y > t.y2) { t.y = t.y2; t.vy = -Math.abs(t.vy); }
+            const cx = t.tx * TILE + TILE / 2;
+            if (dist(p.x, p.y, cx, t.y) < t.r + p.r && state.tick % 18 === 0) damagePlayer(1);
+          } else {
+            t.x += t.vx;
+            if (t.x < t.x1) { t.x = t.x1; t.vx = Math.abs(t.vx); }
+            if (t.x > t.x2) { t.x = t.x2; t.vx = -Math.abs(t.vx); }
+            const cy = t.ty * TILE + TILE / 2;
+            if (dist(p.x, p.y, t.x, cy) < t.r + p.r && state.tick % 18 === 0) damagePlayer(1);
+          }
+          continue;
+        }
+        if (t.kind === 'arrowWall') {
+          t.phase = (t.phase + 1) % (t.cycle || 150);
+          if (t.phase === 60) {
+            const vert = !!t.vertical;
+            const originX = vert ? t.tx * TILE + TILE / 2 : (t.side === 'W' ? TILE : room.w - TILE);
+            const originY = vert ? (t.side === 'N' ? TILE : room.h - TILE) : t.ty * TILE + TILE / 2;
+            const toward = vert ? (t.side === 'N' ? 1 : -1) : (t.side === 'W' ? 1 : -1);
+            for (let i = -1; i <= 1; i++) {
+              const b = bulletPool.acquire();
+              const ang = vert ? (toward > 0 ? Math.PI / 2 : -Math.PI / 2) + i * 0.18
+                               : (toward > 0 ? 0 : Math.PI) + i * 0.18;
+              b.x = originX; b.y = originY;
+              b.vx = Math.cos(ang) * 6.5; b.vy = Math.sin(ang) * 6.5;
+              b.dmg = 1; b.r = 4; b.life = 70; b.maxLife = 70;
+              b.owner = 'enemy'; b.color = '#d4c49a'; b.arrow = true;
+            }
+            bus.emit('sfx', 'shoot');
+          }
+          continue;
+        }
+        if (t.kind === 'fireStatue') {
+          t.phase = (t.phase + 1) % (t.cycle || 160);
+          const sx2 = t.tx * TILE + TILE / 2;
+          const sy2 = t.ty * TILE + TILE / 2;
+          if (t.phase === 50) {
+            t.fireDir = Math.atan2(room.h / 2 - sy2, room.w / 2 - sx2);
+          }
+          if (t.phase >= 50 && t.phase <= 89 && t.phase % 15 === 0 && t.fireDir !== undefined) {
+            for (let i = 1; i <= 3; i++) {
+              state.hazards.push({ x: sx2 + Math.cos(t.fireDir) * i * 42, y: sy2 + Math.sin(t.fireDir) * i * 42, r: 22, timer: 26, life: 34, color: '#ff9100' });
+            }
+            bus.emit('sfx', 'shoot');
+            spawnParticles(sx2, sy2, '#ff9100', 8, 3, 4);
+          }
+          continue;
+        }
+        if (t.kind === 'crack') {
+          t.phase = (t.phase + 1) % 240;
+          const hole = t.phase >= 190;
+          if (hole && playerOnTrapTile(t) && state.tick % 22 === 0) {
+            damagePlayer(1);
+            p.slowTimer = Math.max(p.slowTimer, 20);
+          }
+          continue;
+        }
         t.phase = (t.phase + 1) % 120;
         if (t.kind === 'spike') {
-          if (t.phase < 60 && playerOnTrapTile(t) && state.tick % 20 === 0) damagePlayer(1);
+          if (t.phase >= 45 && t.phase < 90 && playerOnTrapTile(t) && state.tick % 20 === 0) damagePlayer(1);
         } else if (t.kind === 'poison') {
           if (playerOnTrapTile(t) && state.tick % 26 === 0) {
             damagePlayer(1);
@@ -1797,6 +1895,21 @@
             damagePlayer(1);
             spawnParticles(p.x, p.y, '#ff7043', 6, 2.6, 3);
           }
+        }
+      }
+      // صخرة متدحرجة في ممر الفخاخ
+      if (room.boulder) {
+        const bo = room.boulder;
+        if (bo.vertical) {
+          bo.y += bo.vy;
+          if (bo.y < TILE) { bo.y = TILE; bo.vy = Math.abs(bo.vy); }
+          if (bo.y > room.h - TILE) { bo.y = room.h - TILE; bo.vy = -Math.abs(bo.vy); }
+          if (dist(p.x, p.y, bo.x, bo.y) < bo.r + p.r && state.tick % 18 === 0) damagePlayer(1);
+        } else {
+          bo.x += bo.vx;
+          if (bo.x < TILE) { bo.x = TILE; bo.vx = Math.abs(bo.vx); }
+          if (bo.x > room.w - TILE) { bo.x = room.w - TILE; bo.vx = -Math.abs(bo.vx); }
+          if (dist(p.x, p.y, bo.x, bo.y) < bo.r + p.r && state.tick % 18 === 0) damagePlayer(1);
         }
       }
     }
@@ -1964,6 +2077,7 @@
           return;
         }
         t.chest.opened = true;
+        t.chest.openT = 20;
         bus.emit('sfx', 'chest');
         spawnParticles(t.chest.x, t.chest.y, '#ffd54f', 22, 4.5, 4);
         const coins = t.chest.tier === 'gold' ? 28 : t.chest.tier === 'boss' ? 45 : 16;
@@ -2088,17 +2202,32 @@
       const room = currentRoom();
       const p = state.player;
       if (!room || room.locked) return;
-      const mx = room.w / 2;
-      const my = room.h / 2;
-      /* Trigger zone must be REACHABLE: the player is clamped at TILE + r (53px),
-         so the old TILE + 12 (52px) threshold could never be met — doors were
-         impossible to walk through. Use TILE + 24 (64px) and spawn returning
-         players 72px from the edge so they never instantly re-trigger. */
-      const edge = TILE + 24;
-      if (room.doors.N && Math.abs(p.x - mx) < 46 && p.y < edge) startCorridor(room.neighbors.N, 'N');
-      else if (room.doors.S && Math.abs(p.x - mx) < 46 && p.y > room.h - edge) startCorridor(room.neighbors.S, 'S');
-      else if (room.doors.W && Math.abs(p.y - my) < 46 && p.x < edge) startCorridor(room.neighbors.W, 'W');
-      else if (room.doors.E && Math.abs(p.y - my) < 46 && p.x > room.w - edge) startCorridor(room.neighbors.E, 'E');
+      /* doorLane: computed from each shape's open edge tiles at generation —
+         works for every room shape (cross arms, L legs, islands, octagon) */
+      const edge = TILE + 26;
+      for (const dir of ['N', 'S', 'W', 'E']) {
+        if (!room.doors[dir]) continue;
+        const lane = room.doorLane ? room.doorLane[dir] : (dir === 'N' || dir === 'S' ? room.w / 2 : room.h / 2);
+        if (lane === undefined || lane === null || lane === 0) continue;
+        let hit = false;
+        if (dir === 'N') hit = Math.abs(p.x - lane) < 46 && p.y < edge;
+        else if (dir === 'S') hit = Math.abs(p.x - lane) < 46 && p.y > room.h - edge;
+        else if (dir === 'W') hit = Math.abs(p.y - lane) < 46 && p.x < edge;
+        else hit = Math.abs(p.y - lane) < 46 && p.x > room.w - edge;
+        if (!hit) continue;
+        // locked doors need a key
+        const next = state.dungeon.rooms[room.neighbors[dir]];
+        if (next && next.needsKey && !state.hasKey) {
+          if (state.tick % 40 === 0) spawnText(p.x, p.y - 34, '🔒 ' + tr('needKey', 'تحتاج مفتاحاً!'), '#ffd54f', 1.0);
+          if (dir === 'N') p.y = Math.max(p.y, TILE + p.r + 4);
+          else if (dir === 'S') p.y = Math.min(p.y, room.h - TILE - p.r - 4);
+          else if (dir === 'W') p.x = Math.max(p.x, TILE + p.r + 4);
+          else p.x = Math.min(p.x, room.w - TILE - p.r - 4);
+          return;
+        }
+        loadRoom(room.neighbors[dir], dir);
+        return;
+      }
     }
 
     /* Net snapshot: guests mirror the host's authoritative enemies */
@@ -2144,13 +2273,6 @@
       bus.emit('sfx', 'heal');
     }
 
-    /* Short corridor passage between rooms (Soul Knight style) */
-    function startCorridor(target, dir) {
-      if (state.corridor) return;
-      const dur = dir === 'N' || dir === 'S' ? 46 : 52;
-      state.corridor = { dir: dir, target: target, t: 0, dur: dur };
-      bus.emit('sfx', 'door_open');
-    }
 
     /* ---------------- Main step ---------------- */
 
@@ -2193,31 +2315,6 @@
           bus.emit('gameover', { kills: state.kills, coins: state.runCoins, gems: state.runGems, time: state.runTime, bossKills: state.bossKills, worldIdx: state.worldIdx, stageNum: state.stageNum, roomsCleared: state.roomsCleared, stagesCleared: state.stagesCleared, endlessWave: state.endlessWave, mode: state.mode });
           return;
         }
-      }
-
-      // Corridor walk: short passage between rooms (movement locked)
-      if (state.corridor) {
-        const c = state.corridor;
-        c.t++;
-        const p2 = state.player;
-        if (p2) {
-          p2.anim += 0.24;
-          if (p2.cosmetics && p2.cosmetics.trailColor && state.tick % 5 === 0) {
-            const tp = particlePool.acquire();
-            tp.x = (p2.x || 0) + (Math.random() - 0.5) * 8;
-            tp.y = (p2.y || 0) + 14;
-            tp.vx = 0; tp.vy = -0.4;
-            tp.life = 12; tp.maxLife = 12; tp.size = 4;
-            tp.color = p2.cosmetics.trailColor;
-          }
-        }
-        if (state.pet) state.pet.anim += 0.2;
-        if (c.t >= c.dur) {
-          const dir = c.dir, target = c.target;
-          state.corridor = null;
-          loadRoom(target, dir);
-        }
-        return;
       }
 
       if (state.scene === 'dungeon') state.runTime += 1 / 30;
