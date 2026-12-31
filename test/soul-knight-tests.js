@@ -1527,3 +1527,114 @@ ok('Obstacle break bumps the room version (background cache refresh)', () => {
   eng.hitObstacle(room, 4 * 40 + 20, 4 * 40 + 20);
   assert.ok((room.obsVersion || 0) > v0, 'obsVersion bumped for bg cache');
 });
+
+/* ================= v3.2: login, profile, friends ================= */
+
+ok('Peer transport: lobby relay, profile exchange, damage routing', () => {
+  globalThis.DL = { SKData: Data, SKSave: SKSave, Daily: DailyCore };
+  delete require.cache[require.resolve('../game/sk-peer.js')];
+  const { SKPeer } = require('../game/sk-peer.js');
+  // mock transport (no real network)
+  const outbox = [];
+  SKPeer.useTransport({
+    broadcast: function (msg) { outbox.push({ to: 'all', msg: msg }); },
+    send: function (id, msg) { outbox.push({ to: id, msg: msg }); }
+  });
+  SKPeer.active = true;
+  SKPeer.isHost = true;
+  SKPeer.myId = 'HOST';
+  SKPeer.started = true;
+  SKPeer.code = 'TEST01';
+  SKPeer.players['HOST'] = { name: 'Host', level: 2, heroId: 'knight' };
+
+  // guest hello arrives → host rebroadcasts lobby with both players
+  let lobbySeen = null;
+  SKPeer.onLobbyCb = function (players) { lobbySeen = players; };
+  SKPeer.handleExternal('G1', { t: 'hello', id: 'G1', profile: { name: 'أحمد', level: 3, heroId: 'rogue' } });
+  assert.ok(lobbySeen && lobbySeen.length === 2, 'lobby has host + guest: ' + JSON.stringify(lobbySeen));
+  assert.strictEqual(lobbySeen[1].name, 'أحمد');
+
+  // guest damage report routed to the host's handler
+  let gotDmg = null;
+  SKPeer.onMessage('dmg', function (fromId, msg) { gotDmg = msg; });
+  SKPeer.handleExternal('G1', { t: 'dmg', id: 'E5', dmg: 12, crit: true });
+  assert.ok(gotDmg && gotDmg.id === 'E5' && gotDmg.dmg === 12, 'damage report routed');
+
+  // start payload broadcast
+  let startPayload = null;
+  SKPeer.onStartCb = function (p) { startPayload = p; };
+  SKPeer.startGame({ seed: 777, world: 0 });
+  assert.ok(startPayload && startPayload.seed === 777, 'start broadcast with seed');
+  assert.ok(outbox.some(function (o) { return o.msg.t === 'start' && o.msg.seed === 777; }), 'start msg broadcast');
+
+  // goodbye + disconnect
+  let goneId = null;
+  SKPeer.onGoodbyeCb = function (id) { goneId = id; };
+  SKPeer.handleExternal('G1', { t: 'goodbye', id: 'G1' });
+  assert.strictEqual(goneId, 'G1', 'goodbye routed');
+  SKPeer.useTransport(null);
+  SKPeer.leave();
+});
+
+ok('Peer downed/revive flow in the engine', () => {
+  const eng = createSKEngine({ seed: 149 });
+  eng.state.peerRole = 'host';
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 5151);
+  const p = eng.state.player;
+  p.armor = 0;
+  eng.damagePlayer(999);
+  assert.strictEqual(p.hp, 0, 'downed at 0 hp');
+  assert.ok(eng.state.downed && eng.state.downed.timer > 0, 'downed state active — not gameover');
+  assert.strictEqual(eng.state.scene, 'dungeon', 'run continues while downed');
+  eng.reviveMe();
+  assert.strictEqual(eng.state.downed, null, 'revived');
+  assert.ok(p.hp >= Math.ceil(p.maxHp / 2), 'revive restores half HP');
+});
+
+ok('Guest damage routing: guest reports instead of applying locally', () => {
+  const eng = createSKEngine({ seed: 151 });
+  eng.state.peerRole = 'guest';
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 5252);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  room.enemies.length = 0;
+  globalThis.DL = { SKData: Data, SKSave: SKSave, Daily: DailyCore };
+  delete require.cache[require.resolve('../game/sk-peer.js')];
+  const { SKPeer } = require('../game/sk-peer.js');
+  const sent = [];
+  SKPeer.useTransport({ broadcast: function (m) { sent.push(m); }, send: function (id, m) { sent.push(m); } });
+  SKPeer.active = true;
+  SKPeer.started = true;
+  SKPeer.isHost = false;
+  room.enemies.push(mkEnemy('net', 300, 300));
+  room.enemies[0].netId = 'NET1';
+  const hp0 = room.enemies[0].hp;
+  eng.damageEnemy(room.enemies[0], 10, false);
+  assert.ok(sent.some(function (m) { return m.t === 'dmg' && m.id === 'NET1' && m.dmg === 10; }), 'damage relayed to host');
+  assert.strictEqual(room.enemies[0].hp, hp0, 'guest does NOT apply damage locally');
+  // host applies with fromNet
+  eng.damageEnemy(room.enemies[0], 10, false, 0, 0, { fromNet: true });
+  assert.strictEqual(room.enemies[0].hp, hp0 - 10, 'host applies authoritative damage');
+  SKPeer.leave();
+  eng.state.peerRole = null;
+});
+
+ok('Net snapshot: guests mirror host enemies', () => {
+  const eng = createSKEngine({ seed: 153 });
+  eng.state.peerRole = 'guest';
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 5353);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.currentId];
+  room.enemies.length = 0;
+  eng.applyNetSnapshot([
+    { id: 'E1', type: 'mossling', x: 300, y: 300, hp: 16, elite: false, mini: false },
+    { id: 'E2', type: 'vine_archer', x: 400, y: 300, hp: 18, elite: true, mini: false }
+  ]);
+  assert.strictEqual(room.enemies.length, 2, 'two net enemies created');
+  assert.ok(room.enemies.every(function (e) { return e.netControlled; }), 'net-controlled (no local AI)');
+  assert.strictEqual(room.enemies[0].hp, 16);
+  // snapshot update moves them & removes dead ones
+  eng.applyNetSnapshot([{ id: 'E1', type: 'mossling', x: 320, y: 300, hp: 5, elite: false, mini: false }]);
+  assert.strictEqual(room.enemies.length, 1, 'enemy gone from snapshot = removed');
+  assert.strictEqual(room.enemies[0].x, 320, 'position synced');
+  assert.strictEqual(room.enemies[0].hp, 5, 'hp synced');
+  eng.state.peerRole = null;
+});

@@ -231,10 +231,9 @@
 
   SKPeer.isAvailable = function () { return !!PeerCtor; };
 
+  root.DL = root.DL || {};
+  root.DL.SKPeer = SKPeer;
   if (typeof module === 'object' && module.exports) {
     module.exports = { SKPeer };
-  } else {
-    root.DL = root.DL || {};
-    root.DL.SKPeer = SKPeer;
   }
 })(typeof window !== 'undefined' ? window : globalThis);
