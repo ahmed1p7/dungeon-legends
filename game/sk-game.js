@@ -16,6 +16,7 @@
   const Input = new DL.InputManager();
   const Art = DL.SKArt;
   const SKUI = DL.SKUI;
+  const SKPeer = DL.SKPeer;
   // Bridge used by SKUI (hero change inside the shop refreshes hub/menu art)
   DL.SKGameAPI = {
     startMode: startMode,
@@ -269,6 +270,18 @@
       else if (ev.scene === 'dungeon' && ev.biome) Audio.playMusic(ev.biome.music);
     });
     engine.bus.on('bossEnter', function () { Audio.playMusic('boss'); });
+    // واجهة الشبكة: سقوط/إحياء/حالة الغرفة (تسجيل بعد إنشاء المحرك)
+    engine.bus.on('peerDowned', function () {
+      SKPeer.sendGame({ t: 'downed', id: myPeerId() });
+    });
+    engine.bus.on('peerRevivedMe', function () {
+      SKUI.toast(tr('revivedByFriend', 'أعادك صديقك إلى المعركة!'));
+    });
+    engine.bus.on('roomState', function (rs) {
+      if (SKPeer && SKPeer.started && SKPeer.isHost) {
+        SKPeer.sendGame({ t: 'roomstate', locked: rs.locked, cleared: rs.cleared, portalActive: rs.portalActive });
+      }
+    });
     engine.bus.on('bossPhase2', function () { Audio.playMusic('boss_p2'); });
     engine.bus.on('bossDefeated', function () {
       const b = Data.getBiome(engine.state.biomeIdx);
@@ -594,6 +607,7 @@
     eng.state.aimMode = Save.data.settings.aimMode || 'auto';
     eng.startRun(Save.data.selectedHero, Save.data.permanentUpgrades, Save.data.selectedPet, 0, ngPlus || 0, activeBonusBuff, undefined, Save.data.loadout, Save.data.selectedSkin[Save.data.selectedHero] || null, buildCosmetics(), buildMeta(Save.data.selectedHero));
     activeBonusBuff = null;
+    Save.addHeroRun(Save.data.selectedHero);
     closeModal('sk-modal-pause');
     closeModal('sk-modal-end');
     closeModal('sk-modal-buffs');
@@ -1001,17 +1015,6 @@
       const e = room.enemies.find(function (x) { return x.netId === msg.id; });
       if (e) engine.damageEnemy(e, msg.dmg, !!msg.crit, 0, 0, { fromNet: true });
     });
-    engine.bus.on('peerDowned', function () {
-      SKPeer.sendGame({ t: 'downed', id: myPeerId() });
-    });
-    engine.bus.on('peerRevivedMe', function () {
-      SKUI.toast(tr('revivedByFriend', 'أعادك صديقك إلى المعركة!'));
-    });
-    engine.bus.on('roomState', function (rs) {
-      if (SKPeer && SKPeer.started && SKPeer.isHost) {
-        SKPeer.sendGame({ t: 'roomstate', locked: rs.locked, cleared: rs.cleared, portalActive: rs.portalActive });
-      }
-    });
     SKPeer.onMessage('esnap', function (fromId, msg) {
       if (!SKPeer.isHost && engine) engine.applyNetSnapshot(msg.enemies || []);
     });
@@ -1391,6 +1394,8 @@
       ['sk-nav-achievements', null, () => SKUI.openAchievements()],
       ['sk-nav-workshop', null, () => SKUI.openWorkshop()],
       ['sk-nav-modes', null, () => SKUI.openModes()],
+      ['sk-nav-profile', null, () => SKUI.openProfile()],
+      ['sk-nav-friends', null, () => SKUI.openFriends()],
       ['sk-nav-encyclopedia', null, () => SKUI.openEncyclopedia('enemies')],
       ['sk-nav-stats', null, () => SKUI.openStats()]
     ];
