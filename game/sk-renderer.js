@@ -13,6 +13,23 @@
 
   const PROP_COL = { crate: 0, barrel: 1, spike_down: 2, spike_up: 3, poison: 4, lava: 5, statue: 6, fountain: 7 };
 
+  /* ---------------- Camera helpers ----------------
+   * Zoom per-room so the room fills ~82% of one viewport axis (75–85% target),
+   * clamped to a readable band. Camera then follows the player smoothly while
+   * strictly clamped to the room bounds — the outer void is never exposed. */
+  function calcCameraScale(viewW, availH, RW, RH) {
+    let s = Math.max(viewW * 0.82 / RW, availH * 0.82 / RH);
+    return Math.max(0.62, Math.min(1.6, s));
+  }
+  function calcCamera(px, py, viewW, availH, RW, RH, scale) {
+    const halfW = Math.min(viewW, RW * scale) / (2 * scale);
+    const halfH = Math.min(availH, RH * scale) / (2 * scale);
+    let cx = RW / 2, cy = RH / 2;
+    if (RW * scale > viewW) cx = Math.max(halfW, Math.min(RW - halfW, px));
+    if (RH * scale > availH) cy = Math.max(halfH, Math.min(RH - halfH, py));
+    return { x: cx, y: cy };
+  }
+
   /* Canvas text font: monospace for latin pixel look, system sans (proper Arabic shaping) for Arabic */
   function uiFont(size, lang, bold) {
     return (bold === false ? '' : 'bold ') + size + 'px ' + (lang === 'ar' ? '"Noto Sans Arabic", "Segoe UI", system-ui, sans-serif' : 'monospace');
@@ -46,6 +63,9 @@
       (room.doorTiles[dir] || []).forEach(function (t) { doorTileSet.add(t[0] + ',' + t[1]); });
     });
 
+    const biome2 = root.DL.SKData ? root.DL.SKData.getBiome(engine.state.biomeIdx) : null;
+    const flavor = ((biome2 && biome2.index) || 0) % 4; // 0 woods, 1 desert, 2 ice, 3 lava
+
     for (let r = 0; r < ROWS; r++) {
       for (let c = 0; c < COLS; c++) {
         const px = c * TILE;
@@ -61,9 +81,29 @@
           drawTile(ctx, tilesImg, tileRow, 5, px, py, TILE);
           continue;
         }
-        if (isEdge) {
-          if (r === 0) drawTile(ctx, tilesImg, tileRow, 5, px, py, TILE); // north face
-          else drawTile(ctx, tilesImg, tileRow, r === ROWS - 1 ? 4 : 10, px, py, TILE);
+        if (!isFloor && !isWater) {
+          // ---- raised wall with visible thickness (2.5D): front brick face + top cap ----
+          const floorBelow = floorSet.has(c + ',' + (r + 1));
+          const floorAbove = floorSet.has(c + ',' + (r - 1));
+          if (floorBelow || (isEdge && r === 0)) {
+            // south-facing wall: brick face + stone cap + highlight + dark seam
+            drawTile(ctx, tilesImg, tileRow, 5, px, py, TILE);
+            ctx.fillStyle = '#414a5e'; ctx.fillRect(px, py, TILE, 7);
+            ctx.fillStyle = '#525c72'; ctx.fillRect(px, py, TILE, 4);
+            ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fillRect(px, py, TILE, 1);
+            ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(px, py + 7, TILE, 2);
+            if (c === 0) { ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(px, py, 3, TILE); }
+            if (c === COLS - 1) { ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(px + TILE - 3, py, 3, TILE); }
+          } else {
+            // top-cap wall (seen from above): chunky slab with highlight + dark base
+            drawTile(ctx, tilesImg, tileRow, 4, px, py, TILE);
+            ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(px, py, TILE, 3);
+            ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(px, py + TILE - 4, TILE, 4);
+            if (floorAbove) { ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(px, py, TILE, TILE); }
+            // subtle brick joints on the cap
+            ctx.fillStyle = 'rgba(0,0,0,0.16)';
+            ctx.fillRect(px + ((c + r) % 2 ? 6 : TILE - 10), py + TILE / 2 - 1, 4, 2);
+          }
           continue;
         }
         if (isWater) {
@@ -76,29 +116,110 @@
           ctx.fillRect(px + 4, py + 3, TILE - 10, 3);
           continue;
         }
-        if (!isFloor) {
-          // interior wall (shape mask) — face if floor below, top otherwise
-          const floorBelow = floorSet.has(c + ',' + (r + 1));
-          drawTile(ctx, tilesImg, tileRow, floorBelow ? 5 : 4, px, py, TILE);
-          continue;
-        }
-        // floor with subtle variants
-        const hash = (r * 31 + c * 17) % 20;
+        // ---- floor: varied tiles + sparse organic detail (no obvious grid) ----
+        const hash = (r * 31 + c * 17 + ((r * c) % 7)) % 97;
         let tileCol = 0;
-        if (hash === 3) tileCol = 1;
-        else if (hash === 7) tileCol = 2;
-        else if (hash === 13) tileCol = 3;
+        if (hash % 23 === 3) tileCol = 1;
+        else if (hash % 31 === 7) tileCol = 2;
+        else if (hash % 29 === 13) tileCol = 3;
         drawTile(ctx, tilesImg, tileRow, tileCol, px, py, TILE);
+
+        ctx.save();
+        if (flavor === 1) {
+          // desert: pebbles + sand cracks + bone fleck
+          if (hash % 13 === 5) {
+            ctx.fillStyle = 'rgba(190, 168, 122, 0.85)';
+            ctx.fillRect(px + 5, py + 9, 3, 2); ctx.fillRect(px + 10, py + 14, 2, 2);
+          }
+          if (hash % 17 === 11) {
+            ctx.strokeStyle = 'rgba(96, 74, 46, 0.6)'; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(px + 4, py + 4); ctx.lineTo(px + 12, py + 12); ctx.lineTo(px + 10, py + 22); ctx.stroke();
+          }
+        } else if (flavor === 2) {
+          // ice: sparkle + pale crack
+          if (hash % 13 === 5) { ctx.fillStyle = 'rgba(220, 245, 255, 0.8)'; ctx.fillRect(px + 7, py + 8, 2, 2); ctx.fillRect(px + 12, py + 5, 1, 1); }
+          if (hash % 17 === 11) {
+            ctx.strokeStyle = 'rgba(150, 200, 235, 0.5)'; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(px + 3, py + 20); ctx.lineTo(px + 14, py + 9); ctx.lineTo(px + 24, py + 16); ctx.stroke();
+          }
+        } else if (flavor === 3) {
+          // lava: ember flecks + charred cracks
+          if (hash % 13 === 5) { ctx.fillStyle = 'rgba(255, 110, 40, 0.55)'; ctx.fillRect(px + 8, py + 12, 2, 2); }
+          if (hash % 17 === 11) {
+            ctx.strokeStyle = 'rgba(30, 12, 8, 0.7)'; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(px + 5, py + 6); ctx.lineTo(px + 13, py + 15); ctx.lineTo(px + 8, py + 24); ctx.stroke();
+          }
+        } else {
+          // woods: grass tufts, wildflowers, fallen leaves, moss patches
+          if (hash % 13 === 5) {
+            ctx.strokeStyle = 'rgba(88, 138, 62, 0.9)'; ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(px + 8, py + 14); ctx.lineTo(px + 6, py + 8);
+            ctx.moveTo(px + 9, py + 14); ctx.lineTo(px + 10, py + 7);
+            ctx.moveTo(px + 10, py + 14); ctx.lineTo(px + 13, py + 9);
+            ctx.stroke();
+          }
+          if (hash % 19 === 8) {
+            ctx.fillStyle = hash % 38 < 19 ? '#e9b44c' : '#d66ba0';
+            ctx.fillRect(px + 20, py + 10, 2, 2);
+            ctx.strokeStyle = 'rgba(88, 138, 62, 0.8)'; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(px + 21, py + 12); ctx.lineTo(px + 21, py + 18); ctx.stroke();
+          }
+          if (hash % 23 === 14) {
+            ctx.fillStyle = 'rgba(150, 92, 40, 0.75)';
+            ctx.fillRect(px + 12, py + 22, 4, 2); ctx.fillRect(px + 16, py + 20, 2, 2);
+          }
+          if (hash % 29 === 17) {
+            ctx.fillStyle = 'rgba(70, 110, 52, 0.5)';
+            ctx.fillRect(px + 4, py + 4, 6, 4); ctx.fillRect(px + 6, py + 2, 4, 3);
+          }
+        }
+        // stone cracks on any biome
+        if (hash % 31 === 21) {
+          ctx.strokeStyle = 'rgba(20, 16, 12, 0.45)'; ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(px + TILE - 6, py + 3); ctx.lineTo(px + TILE - 14, py + 13); ctx.lineTo(px + TILE - 8, py + 24); ctx.stroke();
+        }
+        ctx.restore();
       }
     }
 
-    // Soft shadow strip under north-facing walls (on floor rows below any wall face)
+    // ---- Ambient occlusion: soft drop shadows cast onto the floor by walls ----
     (room.floor || []).forEach(function (f) {
-      if (!floorSet.has(f[0] + ',' + (f[1] - 1))) return;
-      const above = f[1] - 1;
-      if (above >= 0 && !floorSet.has(f[0] + ',' + above) && !waterSet.has(f[0] + ',' + above)) {
-        drawTile(ctx, tilesImg, 4, 11, f[0] * TILE, f[1] * TILE, TILE);
+      const c = f[0], r = f[1];
+      const px = c * TILE, py = r * TILE;
+      const isWall = function (cc, rr) {
+        if (rr < 0 || rr >= ROWS || cc < 0 || cc >= COLS) return true; // outside = wall
+        const k = cc + ',' + rr;
+        return !floorSet.has(k) && !waterSet.has(k) && !doorTileSet.has(k);
+      };
+      if (isWall(c, r - 1)) {
+        const g = ctx.createLinearGradient(px, py, px, py + TILE * 0.45);
+        g.addColorStop(0, 'rgba(0,0,0,0.42)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g; ctx.fillRect(px, py, TILE, TILE * 0.45);
       }
+      if (isWall(c - 1, r)) {
+        const g = ctx.createLinearGradient(px, py, px + TILE * 0.3, py);
+        g.addColorStop(0, 'rgba(0,0,0,0.34)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g; ctx.fillRect(px, py, TILE * 0.3, TILE);
+      }
+      if (isWall(c + 1, r)) {
+        const g = ctx.createLinearGradient(px + TILE, py, px + TILE * 0.7, py);
+        g.addColorStop(0, 'rgba(0,0,0,0.34)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g; ctx.fillRect(px + TILE * 0.7, py, TILE * 0.3, TILE);
+      }
+    });
+
+    // ---- Warm radial glow around each torch (baked light) ----
+    (room.decor || []).forEach(function (d) {
+      if (d.kind !== 'torch') return;
+      const gx = d.tx * TILE + TILE / 2;
+      const gy = d.ty * TILE + 10;
+      const g = ctx.createRadialGradient(gx, gy, 4, gx, gy, TILE * 2.8);
+      g.addColorStop(0, 'rgba(255, 170, 60, 0.22)');
+      g.addColorStop(0.55, 'rgba(255, 140, 40, 0.09)');
+      g.addColorStop(1, 'rgba(255, 120, 30, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(gx, gy, TILE * 2.8, 0, Math.PI * 2); ctx.fill();
     });
 
     // Edge decorations: torches, banners, skulls, roots, water pools
@@ -157,7 +278,7 @@
       }
     });
 
-    // Obstacle props: pillars / crates / barrels (static until broken)
+    // Obstacle props: pillars / crates / barrels / rocks / bushes (detailed, grounded)
     room.obstacles.forEach(function (o) {
       if (o.alive === false) return;
       const px = o.tx * TILE;
@@ -169,10 +290,51 @@
       ctx.fill();
       if (o.kind === 'pillar') {
         drawTile(ctx, tilesImg, tileRow, 6, px, py, TILE);
+        ctx.fillStyle = 'rgba(255,255,255,0.16)'; ctx.fillRect(px + 5, py + 2, 4, TILE - 6);
+        ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(px + TILE - 8, py + 2, 5, TILE - 6);
+        ctx.fillStyle = '#3a4150'; ctx.fillRect(px + 2, py + TILE - 7, TILE - 4, 5);
       } else if (o.kind === 'crate') {
         drawTile(ctx, tilesImg, tileRow, 7, px, py, TILE);
+        // planks + metal corners + top highlight
+        ctx.strokeStyle = 'rgba(70, 42, 16, 0.8)'; ctx.lineWidth = 2;
+        ctx.strokeRect(px + 3.5, py + 3.5, TILE - 7, TILE - 7);
+        ctx.beginPath();
+        ctx.moveTo(px + 4, py + TILE / 2); ctx.lineTo(px + TILE - 4, py + TILE / 2);
+        ctx.stroke();
+        ctx.fillStyle = '#3d3f46';
+        ctx.fillRect(px + 2, py + 2, 6, 6); ctx.fillRect(px + TILE - 8, py + 2, 6, 6);
+        ctx.fillRect(px + 2, py + TILE - 8, 6, 6); ctx.fillRect(px + TILE - 8, py + TILE - 8, 6, 6);
+        ctx.fillStyle = 'rgba(255, 224, 150, 0.3)'; ctx.fillRect(px + 4, py + 4, TILE - 8, 3);
       } else if (o.kind === 'barrel') {
         drawTile(ctx, tilesImg, 4, PROP_COL.barrel, px, py, TILE);
+        ctx.fillStyle = 'rgba(40, 26, 12, 0.85)';
+        ctx.fillRect(px + 3, py + TILE * 0.3, TILE - 6, 3);
+        ctx.fillRect(px + 3, py + TILE * 0.66, TILE - 6, 3);
+        ctx.fillStyle = 'rgba(255, 224, 150, 0.28)'; ctx.fillRect(px + 7, py + 5, 4, TILE - 10);
+      } else if (o.kind === 'rock') {
+        // breakable boulder with cracks
+        ctx.fillStyle = '#7d838d';
+        ctx.beginPath(); ctx.ellipse(px + TILE / 2, py + TILE / 2 - 2, TILE * 0.4, TILE * 0.36, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#99a0ab';
+        ctx.beginPath(); ctx.ellipse(px + TILE / 2 - 4, py + TILE / 2 - 7, TILE * 0.2, TILE * 0.15, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(30, 30, 36, 0.75)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(px + 10, py + 12); ctx.lineTo(px + 18, py + 22); ctx.lineTo(px + 14, py + 32); ctx.stroke();
+        ctx.strokeStyle = '#2a2d33'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(px + TILE / 2, py + TILE / 2 - 2, TILE * 0.4, TILE * 0.36, 0, 0, Math.PI * 2); ctx.stroke();
+      } else if (o.kind === 'bush') {
+        // leafy bush with berries (strong contrast vs floor)
+        ctx.fillStyle = '#2e6b34';
+        ctx.beginPath();
+        ctx.arc(px + TILE * 0.38, py + TILE * 0.55, TILE * 0.26, 0, Math.PI * 2);
+        ctx.arc(px + TILE * 0.62, py + TILE * 0.55, TILE * 0.26, 0, Math.PI * 2);
+        ctx.arc(px + TILE * 0.5, py + TILE * 0.4, TILE * 0.24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#3d8a45';
+        ctx.beginPath(); ctx.arc(px + TILE * 0.45, py + TILE * 0.42, TILE * 0.17, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#e0455a';
+        ctx.fillRect(px + TILE * 0.35, py + TILE * 0.5, 3, 3);
+        ctx.fillRect(px + TILE * 0.58, py + TILE * 0.42, 3, 3);
+        ctx.fillRect(px + TILE * 0.5, py + TILE * 0.62, 3, 3);
       }
     });
 
@@ -199,6 +361,21 @@
       if (dirName === 'W') { crackTile(0, (rMid - 1) * TILE); crackTile(0, rMid * TILE); }
       if (dirName === 'E') { crackTile((COLS - 1) * TILE, (rMid - 1) * TILE); crackTile((COLS - 1) * TILE, rMid * TILE); }
     }
+
+    // ---- Edge vignette: dark fog closing in around the room walls ----
+    const VG = 40;
+    const vgTop = ctx.createLinearGradient(0, 0, 0, VG);
+    vgTop.addColorStop(0, 'rgba(2, 3, 8, 0.5)'); vgTop.addColorStop(1, 'rgba(2, 3, 8, 0)');
+    ctx.fillStyle = vgTop; ctx.fillRect(0, 0, RW, VG);
+    const vgBot = ctx.createLinearGradient(0, RH, 0, RH - VG);
+    vgBot.addColorStop(0, 'rgba(2, 3, 8, 0.5)'); vgBot.addColorStop(1, 'rgba(2, 3, 8, 0)');
+    ctx.fillStyle = vgBot; ctx.fillRect(0, RH - VG, RW, VG);
+    const vgL = ctx.createLinearGradient(0, 0, VG, 0);
+    vgL.addColorStop(0, 'rgba(2, 3, 8, 0.45)'); vgL.addColorStop(1, 'rgba(2, 3, 8, 0)');
+    ctx.fillStyle = vgL; ctx.fillRect(0, 0, VG, RH);
+    const vgR = ctx.createLinearGradient(RW, 0, RW - VG, 0);
+    vgR.addColorStop(0, 'rgba(2, 3, 8, 0.45)'); vgR.addColorStop(1, 'rgba(2, 3, 8, 0)');
+    ctx.fillStyle = vgR; ctx.fillRect(RW - VG, 0, VG, RH);
 
     return cv;
   }
@@ -340,23 +517,34 @@
     const cMid = Math.floor(COLS / 2);
     const rMid = Math.floor(ROWS / 2);
 
-    // ---------- Camera: uniform scale for ALL rooms (no per-room zoom) ----------
+    // ---------- Camera: zoomed-in per-room fill + smooth player-follow, clamped ----------
     const topInset = st.scene === 'dungeon' ? 52 : 10;
     const botInset = st.scene === 'dungeon' ? 92 : 10;
-    const MAX_ROOM_W = 840, MAX_ROOM_H = 760; // largest room dims (cross 19×19)
-    let scale = Math.min((viewW - 16) / MAX_ROOM_W, (viewH - topInset - botInset) / MAX_ROOM_H);
-    if (scale > 1.8) scale = 1.8;
-    if (scale < 0.35) scale = 0.35;
     const availH = viewH - topInset - botInset;
+    let scale = calcCameraScale(viewW, availH, RW, RH);
+    const fp = st.player;
+    const targetCam = calcCamera(fp ? fp.x : RW / 2, fp ? fp.y : RH / 2, viewW, availH, RW, RH, scale);
+    if (!st.cam) st.cam = { x: targetCam.x, y: targetCam.y, id: null };
+    const camKey = isHub ? 'hub' : room.id;
+    if (st.cam.id !== camKey) {
+      // room entered → snap instantly, no cross-map pan
+      st.cam.id = camKey;
+      st.cam.x = targetCam.x;
+      st.cam.y = targetCam.y;
+    } else {
+      st.cam.x += (targetCam.x - st.cam.x) * 0.16;
+      st.cam.y += (targetCam.y - st.cam.y) * 0.16;
+    }
     let sx = 0, sy = 0;
     if (st.shake > 0) {
       sx = (Math.random() - 0.5) * st.shakeMag * 2;
       sy = (Math.random() - 0.5) * st.shakeMag * 2;
     }
-    const ox = (viewW - RW * scale) / 2 + sx * scale;
-    const oy = topInset + (availH - RH * scale) / 2 + sy * scale;
+    const ox = viewW / 2 - st.cam.x * scale + sx * scale;
+    const oy = topInset + availH / 2 - st.cam.y * scale + sy * scale;
 
-    ctx.fillStyle = isHub ? '#1a1626' : biome.bg;
+    // Dark void outside the room (no more flat bright background) + soft edge fog
+    ctx.fillStyle = isHub ? '#0a0c16' : '#05070d';
     ctx.fillRect(0, 0, viewW, viewH);
     ctx.translate(ox, oy);
     ctx.scale(scale, scale);
@@ -458,6 +646,26 @@
     if (!isHub && room) {
       // Animated doors (all four sides): locked bars pulse red, open glows teal
       const doorPulse = 1 + Math.sin(st.tick * 0.18) * 0.12;
+      function drawDoorArch(px, py, horiz) {
+        // stone arch pillars flanking the doorway (Soul-Knight style frame)
+        ctx.fillStyle = '#3a4152';
+        if (horiz) {
+          ctx.fillRect(px - 5, py, 5, TILE);
+          ctx.fillRect(px + TILE, py, 5, TILE);
+          ctx.fillStyle = '#525c72';
+          ctx.fillRect(px - 5, py, 5, 4); ctx.fillRect(px + TILE, py, 5, 4);
+          ctx.fillRect(px - 5, py, 2, TILE); ctx.fillRect(px + TILE, py, 2, TILE);
+        } else {
+          ctx.fillRect(px, py - 5, TILE, 5);
+          ctx.fillRect(px, py + TILE, TILE, 5);
+          ctx.fillStyle = '#525c72';
+          ctx.fillRect(px, py - 5, 4, 5); ctx.fillRect(px, py + TILE, 4, 5);
+          ctx.fillRect(px, py - 5, TILE, 2); ctx.fillRect(px, py + TILE, TILE, 2);
+        }
+        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+        if (horiz) { ctx.fillRect(px - 5, py + TILE - 2, 5, 2); ctx.fillRect(px + TILE, py + TILE - 2, 5, 2); }
+        else { ctx.fillRect(px + TILE - 2, py - 5, 2, 5); ctx.fillRect(px + TILE - 2, py + TILE, 2, 5); }
+      }
       function drawDoor(px, py, isNorthFace) {
         if (room.locked) {
           if (isNorthFace) {
@@ -481,10 +689,10 @@
           }
         }
       }
-      if (room.doors.N && !isSecretCracked(room, 'N')) drawDoor((cMid - 1) * TILE, 0, true), drawDoor(cMid * TILE, 0, true);
-      if (room.doors.S && !isSecretCracked(room, 'S')) drawDoor((cMid - 1) * TILE, (ROWS - 1) * TILE, false), drawDoor(cMid * TILE, (ROWS - 1) * TILE, false);
-      if (room.doors.W && !isSecretCracked(room, 'W')) drawDoor(0, (rMid - 1) * TILE, false), drawDoor(0, rMid * TILE, false);
-      if (room.doors.E && !isSecretCracked(room, 'E')) drawDoor((COLS - 1) * TILE, (rMid - 1) * TILE, false), drawDoor((COLS - 1) * TILE, rMid * TILE, false);
+      if (room.doors.N && !isSecretCracked(room, 'N')) drawDoorArch((cMid - 1) * TILE, 0, true), drawDoor((cMid - 1) * TILE, 0, true), drawDoor(cMid * TILE, 0, true);
+      if (room.doors.S && !isSecretCracked(room, 'S')) drawDoorArch((cMid - 1) * TILE, (ROWS - 1) * TILE, true), drawDoor((cMid - 1) * TILE, (ROWS - 1) * TILE, false), drawDoor(cMid * TILE, (ROWS - 1) * TILE, false);
+      if (room.doors.W && !isSecretCracked(room, 'W')) drawDoorArch(0, (rMid - 1) * TILE, false), drawDoor(0, (rMid - 1) * TILE, false), drawDoor(0, rMid * TILE, false);
+      if (room.doors.E && !isSecretCracked(room, 'E')) drawDoorArch((COLS - 1) * TILE, (rMid - 1) * TILE, false), drawDoor((COLS - 1) * TILE, (rMid - 1) * TILE, false), drawDoor((COLS - 1) * TILE, rMid * TILE, false);
 
       function isSecretCracked(r, dirName) {
         const nid = r.neighbors[dirName];
@@ -794,9 +1002,12 @@
       ctx.stroke();
     });
 
-    // Orbs
+    // Orbs (bright loot with a soft glow so pickups pop)
     st.orbs.forEach(function (o) {
       const bob = Math.sin(st.tick * 0.18 + o.x) * 3;
+      const glowColor = o.kind === 'gem' ? 'rgba(46, 230, 214, 0.16)' : o.kind === 'coin' ? 'rgba(255, 213, 79, 0.16)' : o.kind === 'energy' ? 'rgba(62, 200, 255, 0.14)' : 'rgba(255, 66, 94, 0.14)';
+      ctx.fillStyle = glowColor;
+      ctx.beginPath(); ctx.arc(o.x, o.y + bob, 13, 0, Math.PI * 2); ctx.fill();
       if (o.kind === 'gem') {
         ctx.save();
         ctx.translate(o.x, o.y + bob);
@@ -1221,8 +1432,12 @@
 
   function drawMapContent(ctx, engine, x, y, w, h, cell, showIcons) {
     const d = engine.state.dungeon;
-    if (!d) return;
+    if (!d || !d.rooms || !d.rooms[d.currentId]) return;
     const cur = d.rooms[d.currentId];
+    /* center of the map area — all room positions are relative to the current room */
+    const cx = x + w / 2;
+    const cy = y + h / 2;
+    const pulse = 0.5 + Math.sin(Date.now() / 240) * 0.5;
 
     function roomColor(r) {
       if (r.id === cur.id) return '#ffd54f';
@@ -1246,21 +1461,20 @@
       if (!r.seen || r.type !== 'corridor') return;
       for (const dirName in r.neighbors) {
         const nb = d.rooms[r.neighbors[dirName]];
-        if (!nb || (!nb.seen && r.seen)) {
-          // draw half-line toward unseen room (shows exploration direction)
-          ctx.strokeStyle = 'rgba(157, 176, 196, 0.25)';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.moveTo(cx + (r.gx - cur.gx) * cell, cy + (r.gy - cur.gy) * cell);
-          ctx.lineTo(cx + (r.gx - cur.gx) * cell + (nb.gx - r.gx) * cell * 0.4, cy + (r.gy - cur.gy) * cell + (nb.gy - r.gy) * cell * 0.4);
-          ctx.stroke();
-          continue;
-        }
-        ctx.strokeStyle = 'rgba(157, 176, 196, 0.5)';
+        if (!nb) continue;
+        const x1 = cx + (r.gx - cur.gx) * cell;
+        const y1 = cy + (r.gy - cur.gy) * cell;
+        ctx.strokeStyle = nb.seen ? 'rgba(157, 176, 196, 0.55)' : 'rgba(157, 176, 196, 0.22)';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.moveTo(cx + (r.gx - cur.gx) * cell, cy + (r.gy - cur.gy) * cell);
-        ctx.lineTo(cx + (nb.gx - cur.gx) * cell, cy + (nb.gy - cur.gy) * cell);
+        if (nb.seen) {
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(cx + (nb.gx - cur.gx) * cell, cy + (nb.gy - cur.gy) * cell);
+        } else {
+          // half-line toward unseen room (shows exploration direction)
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x1 + (nb.gx - r.gx) * cell * 0.4, y1 + (nb.gy - r.gy) * cell * 0.4);
+        }
         ctx.stroke();
       }
     });
@@ -1272,16 +1486,19 @@
       const ry = cy + (r.gy - cur.gy) * cell;
       if (rx < x - cell || rx > x + w + cell || ry < y - cell || ry > y + h + cell) return;
       const isCorr = r.type === 'corridor';
+      const isCur = r.id === cur.id;
       const sz = isCorr ? 6 : 14;
       ctx.fillStyle = roomColor(r);
       ctx.fillRect(rx - sz / 2, ry - sz / 2, sz, sz);
       if (!isCorr) {
-        ctx.strokeStyle = r.visited ? 'rgba(255, 213, 79, 0.4)' : 'rgba(0, 0, 0, 0.5)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(rx - sz / 2, ry - sz / 2, sz, sz);
+        ctx.strokeStyle = isCur
+          ? 'rgba(255, 255, 255, ' + (0.5 + pulse * 0.5) + ')'
+          : (r.visited ? 'rgba(255, 213, 79, 0.4)' : 'rgba(0, 0, 0, 0.5)');
+        ctx.lineWidth = isCur ? 2 : 1;
+        ctx.strokeRect(rx - sz / 2 - 1, ry - sz / 2 - 1, sz + 2, sz + 2);
       }
       if (showIcons && !isCorr) {
-        ctx.font = 'bold ' + Math.max(9, cell * 0.55) + 'px monospace';
+        ctx.font = 'bold ' + Math.max(8, cell * 0.5) + 'px monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#0e1120';
         let icon = '';
@@ -1296,15 +1513,15 @@
       }
     });
 
-    // player marker (pulsing)
+    // player marker (pulsing) — always at the map center (current room)
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(cx, cy, 3.5 + Math.sin(Date.now() / 200) * 1.2, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 3.5 + pulse * 1.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#ff3d5a';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(cx, cy, 5.5 + Math.sin(Date.now() / 200) * 1.2, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 5.5 + pulse * 1.2, 0, Math.PI * 2);
     ctx.stroke();
   }
 
@@ -1312,24 +1529,26 @@
     const d = engine.state.dungeon;
     if (!d) return;
     ctx.save();
-    ctx.fillStyle = 'rgba(10, 14, 24, 0.85)';
+    ctx.fillStyle = 'rgba(10, 14, 24, 0.88)';
     ctx.strokeStyle = '#ffd54f';
     ctx.lineWidth = 2;
     ctx.fillRect(x, y, w, h);
     ctx.strokeRect(x, y, w, h);
-    drawMapContent(ctx, engine, x + w / 2, y + h / 2, w, h, 14, false);
+    drawMapContent(ctx, engine, x + 2, y + 2, w - 4, h - 4, 15, true);
     ctx.fillStyle = 'rgba(255, 213, 79, 0.5)';
     ctx.font = '8px monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('TAP', x + w / 2, y + h - 5);
+    ctx.fillText('TAP', x + w / 2, y + h - 4);
     ctx.restore();
   }
 
   if (typeof module === 'object' && module.exports) {
-    module.exports = { renderSK, renderMinimap, drawMapContent };
+    module.exports = { renderSK, renderMinimap, drawMapContent, calcCameraScale, calcCamera };
   } else {
     root.DL = root.DL || {};
     root.DL.renderSK = renderSK;
     root.DL.renderMinimap = renderMinimap;
+    root.DL.calcCameraScale = calcCameraScale;
+    root.DL.calcCamera = calcCamera;
   }
 })(typeof window !== 'undefined' ? window : globalThis);

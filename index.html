@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0d1420">
 <title>Dungeon Legends</title>
-<link rel="stylesheet" href="sk-style.css?v=3.2.0">
+<link rel="stylesheet" href="sk-style.css?v=3.4.0">
 </head>
 <body>
 
@@ -63,6 +63,13 @@
         <button id="sk-btn-credits" class="sk-btn-dark" type="button" data-i18n="credits">CREDITS</button>
       </div>
     </div>
+
+    <!-- Updates button (bottom-left, safe-area aware) -->
+    <button id="sk-btn-updates" class="sk-upd-btn" type="button" aria-label="Updates">
+      <span class="sk-upd-ico"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M7 1h2v6h3l-4 4-4-4h3V1zM2 12h12v3H2v-3z"/></svg></span>
+      <span class="sk-upd-lbl" data-i18n="updates">التحديثات</span>
+      <i id="sk-upd-badge" class="sk-upd-badge" style="display:none"></i>
+    </button>
   </div>
 </section>
 
@@ -70,11 +77,11 @@
 <section id="screen-sk-play" class="screen">
   <canvas id="sk-canvas"></canvas>
 
-  <!-- Top-Left: HP / Armor / Energy / Coins -->
+  <!-- Top-Left: HP / Armor / Energy / Coins (compact pixel-icon bars) -->
   <div class="sk-hud-tl">
-    <div class="sk-bar hp"><i id="sk-hud-hp" style="width:100%"></i><span id="sk-hud-hp-txt">7/7</span></div>
-    <div class="sk-bar armor"><i id="sk-hud-armor" style="width:100%"></i><span id="sk-hud-armor-txt">6/6</span></div>
-    <div class="sk-bar energy"><i id="sk-hud-energy" style="width:100%"></i><span id="sk-hud-energy-txt">200/200</span></div>
+    <div class="sk-bar hp"><b class="sk-ico hp">♥</b><i id="sk-hud-hp" style="width:100%"></i><span id="sk-hud-hp-txt">7/7</span></div>
+    <div class="sk-bar armor"><b class="sk-ico armor">⛨</b><i id="sk-hud-armor" style="width:100%"></i><span id="sk-hud-armor-txt">6/6</span></div>
+    <div class="sk-bar energy"><b class="sk-ico energy">⚡</b><i id="sk-hud-energy" style="width:100%"></i><span id="sk-hud-energy-txt">200/200</span></div>
     <div class="sk-hud-coin">◈ <b id="sk-hud-coins">0</b> <i class="sk-hud-gem">◆ <b id="sk-hud-gems">0</b></i></div>
   </div>
 
@@ -92,7 +99,7 @@
       <span id="sk-hud-timer">0:00</span>
       <button id="sk-btn-pause" type="button">❚❚</button>
     </div>
-    <canvas id="sk-minimap" width="112" height="84"></canvas>
+    <canvas id="sk-minimap" width="128" height="96"></canvas>
   </div>
 
   <!-- Bottom-Left: Touch Joystick -->
@@ -310,6 +317,28 @@
 
 <div id="sk-toast" class="sk-toast hidden"></div>
 
+<!-- ================= UPDATES (التحديثات) ================= -->
+<div id="sk-modal-updates" class="sk-modal hidden">
+  <div class="sk-panel">
+    <h2 data-i18n="updatesTitle">التحديثات</h2>
+    <div class="sk-upd-versions">
+      <span id="sk-upd-cur" class="sk-pill">v3.4.0</span>
+      <span class="sk-upd-arrow">→</span>
+      <span id="sk-upd-latest" class="sk-pill gem">…</span>
+    </div>
+    <div id="sk-upd-progress" class="sk-upd-progress hidden">
+      <div class="sk-upd-track"><i id="sk-upd-fill"></i></div>
+      <div class="sk-upd-meta"><span id="sk-upd-pct">0%</span><span id="sk-upd-mb">0.0 / 0.0 MB</span></div>
+    </div>
+    <p id="sk-upd-status" class="sk-hint"></p>
+    <ul id="sk-upd-notes" class="sk-upd-notes"></ul>
+    <div class="sk-modal-actions">
+      <button id="sk-btn-upd-action" class="sk-btn-gold" type="button">تنزيل التحديث</button>
+      <button id="sk-btn-upd-close" class="sk-btn-dark" type="button" data-i18n="close">CLOSE</button>
+    </div>
+  </div>
+</div>
+
 <!-- ================= OPTIONAL REWARDED AD (mock — اختياري) ================= -->
 <div id="sk-modal-ad" class="sk-modal hidden">
   <div class="sk-panel">
@@ -432,25 +461,26 @@
 </div>
 
 <!-- PeerJS: اللعب مع الأصدقاء عبر WebRTC (يعمل فقط عند توفر الإنترنت) -->
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js?v=3.2.0"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js?v=3.4.0"></script>
 
 <!-- Soul Knight Edition Core & Engine -->
-<script src="game/balance.js?v=3.2.0"></script>
-<script src="game/core/event-bus.js?v=3.2.0"></script>
-<script src="game/core/rng.js?v=3.2.0"></script>
-<script src="game/core/pool.js?v=3.2.0"></script>
-<script src="game/core/input.js?v=3.2.0"></script>
-<script src="game/audio/audio-manager.js?v=3.2.0"></script>
-<script src="game/sk-assets.js?v=3.2.0"></script>
-<script src="game/sk-data.js?v=3.2.0"></script>
-<script src="game/sk-save.js?v=3.2.0"></script>
-<script src="game/daily.js?v=3.2.0"></script>
-<script src="game/dungeon-gen.js?v=3.2.0"></script>
-<script src="game/sk-engine.js?v=3.2.0"></script>
-<script src="game/sk-renderer.js?v=3.2.0"></script>
-<script src="game/sk-coop.js?v=3.2.0"></script>
-<script src="game/sk-peer.js?v=3.2.0"></script>
-<script src="game/sk-ui.js?v=3.2.0"></script>
-<script src="game/sk-game.js?v=3.2.0"></script>
+<script src="game/balance.js?v=3.4.0"></script>
+<script src="game/core/event-bus.js?v=3.4.0"></script>
+<script src="game/core/rng.js?v=3.4.0"></script>
+<script src="game/core/pool.js?v=3.4.0"></script>
+<script src="game/core/input.js?v=3.4.0"></script>
+<script src="game/audio/audio-manager.js?v=3.4.0"></script>
+<script src="game/sk-assets.js?v=3.4.0"></script>
+<script src="game/sk-data.js?v=3.4.0"></script>
+<script src="game/sk-save.js?v=3.4.0"></script>
+<script src="game/daily.js?v=3.4.0"></script>
+<script src="game/dungeon-gen.js?v=3.4.0"></script>
+<script src="game/sk-engine.js?v=3.4.0"></script>
+<script src="game/sk-renderer.js?v=3.4.0"></script>
+<script src="game/sk-coop.js?v=3.4.0"></script>
+<script src="game/sk-peer.js?v=3.4.0"></script>
+<script src="game/sk-updates.js?v=3.4.0"></script>
+<script src="game/sk-ui.js?v=3.4.0"></script>
+<script src="game/sk-game.js?v=3.4.0"></script>
 </body>
 </html>

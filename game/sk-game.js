@@ -72,6 +72,8 @@
       comboLbl: 'COMBO',
       nameTitle: 'What is your hero name?', profileTitle: 'Profile', friendsTitle: 'Play with Friends', mapTitle: 'Dungeon Map',
       navProfile: 'Profile', navFriends: 'Friends', peerRun: 'Co-op run — good luck everyone!',
+      navModes: 'Modes', navEnc: 'Encyclopedia', navStats: 'Stats',
+      updates: 'Updates', updatesTitle: 'Updates',
       hostLost: '\u26a0 Host disconnected \u2014 your coins are saved!', peerLost: 'Disconnected: ',
       theHost: 'the host', aPlayer: 'a player', revivedByFriend: 'Your friend revived you!'
     },
@@ -108,7 +110,9 @@
       delAcc2: 'تأكيد أخير: اضغط موافقاً للمسح النهائي. لا يمكن التراجع!', resumed: 'تم استئناف الجولة!',
       comboLbl: 'متتالية',
       nameTitle: 'ما اسم بطلك؟', profileTitle: 'البروفيل', friendsTitle: 'اللعب مع الأصدقاء', mapTitle: 'خريطة الدانجن',
-      navProfile: 'البروفيل', navFriends: 'الأصدقاء', peerRun: 'جولة تعاونية — حظاً موفقاً للجميع!',
+      navProfile: 'البروفيل', navFriends: 'الأصدقاء',
+      navModes: 'الأوضاع', navEnc: 'الموسوعة', navStats: 'الإحصائيات',
+      updates: 'التحديثات', updatesTitle: 'التحديثات', peerRun: 'جولة تعاونية — حظاً موفقاً للجميع!',
       hostLost: '⚠ انقطع المضيف — تم حفظ عملاتك!', peerLost: 'انقطع اتصال: ',
       theHost: 'المضيف', aPlayer: 'لاعب', revivedByFriend: 'أعادك صديقك إلى المعركة!'
     }
@@ -1249,6 +1253,7 @@
     }
     el.addEventListener('touchstart', function (e) {
       if (activeId !== null) return;
+      if (!e.changedTouches || !e.changedTouches[0]) return;
       const t = e.changedTouches[0];
       activeId = t.identifier;
       update(t);
@@ -1424,6 +1429,10 @@
       applyI18n();
       Audio.playSfx('click');
     });
+    // Updates button + patch-notes modal (نظام التحديثات)
+    on('sk-btn-updates', () => { Audio.playSfx('click'); if (SKUI.openUpdates) SKUI.openUpdates(); });
+    if (SKUI.bindUpdatesModal) SKUI.bindUpdatesModal();
+    if (DL.Updates && DL.Updates.init) DL.Updates.init();
 
     // Pause & End Buttons
     on('sk-btn-pause', () => {

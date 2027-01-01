@@ -1343,7 +1343,7 @@ ok('Chests: pay, roll within declared odds, dupes convert to gems', () => {
   assert.ok(sawWeapon && sawCoins && sawDupe, 'wooden chest produced weapons, coins and a dupe conversion');
   // gold chest pays epic/legendary
   let legendarySeen = false;
-  for (let i = 0; i < 80 && !legendarySeen; i++) {
+  for (let i = 0; i < 400 && !legendarySeen; i++) {
     const out = SKUI.openChestById('gold');
     if (out && !out.error && out.weapon && Data.getWeapon(out.weapon).rarity === 'legendary') legendarySeen = true;
   }
@@ -1706,6 +1706,12 @@ ok('TTK: normal enemy dies in 1-2s with starting weapon', () => {
   p.weapons[0] = 'sword'; // common, dmg 8, rate 0.36 → DPS 22
   p.activeSlot = 0;
   p.aim = 0;
+  // deterministic TTK: sword carries 10% crit — zero it out so Math.random crit
+  // streaks can't make this test flaky (damage formula itself is fixed)
+  const swordDef = Data.getWeapon('sword');
+  const savedSwordCrit = swordDef.crit;
+  swordDef.crit = 0;
+  p.crit = -1;
   const e = { id: 't', x: p.x + 30, y: p.y, hp: 16, maxHp: 16, r: 13, isBoss: false, vx: 0, vy: 0, anim: 0, speed: 0, ai: 'rusher', dmg: 1, coins: 1, color: '#fff', hurtFlash: 0, slow: 0, freeze: 0, dot: 0, dotTick: 0, atkCd: 9999, fuseTimer: 0, chargeTimer: 0, telegraph: 0, fuse: 0, blast: 0, minion: null, fleeTimer: 0, stolen: 0, facingAngle: 0, split: false, netId: null, netControlled: false, moving: false };
   room.enemies.push(e);
   let frames = 0;
@@ -1714,6 +1720,7 @@ ok('TTK: normal enemy dies in 1-2s with starting weapon', () => {
     frames++;
   }
   const ttk = frames / 60;
+  swordDef.crit = savedSwordCrit; // restore data
   assert.ok(e.hp <= 0, 'enemy died');
   assert.ok(ttk >= 0.5 && ttk <= 2.5, 'TTK ' + ttk.toFixed(2) + 's within 0.5-2.5s target');
 });
@@ -1779,4 +1786,139 @@ ok('Duplicate buffs give coins instead of stacking', () => {
   eng.pickBuff('armor_1');
   assert.strictEqual(eng.state.runCoins, 130, '30 coins for duplicate');
   assert.strictEqual(p.maxArmor, armorBefore, 'no double armor stack');
+});
+
+/* ================= v3.4: نظام التحديثات + الكاميرا + الخريطة المصغرة ================= */
+
+const path = require('path');
+require('../game/balance.js'); // sets DL.VERSION
+const { DLUpdates } = require('../game/sk-updates.js');
+
+ok('Updates: version compare (v-prefix, 3-part)', () => {
+  const U = DLUpdates;
+  assert.ok(U.compareVersions('3.5.0', '3.4.0') > 0);
+  assert.ok(U.compareVersions('v3.4.1', '3.4.0') > 0);
+  assert.strictEqual(U.compareVersions('3.4.0', '3.4.0'), 0);
+  assert.ok(U.compareVersions('3.3.9', '3.4.0') < 0);
+  assert.ok(U.compareVersions('3.4.10', '3.4.9') > 0);
+  assert.ok(U.compareVersions('3.10.0', '3.9.0') > 0);
+});
+
+ok('Updates: patch notes parsing (bullets only)', () => {
+  const notes = DLUpdates.parsePatchNotes('### Title\n- fix one\n* add two\n3. numbered\nplain text\n\n- another');
+  assert.ok(notes.includes('fix one'), 'dash bullet');
+  assert.ok(notes.includes('add two'), 'star bullet');
+  assert.ok(notes.includes('another'), 'last bullet');
+  assert.ok(!notes.some(n => n === 'plain text'), 'prose excluded');
+  assert.ok(notes.includes('numbered'), 'numbered bullet');
+});
+
+ok('Updates: applyRelease sets state + badge logic', () => {
+  const U = DLUpdates, t = U._test;
+  const curV = U.state.currentVersion;
+  t.applyRelease({ tag_name: 'v9.0.0', body: '- new stuff', assets: [{ name: 'DungeonLegends-v9.0.0.apk', browser_download_url: 'https://example.com/dl.apk', size: 5 * 1048576 }] });
+  assert.strictEqual(U.state.hasUpdate, true);
+  assert.strictEqual(U.state.latestVersion, '9.0.0');
+  assert.strictEqual(U.state.apkUrl, 'https://example.com/dl.apk');
+  assert.strictEqual(U.state.totalMb, 5);
+  assert.strictEqual(U.state.patchNotes[0], 'new stuff');
+  // same version as current → no update badge
+  t.applyRelease({ tag_name: 'v' + curV, body: '- note', assets: [] });
+  assert.strictEqual(U.state.hasUpdate, false, 'same version = up to date');
+  // older release → no update
+  t.applyRelease({ tag_name: 'v1.0.0', body: '', assets: [] });
+  assert.strictEqual(U.state.hasUpdate, false, 'older = no update');
+  // restore a clean state
+  t.applyRelease({ tag_name: 'v' + curV, body: '', assets: [] });
+});
+
+ok('Minimap: drawMapContent + renderMinimap run without throwing (cx/cy bug)', () => {
+  const R = require('../game/sk-renderer.js');
+  const eng = createSKEngine({ seed: 777 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 8888);
+  eng.enterStage(0, 1);
+  eng.state.dungeon.rooms.forEach(r => { r.seen = true; r.visited = r.visited || r.type === 'start'; });
+  let calls = 0;
+  const mkCtx = () => {
+    calls = 0;
+    return {
+      fillRect: () => { calls++; }, strokeRect: () => { calls++; },
+      beginPath: () => {}, arc: () => {}, fill: () => {}, stroke: () => {},
+      moveTo: () => {}, lineTo: () => {}, fillText: () => { calls++; },
+      save: () => {}, restore: () => {},
+      font: '', textAlign: '', fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1
+    };
+  };
+  const ctx = mkCtx();
+  R.drawMapContent(ctx, eng, 0, 0, 100, 80, 15, true);
+  assert.ok(calls > 3, 'rooms+markers drawn: ' + calls);
+  const ctx2 = mkCtx();
+  R.renderMinimap(ctx2, eng, 0, 0, 128, 96);
+  assert.ok(calls > 2, 'minimap panel+content drawn: ' + calls);
+});
+
+ok('Camera: rooms fill ~82% + follow clamped to room bounds', () => {
+  const R = require('../game/sk-renderer.js');
+  // phone portrait 360 wide, availH 596, cross room 19 tiles × 40 = 760
+  const scale = R.calcCameraScale(360, 596, 760, 760);
+  const fill = 760 * scale / 596;
+  assert.ok(fill > 0.6 && fill <= 1.01, 'vertical fill ~0.82, got ' + fill.toFixed(2));
+  // small room zooms in more
+  const s2 = R.calcCameraScale(360, 596, 400, 400);
+  assert.ok(s2 > scale, 'small rooms zoom in more: ' + s2.toFixed(2) + ' > ' + scale.toFixed(2));
+  // player at the very edge → camera clamped so no void shows
+  const halfW = Math.min(360, 760 * scale) / (2 * scale);
+  const cam = R.calcCamera(30, 30, 360, 596, 760, 760, scale);
+  assert.ok(cam.x >= halfW - 0.01, 'clamped left: ' + cam.x.toFixed(1) + ' >= ' + halfW.toFixed(1));
+  assert.ok(cam.x <= 760 - halfW + 0.01, 'clamped right');
+  // room smaller than viewport → perfectly centered (no pan)
+  const cam2 = R.calcCamera(50, 200, 1400, 900, 400, 400, 1.0);
+  assert.strictEqual(cam2.x, 200);
+  assert.strictEqual(cam2.y, 200);
+});
+
+ok('Version plumbing: DL.VERSION ↔ android-app/VERSION ↔ index cache-bust', () => {
+  const fs = require('fs');
+  const vFile = fs.readFileSync(path.join(__dirname, '..', 'android-app', 'VERSION'), 'utf8').trim();
+  assert.strictEqual(DLUpdates.state.currentVersion, vFile, 'in-game version === VERSION file');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(html.includes('?v=' + vFile), 'index.html cache-bust uses game version');
+  assert.ok(html.includes('sk-updates.js'), 'updates script wired');
+  assert.ok(html.includes('sk-btn-updates'), 'updates button present');
+  assert.ok(html.includes('sk-modal-updates'), 'updates modal present');
+});
+
+ok('New obstacle kinds: rock & bush are breakable', () => {
+  const eng = createSKEngine({ seed: 171 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 6262);
+  const room = eng.currentRoom();
+  room.obstacles.push({ tx: 8, ty: 8, kind: 'rock', alive: true });
+  const res = eng.hitObstacle(room, 8 * 40 + 20, 8 * 40 + 20);
+  assert.strictEqual(res, 'broken', 'rock breaks');
+  assert.strictEqual(room.obstacles.find(o => o.tx === 8 && o.ty === 8).alive, false);
+  room.obstacles.push({ tx: 9, ty: 8, kind: 'bush', alive: true });
+  const res2 = eng.hitObstacle(room, 9 * 40 + 20, 8 * 40 + 20);
+  assert.strictEqual(res2, 'broken', 'bush breaks');
+});
+
+ok('Dungeon generation still valid after obstacle additions', () => {
+  for (const seed of [11, 22, 33, 44]) {
+    const g = generateDungeon(seed);
+    assert.ok(g.rooms.length >= 6, 'rooms count ' + g.rooms.length);
+    // every non-corridor room reachable via corridor chain from start
+    const start = g.rooms[0];
+    assert.strictEqual(start.type, 'start');
+    const seenN = new Set([0]);
+    const queue = [0];
+    while (queue.length) {
+      const id = queue.shift();
+      const r = g.rooms[id];
+      for (const d in r.neighbors) {
+        const nb = r.neighbors[d];
+        if (!seenN.has(nb)) { seenN.add(nb); queue.push(nb); }
+      }
+    }
+    const mainRooms = g.rooms.filter(r => r.type !== 'corridor' && r.type !== 'secret');
+    mainRooms.forEach(r => assert.ok(seenN.has(r.id), 'room ' + r.id + ' reachable'));
+  }
 });

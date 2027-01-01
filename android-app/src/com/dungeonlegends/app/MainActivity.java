@@ -2,13 +2,18 @@ package com.dungeonlegends.app;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.DownloadManager;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -16,6 +21,10 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+
+import org.json.JSONObject;
+
+import java.io.File;
 
 public class MainActivity extends Activity {
 
@@ -139,6 +148,125 @@ public class MainActivity extends Activity {
                     startActivity(new Intent(MainActivity.this, UpdateActivity.class));
                 }
             });
+        }
+
+        /* ---- In-game update flow (game/sk-updates.js): real progress inside the game UI ---- */
+
+        @JavascriptInterface public String installedVersion() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Exception e) { return ""; }
+        }
+
+        /** يبدأ تنزيل APK عبر DownloadManager — التقدم يُقرأ لاحقاً عبر progress() */
+        @JavascriptInterface public boolean download(String url, String tag) {
+            try {
+                if (url == null || !url.endsWith(".apk")) return false;
+                String t = (tag == null || tag.isEmpty()) ? "update" : (tag.startsWith("v") ? tag : "v" + tag);
+                String name = "DungeonLegends-" + t + ".apk";
+                DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+                req.setMimeType("application/vnd.android.package-archive");
+                req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
+                req.setTitle(name);
+                req.setDescription("تحديث Dungeon Legends");
+                req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                req.setAllowedOverMetered(true);
+                req.setAllowedOverRoaming(true);
+                dlId = ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(req);
+                getSharedPreferences("dl_updates", MODE_PRIVATE).edit()
+                        .putLong("pending_download", dlId)
+                        .putString("pending_tag", t)
+                        .putString("pending_url", url)
+                        .apply();
+                return true;
+            } catch (Exception e) { return false; }
+        }
+
+        /** حالة التنزيل الحالية بصيغة JSON: {"status":"running|paused|pending|success|failed","pct":..,"done":..,"total":..} */
+        @JavascriptInterface public String progress() {
+            try {
+                if (dlId == -1) dlId = getSharedPreferences("dl_updates", MODE_PRIVATE).getLong("pending_download", -1);
+                JSONObject o = new JSONObject();
+                if (dlId == -1) { o.put("status", "failed"); return o.toString(); }
+                DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                Cursor c = dm.query(new DownloadManager.Query().setFilterById(dlId));
+                int st = DownloadManager.STATUS_FAILED;
+                long done = 0, total = 0;
+                if (c != null) {
+                    try {
+                        if (c.moveToFirst()) {
+                            st = c.getInt(c.getColumnIndex(DownloadManager.COLUMN_STATUS));
+                            done = c.getLong(c.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                            total = c.getLong(c.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                        }
+                    } finally { c.close(); }
+                }
+                String status;
+                if (st == DownloadManager.STATUS_SUCCESSFUL) status = "success";
+                else if (st == DownloadManager.STATUS_FAILED) status = "failed";
+                else if (st == DownloadManager.STATUS_PAUSED) status = "paused";
+                else if (st == DownloadManager.STATUS_PENDING) status = "pending";
+                else status = "running";
+                o.put("status", status);
+                o.put("done", done);
+                o.put("total", total);
+                o.put("pct", total > 0 ? (int) (done * 100 / total) : 0);
+                return o.toString();
+            } catch (Exception e) {
+                try { return new JSONObject().put("status", "failed").toString(); } catch (Exception e2) { return "{}"; }
+            }
+        }
+
+        /** يفتح مثبّت أندرويد للملف الذي تم تنزيله (بعد طلب إذن "مصادر غير معروفة" إن لزم) */
+        @JavascriptInterface public void install() {
+            handler.post(new Runnable() {
+                @Override public void run() {
+                    try {
+                        if (dlId == -1) dlId = getSharedPreferences("dl_updates", MODE_PRIVATE).getLong("pending_download", -1);
+                        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                            try {
+                                startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                        Uri.parse("package:" + getPackageName())), REQ_INSTALL);
+                            } catch (Exception e) { doOpenInstaller(); }
+                            return;
+                        }
+                        doOpenInstaller();
+                    } catch (Exception ignored) { }
+                }
+            });
+        }
+    }
+
+    private static final int REQ_INSTALL = 7002;
+    private long dlId = -1;
+
+    private void doOpenInstaller() {
+        try {
+            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            Uri uri = dm.getUriForDownloadedFile(dlId);
+            if (uri == null && Build.VERSION.SDK_INT < 24) {
+                SharedPreferences p = getSharedPreferences("dl_updates", MODE_PRIVATE);
+                String t = p.getString("pending_tag", "update");
+                uri = Uri.fromFile(new File(
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                        "DungeonLegends-" + (t.startsWith("v") ? t : "v" + t) + ".apk"));
+            }
+            if (uri == null) return;
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(i);
+        } catch (Exception ignored) { }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_INSTALL) {
+            if (Build.VERSION.SDK_INT < 26) { doOpenInstaller(); return; }
+            try {
+                if (getPackageManager().canRequestPackageInstalls()) doOpenInstaller();
+            } catch (Exception ignored) { }
         }
     }
 }

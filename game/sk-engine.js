@@ -1800,6 +1800,26 @@
         }
         return 'exploded';
       }
+      if (o.kind === 'rock') {
+        o.alive = false;
+        room.obsVersion = (room.obsVersion || 0) + 1;
+        spawnParticles(o.tx * TILE + 20, o.ty * TILE + 20, '#9aa0ab', 14, 3.2, 4);
+        bus.emit('sfx', 'break');
+        if (rng.chance(0.25)) {
+          state.orbs.push({ kind: 'coin', x: o.tx * TILE + 20, y: o.ty * TILE + 20, val: 2, life: 600 });
+        }
+        return 'broken';
+      }
+      if (o.kind === 'bush') {
+        o.alive = false;
+        room.obsVersion = (room.obsVersion || 0) + 1;
+        spawnParticles(o.tx * TILE + 20, o.ty * TILE + 20, '#3d8a45', 12, 3, 4);
+        bus.emit('sfx', 'break');
+        if (rng.chance(0.3)) {
+          state.orbs.push({ kind: 'heart', x: o.tx * TILE + 20, y: o.ty * TILE + 20, val: 1, life: 600 });
+        }
+        return 'broken';
+      }
       // Pillar: bullets stop
       spawnParticles(bx, by, '#cfd8e0', 5, 2.5, 3);
       return 'blocked';

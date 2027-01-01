@@ -37,11 +37,12 @@ jobs:
       - name: Set version
         id: ver
         run: |
-          # خط إصدارات 3.1.x — يبدأ CI من v3.1.40 ليتماشى مع إصدارات اللعبة
+          # الإصدار من ملف android-app/VERSION (يجب رفعه مع كل إصدار لعبة جديد)
           RUN="${{ github.run_number }}"
           CODE="$((RUN + 3))"
+          BASE="$(cat android-app/VERSION | tr -d '[:space:]')"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
-          echo "name=3.1.$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$BASE" >> "$GITHUB_OUTPUT"
 
       - name: Detect signing key
         id: sign
@@ -81,6 +82,7 @@ jobs:
         with:
           tag_name: v${{ steps.ver.outputs.name }}
           name: Dungeon Legends v${{ steps.ver.outputs.name }}
+          body_path: RELEASE_NOTES.md
           files: android-app/out/*.apk
           generate_release_notes: true
         env:

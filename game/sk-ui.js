@@ -1684,6 +1684,106 @@
     on('sk-btn-tutorial-skip', skipTutorial);
   }
 
+  /* ---------------- Updates modal (زر التحديثات — ملاحظات + تنزيل بشريط تقدم) ---------------- */
+  let updTimer = null;
+  function updatesStatusText(U) {
+    const st = U.state.status;
+    if (st === 'connecting') return tr('جاري الاتصال…', 'Connecting…');
+    if (st === 'downloading') {
+      if (U.state.statusText === 'paused') return tr('التنزيل متوقف مؤقتاً — بانتظار الشبكة…', 'Download paused — waiting for network…');
+      return tr('جاري التنزيل…', 'Downloading…');
+    }
+    if (st === 'installing') {
+      return U.state.downloadProgress >= 100
+        ? tr('تم التنزيل — جاري التحضير للتثبيت…', 'Downloaded — preparing install…')
+        : tr('جاري التثبيت…', 'Installing…');
+    }
+    if (st === 'done') return tr('تم التحديث ✓', 'Update complete ✓');
+    if (st === 'error') return tr('فشل التنزيل — تحقق من الاتصال ثم أعد المحاولة.', 'Download failed — check your connection and retry.');
+    if (st === 'uptodate') return tr('أنت تستخدم أحدث إصدار.', 'You are on the latest version.');
+    return '';
+  }
+
+  function renderUpdatesModal() {
+    const U = root.DL && root.DL.Updates;
+    if (!U) return;
+    const s = U.state;
+    const cur = $('sk-upd-cur'), latest = $('sk-upd-latest');
+    if (cur) cur.textContent = 'v' + s.currentVersion;
+    if (latest) latest.textContent = s.latestVersion ? 'v' + s.latestVersion : '…';
+
+    const prog = $('sk-upd-progress');
+    if (prog) {
+      const busy = s.isDownloading || s.status === 'installing';
+      prog.classList.toggle('hidden', !busy && s.status !== 'done');
+      const fill = $('sk-upd-fill');
+      if (fill) fill.style.width = Math.max(0, Math.min(100, s.downloadProgress)) + '%';
+      const pct = $('sk-upd-pct');
+      if (pct) pct.textContent = Math.round(s.downloadProgress) + '%';
+      const mb = $('sk-upd-mb');
+      if (mb) mb.textContent = s.totalMb > 0 ? (s.doneMb.toFixed(1) + ' / ' + s.totalMb.toFixed(1) + ' MB') : (s.doneMb.toFixed(1) + ' MB');
+    }
+    const stEl = $('sk-upd-status');
+    if (stEl) stEl.textContent = updatesStatusText(U);
+
+    const notes = $('sk-upd-notes');
+    if (notes) {
+      if (!s.patchNotes.length) {
+        notes.innerHTML = '<li>' + esc(tr('تحسينات عامة وإصلاحات.', 'General improvements and fixes.')) + '</li>';
+      } else {
+        notes.innerHTML = s.patchNotes.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('');
+      }
+    }
+
+    const btn = $('sk-btn-upd-action');
+    if (btn) {
+      btn.classList.remove('sk-upd-ok');
+      if (s.isDownloading) {
+        btn.disabled = true;
+        btn.textContent = tr('جاري التنزيل…', 'Downloading…');
+      } else if (s.status === 'installing' && s.downloadProgress >= 100) {
+        btn.disabled = false;
+        btn.textContent = tr('تثبيت وإعادة تشغيل', 'Apply & Restart');
+      } else if (s.status === 'installing') {
+        btn.disabled = true;
+        btn.textContent = tr('جاري التثبيت…', 'Installing…');
+      } else if (s.hasUpdate) {
+        btn.disabled = false;
+        btn.textContent = tr('تنزيل التحديث', 'Download Update');
+      } else {
+        btn.disabled = true;
+        btn.classList.add('sk-upd-ok');
+        btn.textContent = tr('محدّث ✓', 'Up to Date');
+      }
+    }
+  }
+
+  function openUpdates() {
+    const U = root.DL && root.DL.Updates;
+    if (!U) return;
+    openModal('sk-modal-updates');
+    U.check(function () { renderUpdatesModal(); });
+    renderUpdatesModal();
+    if (updTimer) clearInterval(updTimer);
+    updTimer = setInterval(renderUpdatesModal, 400);
+  }
+
+  function bindUpdatesModal() {
+    const on = function (id, fn) { const el = $(id); if (el) el.addEventListener('click', fn); };
+    on('sk-btn-upd-close', function () {
+      closeModal('sk-modal-updates');
+      if (updTimer) { clearInterval(updTimer); updTimer = null; }
+    });
+    on('sk-btn-upd-action', function () {
+      const U = root.DL && root.DL.Updates;
+      if (!U) return;
+      const s = U.state;
+      if (s.status === 'installing' && s.downloadProgress >= 100) U.applyUpdate();
+      else U.download();
+      renderUpdatesModal();
+    });
+  }
+
   /* ---------------- exported API ---------------- */
 
   const SKUI = {
@@ -1701,6 +1801,9 @@
     openProfile: openProfile,
     openNameModal: openNameModal,
     openFriends: openFriends,
+    openUpdates: openUpdates,
+    bindUpdatesModal: bindUpdatesModal,
+    renderUpdatesModal: renderUpdatesModal,
     HOME_UPGRADES: HOME_UPGRADES,
     watchAd: watchAd,
     grantLastDouble: grantLastDouble,

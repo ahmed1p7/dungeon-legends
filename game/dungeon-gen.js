@@ -468,12 +468,16 @@
           add(Math.floor(r.cols / 2) + 1, r.rows - 4, 'crate');
         }
         if (rng.chance(0.5)) add(3, Math.floor(r.rows / 2), 'barrel');
+        // deterministic (no rng): keeps the dungeon RNG stream identical for seed stability
+        if ((r.cols + r.rows) % 3 === 0) add(r.cols - 4, 4, 'rock');
+        if ((r.cols + r.rows) % 3 === 1) add(5, r.rows - 5, 'bush');
       } else if (r.shapeKind === 'cross') {
         // crates at the arm ends for cover
         const cMid = Math.floor(r.cols / 2), rMid = Math.floor(r.rows / 2);
         add(cMid - 1, 3, 'crate'); add(cMid + 1, 3, 'crate');
         add(cMid - 1, r.rows - 4, 'crate'); add(cMid + 1, r.rows - 4, 'crate');
         add(3, rMid - 1, 'barrel'); add(r.cols - 4, rMid + 1, 'barrel');
+        if ((cMid + rMid) % 2 === 0) { add(cMid - 4, rMid, 'rock'); add(cMid + 4, rMid, 'bush'); }
       } else if (r.shapeKind === 'lshape') {
         add(4, 4, 'pillar'); add(7, 6, 'crate');
         add(r.cols - 5, r.rows - 4, 'pillar'); add(r.cols - 8, r.rows - 3, 'barrel');
