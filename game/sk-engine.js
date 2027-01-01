@@ -1389,6 +1389,7 @@
           room.secretBossActive = false;
           room.locked = false;
           room.cleared = true;
+          room.doorOpenT = 26; // حركة اختفاء قصيرة لأبواب الغرفة عند الفتح
           state.runGems += 25;
           spawnText(room.w / 2, room.h / 2 - 40, '+25 ◆ SECRET!', '#42f5ff', 1.3);
         }
@@ -1403,6 +1404,7 @@
         room.portalActive = true;
         room.locked = false;
         room.cleared = true;
+        room.doorOpenT = 26; // حركة اختفاء قصيرة لأبواب الزعيم عند الفتح
         const nonCursed = Data.BUFFS.filter((b) => !b.cursed && state.buffs.indexOf(b.id) < 0);
         const pickPool = nonCursed.length >= 3 ? nonCursed : Data.BUFFS.filter((b) => !b.cursed);
         const choices = rng.shuffle(pickPool).slice(0, 3);
@@ -3126,6 +3128,7 @@
         } else {
           room.locked = false;
           room.cleared = true;
+          room.doorOpenT = 26; // حركة اختفاء قصيرة للأبواب بعد انتهاء الموجات
           state.roomsCleared++;
           if (state.player) state.player.celebrateTimer = 44;
           bus.emit('sfx', 'door_open');
@@ -3401,14 +3404,7 @@
         if (state.transition) return;
         // locked doors need a key — بما في ذلك الغرفة عبر الممر (لا يعبر المشي البوابة المقفلة)
         const next = state.dungeon.rooms[room.neighbors[dir]];
-        let gated = next && next.needsKey && !state.hasKey;
-        if (!gated && next && next.type === 'corridor') {
-          for (const dn in next.neighbors) {
-            const fn = state.dungeon.rooms[next.neighbors[dn]];
-            if (fn && next.neighbors[dn] !== room.id && fn.needsKey && !state.hasKey) { gated = true; break; }
-          }
-        }
-        if (gated) {
+        if (next && next.needsKey && !state.hasKey) {
           if (state.tick % 40 === 0) spawnText(p.x, p.y - 34, '🔒 ' + tr('needKey', 'تحتاج مفتاحاً!'), '#ffd54f', 1.0);
           if (dir === 'N') p.y = Math.max(p.y, TILE + p.r + 4);
           else if (dir === 'S') p.y = Math.min(p.y, room.h - TILE - p.r - 4);
@@ -3436,58 +3432,19 @@
       if (dir === 'E') return { x: ENTRY_INSET, y: laneOf(room, 'W', room.h / 2) };
       return { x: room.w - ENTRY_INSET, y: laneOf(room, 'E', room.h / 2) };
     }
+    /* (v3.7.4) الغرفتين المتجاورتين تشتركان في بلاطة جدار واحدة: إزاحة الجار تُلائم
+       محور الباب وتجعل عمود الجدار المشترك بلاطة واحدة بالضبط — لا تداخل ولا جداران */
     function transitionGeometry(from, to, dir) {
-      if (dir === 'N') return { dx: laneOf(from, 'N', from.w / 2) - laneOf(to, 'S', to.w / 2), dy: -to.h };
-      if (dir === 'S') return { dx: laneOf(from, 'S', from.w / 2) - laneOf(to, 'N', to.w / 2), dy: from.h };
-      if (dir === 'W') return { dx: -to.w, dy: laneOf(from, 'W', from.h / 2) - laneOf(to, 'E', to.h / 2) };
-      return { dx: from.w, dy: laneOf(from, 'E', from.h / 2) - laneOf(to, 'W', to.h / 2) };
+      if (dir === 'N') return { dx: laneOf(from, 'N', from.w / 2) - laneOf(to, 'S', to.w / 2), dy: TILE - to.h };
+      if (dir === 'S') return { dx: laneOf(from, 'S', from.w / 2) - laneOf(to, 'N', to.w / 2), dy: from.h - TILE };
+      if (dir === 'W') return { dx: TILE - to.w, dy: laneOf(from, 'W', from.h / 2) - laneOf(to, 'E', to.h / 2) };
+      return { dx: from.w - TILE, dy: laneOf(from, 'E', from.h / 2) - laneOf(to, 'W', to.h / 2) };
     }
     function startTransition(toId, dir) {
       const from = currentRoom();
       const to = state.dungeon.rooms[toId];
       if (!to) return;
       const p = state.player;
-
-      /* مشي الممر المتصل (Soul Knight): عبور الغرفة ← الممر كاملاً ← الغرفة التالية في
-         مشي واحد متصل بلا قفزة. ثلاث غرف تُرسم معاً أثناء الانزلاق فقط، القديمة تتلاشى
-         تدريجياً والجديدة تظهر من الممر. الارتباط المباشر (غرفة سرية) يبقى بمشي غرفتين. */
-      if (to.type === 'corridor') {
-        let farId = null;
-        for (const dn in to.neighbors) {
-          const nid = to.neighbors[dn];
-          if (nid !== undefined && nid !== from.id && state.dungeon.rooms[nid]) { farId = nid; break; }
-        }
-        const far = farId !== null ? state.dungeon.rooms[farId] : null;
-        if (far) {
-          const geo1 = transitionGeometry(from, to, dir);
-          const geo2 = transitionGeometry(to, far, dir);
-          const cox = geo1.dx, coy = geo1.dy;
-          const box = cox + geo2.dx, boy = coy + geo2.dy;
-          const ep = entryPointIn(far, dir);
-          const entry = safeEntryPos(far, ep.x, ep.y);
-          const ex = entry.x + box, ey = entry.y + boy;
-          const spd = Math.max(2.4, Math.min(7, Math.hypot(p.vx, p.vy)));
-          const dist = Math.hypot(ex - p.x, ey - p.y);
-          state.transition = {
-            fromId: from.id, toId: far.id, viaId: to.id, dir: dir,
-            dx: geo1.dx, dy: geo1.dy,
-            rooms: [
-              { id: from.id, ox: 0, oy: 0 },
-              { id: to.id, ox: cox, oy: coy },
-              { id: far.id, ox: box, oy: boy }
-            ],
-            sx: p.x, sy: p.y, ex: ex, ey: ey, entryX: entry.x, entryY: entry.y,
-            t: 0, dur: Math.max(20, Math.round(dist / spd)), wx: p.x, wy: p.y, chained: true
-          };
-          bulletPool.releaseAll();
-          state.hazards = []; state.rings = []; state.bombs = []; state.slashes = [];
-          state.minions = []; state.turrets = [];
-          p.vx = 0; p.vy = 0;
-          if (dir === 'E') p.facing = 1; else if (dir === 'W') p.facing = -1;
-          if (state.pet) { state.pet.x = p.x - 28 * p.facing; state.pet.y = p.y + 8; }
-          return;
-        }
-      }
 
       const geo = transitionGeometry(from, to, dir);
       const ep = entryPointIn(to, dir);
@@ -3525,8 +3482,6 @@
       }
       if (tr.t >= tr.dur) {
         const toId = tr.toId;
-        /* الممر زُار: يظهر كـ visited على الخريطة المصغرة ويبقى بحالته عند العودة */
-        if (tr.viaId !== undefined && state.dungeon.rooms[tr.viaId]) state.dungeon.rooms[tr.viaId].visited = true;
         state.transition = null;
         loadRoom(toId, tr.dir);
         p.x = tr.entryX; p.y = tr.entryY;
@@ -4047,6 +4002,7 @@
         }
         separateEnemies(room);
         updateTraps(room);
+        if (room.doorOpenT > 0) room.doorOpenT--; // عدّاد حركة فتح الأبواب
       }
 
       // Hazards (boss AoE): دائرة حمراء تحذيرية ثم ضرر — القنابل/الصخور تنفجر مرة واحدة

@@ -1,5 +1,6 @@
 /* Dungeon Legends — Soul Knight Run Generator v3.6
- * 5×5 grid, 6–9 main rooms connected by REAL corridor rooms (walkable passages).
+ * 5×5 grid, 6–9 rooms — adjacent rooms share ONE wall tile with a single door
+ * (no corridor rooms): the visual link is a thin pulsing neon line drawn by the renderer.
  * 12 room templates (square+pillars, cross, L, octagon boss, islands+bridge,
  * trap corridor, T, U, circle, star, zigzag, fortress) with rotation/flip —
  * no two connected rooms share shape+orientation. Door pairs are contiguous
@@ -39,8 +40,6 @@
     octagon:       { cols: 21, rows: 17, cut: 4 },
     islands:       { cols: 21, rows: 13, bridgeY: [6, 7], gapX: [9, 11] },
     /* الممران: عرض بلاطتين وطول 4 بلاطات داخل قشرة بجدار بلاطة واحدة (وفق مواصفة الممرات) */
-    corridorH:     { cols: 6,  rows: 5 },
-    corridorV:     { cols: 5,  rows: 6 },
     /* --- v3.6: six new templates --- */
     tshape:        { cols: 21, rows: 15, barH: 5 },          // T: شريط أفقي + ساق
     ushape:        { cols: 21, rows: 13, notchX: [8, 12], notchD: 6 }, // U: فتحة في الأعلى
@@ -118,12 +117,9 @@
     return { doorTiles: doorTiles, doorLane: doorLane };
   }
 
-  /* Build floor mask + water + high ring for a template.
-     corridorLen: ممرات بطول مختار (4–8 بلاطات) — القشرة = الطول + جدار بلاطة لكل طرف */
-  function buildShape(kind, corridorLen) {
-    let def = SHAPES[kind] || SHAPES.square;
-    if (kind === 'corridorH' && corridorLen) def = { cols: corridorLen + 2, rows: 5 };
-    if (kind === 'corridorV' && corridorLen) def = { cols: 5, rows: corridorLen + 2 };
+  /* Build floor mask + water + high ring for a template. */
+  function buildShape(kind) {
+    const def = SHAPES[kind] || SHAPES.square;
     const cols = def.cols, rows = def.rows;
     const cMid = Math.floor(cols / 2);
     const rMid = Math.floor(rows / 2);
@@ -153,12 +149,6 @@
           const onBridge = tx >= def.gapX[0] && tx <= def.gapX[1] && ty >= def.bridgeY[0] && ty <= def.bridgeY[1];
           ok = inA || inB || onBridge;
           isWater = !ok;
-        } else if (kind === 'corridorH') {
-          /* ممر أفقي: الصفّان الأوسطيان (عرض 2) بطول cols-2 — متمركزان داخل القشرة */
-          ok = ty >= rMid && ty <= rMid + 1 && tx >= 1 && tx <= cols - 2;
-        } else if (kind === 'corridorV') {
-          /* ممر عمودي: العمودان الأوسطيان (عرض 2) بطول rows-2 — متمركزان داخل القشرة */
-          ok = tx >= cMid && tx <= cMid + 1 && ty >= 1 && ty <= rows - 2;
         } else if (kind === 'tshape') {
           ok = ty <= def.barH || (tx >= cMid - 1 && tx <= cMid + 1);
         } else if (kind === 'ushape') {
@@ -240,8 +230,8 @@
     const grid = new Map();
     const list = [];
 
-    function makeRoom(shapeKind, extra, corridorLen) {
-      const shape = buildShape(shapeKind, corridorLen);
+    function makeRoom(shapeKind, extra) {
+      const shape = buildShape(shapeKind);
       const r = {
         id: list.length,
         gx: 0, gy: 0,
@@ -340,36 +330,9 @@
       links.push({ aId: base.id, bId: next.id, dir: dir.name });
     }
 
-    /* ---------- 2. real corridors between every direct link (snapshot) ---------- */
-    const corridors = [];
-    links.forEach(function (link) {
-      const a = list[link.aId];
-      const b = list[link.bId];
-      const dir = DIRS.find(function (d) { return d.name === link.dir; });
-      // فك الاتصال المباشر
-      a.doors[dir.name] = false;
-      delete a.neighbors[dir.name];
-      b.doors[dir.opp] = false;
-      delete b.neighbors[dir.opp];
-      // غرفة الممر بينهما: اتجاه a يشير إلى b — طول الممر 4–8 بلاطات (ثابت لكل ممر)
-      const horiz = dir.name === 'E' || dir.name === 'W';
-      const c = makeRoom(horiz ? 'corridorH' : 'corridorV', null, rng.int(4, 8));
-      c.type = 'corridor';
-      c.gx = (a.gx + b.gx) / 2;
-      c.gy = (a.gy + b.gy) / 2;
-      c.cleared = true;
-      c.seen = false;
-      const faceA = dir.opp;          // طرف الممر المواجه لـ a
-      a.doors[dir.name] = true;
-      a.neighbors[dir.name] = c.id;
-      c.doors[faceA] = true;
-      c.neighbors[faceA] = a.id;
-      c.doors[dir.name] = true;
-      c.neighbors[dir.name] = b.id;
-      b.doors[dir.opp] = true;
-      b.neighbors[dir.opp] = c.id;
-      corridors.push(c);
-    });
+    /* ---------- 2. (v3.7.4) الربط المباشر بجدار مشترك: كل غرفتين متجاورتين في الشبكة
+       تشتركان في بلاطة جدار واحدة وفيه باب واحد — لا ممرات بغرف وجدران وأرضية،
+       فقط الباب وخط النيون بين الغرف (يُرسم في العارض) ---------- */
 
     /* ---------- 3. BFS depth ---------- */
     const q = [start];
@@ -385,7 +348,7 @@
     }
 
     /* ---------- 4. farthest room = portal (or boss on stage 5) ---------- */
-    const mainRooms = list.filter(function (r) { return r.type !== 'corridor'; });
+    const mainRooms = list;
     let endRoom = start;
     mainRooms.forEach(function (r) {
       if (r.id !== start.id && r.depth > endRoom.depth) endRoom = r;
@@ -654,13 +617,13 @@
       return targets.every(function (t) { return seen.has(t); });
     }
 
-    /* ---------- 7. غرفة الخطرة: عدة الفخاخ الكاملة داخل غرفة قتال ملاصقة لممر —
-       الممرات نفسها بلا أي فخاخ (الممر ممر عبور آمن دائماً) ولا تسد الفخاخ مداخل/مخارج الغرفة ---------- */
-    const trapCorr = corridors.length > 0 ? corridors[prng.int(0, corridors.length - 1)] : null;
-    if (trapCorr && stageNum >= 2) {
-      const hostDirs = Object.keys(trapCorr.neighbors).filter(function (d) { return trapCorr.neighbors[d] !== undefined; });
-      const host = hostDirs.length > 0 ? list[trapCorr.neighbors[hostDirs[prng.int(0, hostDirs.length - 1)]]] : null;
-      if (host && host.type === 'combat') {
+    /* ---------- 7. غرفة الخطرة: عدة الفخاخ الكاملة داخل غرفة قتال عشوائية —
+       الفخاخ لا تسد مداخل أو مخارج الغرفة (قواعد الفخاخ تمنع مناطق الأبواب) ---------- */
+    const trapCorr = null;
+    if (stageNum >= 2) {
+      const combatHosts = list.filter(function (r) { return r.type === 'combat'; });
+      const host = combatHosts.length > 0 ? combatHosts[prng.int(0, combatHosts.length - 1)] : null;
+      if (host) {
         host.dangerRoom = true;
         const horiz = host.w >= host.h;
         const railLane = horiz ? Math.max(2, Math.floor(host.rows / 2) - 2) : Math.max(2, Math.floor(host.cols / 2) - 2);

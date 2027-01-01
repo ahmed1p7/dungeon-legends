@@ -683,92 +683,6 @@
   }
 
   /* ---------------- Corridor scene ---------------- */
-  function drawCorridor(ctx, engine, st, lang) {
-    const Art = root.DL.SKArt;
-    const tilesImg = Art && Art.images.sk_tiles;
-    const biome = root.DL.SKData.getBiome(st.biomeIdx);
-    const tileRow = biome.tileRow !== undefined ? biome.tileRow : biome.index;
-    const TILE = engine.TILE;
-    const dir = st.corridor.dir;
-    const horiz = dir === 'E' || dir === 'W';
-    const CW = (horiz ? 7 : 4) * TILE;
-    const CH = (horiz ? 4 : 7) * TILE;
-    const prog = st.corridor.t / st.corridor.dur;
-
-    // corridor floor
-    for (let r = 1; r < CH / TILE - 1; r++) {
-      for (let c = 1; c < CW / TILE - 1; c++) {
-        drawTile(ctx, tilesImg, tileRow, (r + c) % 2 === 0 ? 0 : 1, c * TILE, r * TILE, TILE);
-      }
-    }
-    // corridor walls: north face + south top (horizontal) / side tops (vertical)
-    if (horiz) {
-      for (let c = 0; c < CW / TILE; c++) {
-        drawTile(ctx, tilesImg, tileRow, 5, c * TILE, 0, TILE);
-        drawTile(ctx, tilesImg, tileRow, 4, c * TILE, CH - TILE, TILE);
-      }
-    } else {
-      for (let r = 0; r < CH / TILE; r++) {
-        drawTile(ctx, tilesImg, tileRow, 10, 0, r * TILE, TILE);
-        drawTile(ctx, tilesImg, tileRow, 10, CW - TILE, r * TILE, TILE);
-      }
-    }
-    // shadow under north face
-    if (horiz) {
-      for (let c = 0; c < CW / TILE; c++) drawTile(ctx, tilesImg, 4, 11, c * TILE, TILE, TILE);
-    }
-
-    // exit door (animated open glow) at the far end
-    const doorPulse = 1 + Math.sin(st.tick * 0.2) * 0.15;
-    ctx.save();
-    if (dir === 'E') ctx.translate(CW - TILE * 0.6, CH / 2);
-    else if (dir === 'W') ctx.translate(TILE * 0.6, CH / 2);
-    else if (dir === 'S') ctx.translate(CW / 2, CH - TILE * 0.6);
-    else ctx.translate(CW / 2, TILE * 0.6);
-    ctx.fillStyle = 'rgba(46, 160, 168, ' + (0.35 * doorPulse) + ')';
-    ctx.beginPath(); ctx.arc(0, 0, 26 * doorPulse, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-
-    // player walking through + pet + shadow
-    const p = st.player;
-    if (p) {
-      const from = dir === 'E' || dir === 'S' ? 0.12 : 0.88;
-      const to = dir === 'E' || dir === 'S' ? 0.88 : 0.12;
-      const pos = from + (to - from) * prog;
-      let px, py;
-      if (dir === 'E') { px = pos * CW; py = CH / 2; }
-      else if (dir === 'W') { px = pos * CW; py = CH / 2; }
-      else if (dir === 'S') { px = CW / 2; py = pos * CH; }
-      else { px = CW / 2; py = pos * CH; }
-      ctx.fillStyle = 'rgba(0,0,0,0.4)';
-      ctx.beginPath(); ctx.ellipse(px, py + 16, 14, 5, 0, 0, Math.PI * 2); ctx.fill();
-      const Art = root.DL.SKArt;
-      const heroImg = Art && Art.images.sk_heroes;
-      const hm = Art && Art.sprite('hero_' + p.heroId + (p.skinId ? '_' + p.skinId : ''));
-      if (heroImg && hm) {
-        const frameIdx = 2 + (Math.floor(p.anim) % 2); // walk cycle
-        const fr = hm.frames[frameIdx];
-        const facing = dir === 'W' || dir === 'N' ? -1 : 1;
-        ctx.save();
-        ctx.translate(px, py);
-        if (facing < 0) ctx.scale(-1, 1);
-        ctx.drawImage(heroImg, fr[0], fr[1], fr[2], fr[3], -24, -28, 48, 48);
-        ctx.restore();
-      }
-      if (st.pet) {
-        const pm = Art && Art.sprite(st.pet.skinKey || ('pet_' + st.pet.id));
-        const petImg = Art && Art.images.sk_heroes;
-        if (petImg && pm) {
-          const fr = pm.frames[Math.floor(st.pet.anim) % pm.frames.length];
-          const ox = dir === 'E' || dir === 'W' ? -6 : -26;
-          const oy = dir === 'E' || dir === 'W' ? -24 : -6;
-          ctx.drawImage(petImg, fr[0], fr[1], fr[2], fr[3], px + ox, py + oy, 32, 32);
-        }
-      }
-    }
-    return { CW: CW, CH: CH };
-  }
-
   /* ---------------- Main render ---------------- */
   function renderSK(ctx, engine, viewW, viewH, lang) {
     const Art = root.DL.SKArt;
@@ -781,26 +695,6 @@
 
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-
-    // ---------- Corridor scene replaces the room ----------
-    if (st.corridor && !isHub) {
-      const biome = Data.getBiome(st.biomeIdx);
-      ctx.fillStyle = biome.bg;
-      ctx.fillRect(0, 0, viewW, viewH);
-      const dir = st.corridor.dir;
-      const horiz = dir === 'E' || dir === 'W';
-      const CW = (horiz ? 7 : 4) * TILE;
-      const CH = (horiz ? 4 : 7) * TILE;
-      let cs = Math.min(viewW / CW, viewH / CH);
-      if (cs > 2.2) cs = 2.2;
-      const cox = (viewW - CW * cs) / 2;
-      const coy = (viewH - CH * cs) / 2;
-      ctx.translate(cox, coy);
-      ctx.scale(cs, cs);
-      drawCorridor(ctx, engine, st, lang);
-      ctx.restore();
-      return { ox: cox, oy: coy, scale: cs, boss: null, corridor: true };
-    }
 
     const RW = isHub ? engine.ROOM_W : room.w;
     const RH = isHub ? engine.ROOM_H : room.h;
@@ -830,21 +724,9 @@
     if (!st.cam) st.cam = { x: 0, y: 0, id: null };
     if (tr && st.dungeon && st.dungeon.rooms[tr.fromId] && st.dungeon.rooms[tr.toId]) {
       // حدود الكاميرا: اتحاد كل الغرف المرسومة أثناء المشي (غرفتان أو ثلاث عبر الممر)
-      let rx0, ry0, rx1, ry1;
-      if (tr.rooms) {
-        rx0 = Infinity; ry0 = Infinity; rx1 = -Infinity; ry1 = -Infinity;
-        tr.rooms.forEach(function (rm) {
-          const R = st.dungeon.rooms[rm.id];
-          if (!R) return;
-          rx0 = Math.min(rx0, rm.ox); ry0 = Math.min(ry0, rm.oy);
-          rx1 = Math.max(rx1, rm.ox + R.w); ry1 = Math.max(ry1, rm.oy + R.h);
-        });
-        if (rx0 === Infinity) { rx0 = 0; ry0 = 0; rx1 = RW; ry1 = RH; }
-      } else {
-        const fromR = st.dungeon.rooms[tr.fromId], toR = st.dungeon.rooms[tr.toId];
-        rx0 = Math.min(0, tr.dx); ry0 = Math.min(0, tr.dy);
-        rx1 = Math.max(fromR.w, tr.dx + toR.w); ry1 = Math.max(fromR.h, tr.dy + toR.h);
-      }
+      const fromR = st.dungeon.rooms[tr.fromId], toR = st.dungeon.rooms[tr.toId];
+      const rx0 = Math.min(0, tr.dx), ry0 = Math.min(0, tr.dy);
+      const rx1 = Math.max(fromR.w, tr.dx + toR.w), ry1 = Math.max(fromR.h, tr.dy + toR.h);
       const tc = calcCameraRect(tr.wx, tr.wy, viewW, availH, rx0, ry0, rx1, ry1, scale);
       st.cam.x += (tc.x - st.cam.x) * 0.2;
       st.cam.y += (tc.y - st.cam.y) * 0.2;
@@ -889,22 +771,11 @@
       }
       return bg;
     }
-    const walkRooms = []; // rooms to draw this frame: normally one, two/three during a door walk
-    if (!isHub && tr && st.dungeon) {
-      // مشي متصل عبر ممر: ثلاث غرف (القديمة تتلاشى، الممر كامل، الجديدة تظهر تدريجياً)
-      if (tr.rooms && tr.rooms.every(function (rm) { return st.dungeon.rooms[rm.id]; })) {
-        const prog = Math.min(1, tr.t / tr.dur);
-        function fadeUp(a, b) { return Math.max(0, Math.min(1, (prog - a) / (b - a))); }
-        tr.rooms.forEach(function (rm, i) {
-          let alpha = 1;
-          if (i === 0) alpha = 1 - fadeUp(0.15, 0.65);      // القديمة تختفي تدريجياً بعد الخروج
-          else if (i === tr.rooms.length - 1) alpha = fadeUp(0.35, 0.85); // الجديدة تظهر من الممر
-          walkRooms.push({ r: st.dungeon.rooms[rm.id], ox: rm.ox, oy: rm.oy, alpha: alpha });
-        });
-      } else if (st.dungeon.rooms[tr.fromId] && st.dungeon.rooms[tr.toId]) {
-        walkRooms.push({ r: st.dungeon.rooms[tr.fromId], ox: 0, oy: 0 });
-        walkRooms.push({ r: st.dungeon.rooms[tr.toId], ox: tr.dx, oy: tr.dy });
-      }
+    const walkRooms = []; // rooms to draw this frame: normally one, two during a door slide
+    if (!isHub && tr && st.dungeon && st.dungeon.rooms[tr.fromId] && st.dungeon.rooms[tr.toId]) {
+      // غرفتان فقط أثناء الانزلاق: الحالية والجديدة — أي غرفة غير مجاورة لا تُرسم أصلاً
+      walkRooms.push({ r: st.dungeon.rooms[tr.fromId], ox: 0, oy: 0 });
+      walkRooms.push({ r: st.dungeon.rooms[tr.toId], ox: tr.dx, oy: tr.dy });
       // the player is drawn at the walking world position (the simulation is paused during the walk)
       if (fp) { fp.x = tr.wx; fp.y = tr.wy; }
     } else if (!isHub && room) {
@@ -1041,6 +912,10 @@
     function drawRoomDynamic(r, offX, offY) {
       ctx.save();
       ctx.translate(offX, offY);
+      /* كل غرفة تُقص داخل حدودها — لا سواتر أو زينة أو فخاخ أو أعداء تعبر جدارها إلى جارتها */
+      ctx.beginPath();
+      ctx.rect(0, 0, r.w, r.h);
+      ctx.clip();
       // Animated doors (all four sides): locked bars pulse red, open glows teal
       const doorPulse = 1 + Math.sin(st.tick * 0.18) * 0.12;
       function drawDoorArch(px, py, horiz) {
@@ -1063,27 +938,42 @@
         if (horiz) { ctx.fillRect(px - 5, py + TILE - 2, 5, 2); ctx.fillRect(px + TILE, py + TILE - 2, 5, 2); }
         else { ctx.fillRect(px + TILE - 2, py - 5, 2, 5); ctx.fillRect(px + TILE - 2, py + TILE, 2, 5); }
       }
-      function drawDoor(px, py, isNorthFace) {
-        if (r.locked) {
-          if (isNorthFace) {
-            drawTile(ctx, tilesImg, tileRow, 8, px, py, TILE);
-          } else {
-            drawTile(ctx, tilesImg, tileRow, 4, px, py, TILE);
-            ctx.fillStyle = 'rgba(26, 20, 32, 0.85)';
-            ctx.fillRect(px + 6, py + 6, TILE - 12, TILE - 12);
-            ctx.fillStyle = '#c23b4e';
-            for (let i = 0; i < 3; i++) ctx.fillRect(px + 10 + i * 8, py + 8, 3, TILE - 16);
-          }
+      function drawDoorBars(px, py, isNorthFace) {
+        // باب واحد فقط بين كل غرفتين: قضبان مغلقة بحافة نيون بلون العالم
+        if (isNorthFace) {
+          drawTile(ctx, tilesImg, tileRow, 8, px, py, TILE);
         } else {
-          if (isNorthFace) {
-            drawTile(ctx, tilesImg, tileRow, 9, px, py, TILE);
-          } else {
-            drawTile(ctx, tilesImg, tileRow, 4, px, py, TILE);
-            ctx.fillStyle = 'rgba(14, 17, 32, 0.9)';
-            ctx.fillRect(px + 6, py + 6, TILE - 12, TILE - 12);
-            ctx.fillStyle = 'rgba(46, 160, 168, ' + (0.4 * doorPulse) + ')';
-            ctx.fillRect(px + 8, py + 8, TILE - 16, TILE - 16);
-          }
+          drawTile(ctx, tilesImg, tileRow, 4, px, py, TILE);
+          ctx.fillStyle = 'rgba(26, 20, 32, 0.85)';
+          ctx.fillRect(px + 6, py + 6, TILE - 12, TILE - 12);
+          ctx.fillStyle = '#c23b4e';
+          for (let i = 0; i < 3; i++) ctx.fillRect(px + 10 + i * 8, py + 8, 3, TILE - 16);
+        }
+        const pair = ((root.DL.SKData && root.DL.SKData.getBiome(engine.state.biomeIdx)) || {}).neon || ['#00f7ff', '#ffe600'];
+        ctx.strokeStyle = pair[0];
+        ctx.lineWidth = 2;
+        ctx.strokeRect(px + 1.5, py + 1.5, TILE - 3, TILE - 3);
+      }
+      function drawDoor(px, py, isNorthFace) {
+        const animP = (!r.locked && r.doorOpenT > 0) ? r.doorOpenT / 26 : 0;
+        if (animP > 0) {
+          // حركة الاختفاء القصيرة: القضبان تنزلق إلى الأرضية وتتلاشى
+          ctx.save();
+          ctx.globalAlpha = animP;
+          ctx.translate(0, (1 - animP) * TILE);
+          drawDoorBars(px, py, isNorthFace);
+          ctx.restore();
+          return;
+        }
+        if (r.locked) { drawDoorBars(px, py, isNorthFace); return; }
+        if (isNorthFace) {
+          drawTile(ctx, tilesImg, tileRow, 9, px, py, TILE);
+        } else {
+          drawTile(ctx, tilesImg, tileRow, 4, px, py, TILE);
+          ctx.fillStyle = 'rgba(14, 17, 32, 0.9)';
+          ctx.fillRect(px + 6, py + 6, TILE - 12, TILE - 12);
+          ctx.fillStyle = 'rgba(46, 160, 168, ' + (0.4 * doorPulse) + ')';
+          ctx.fillRect(px + 8, py + 8, TILE - 16, TILE - 16);
         }
       }
       /* باب يُعرض فقط عند ارتباطه بغرفة مجاورة فعلياً (قاعدة: الباب غير المرتبط يُخفى) */
@@ -1126,6 +1016,37 @@
           else { x = tiles[0][0] * TILE; y = minT * TILE; w = TILE; h = (maxT - minT + 1) * TILE; }
           neonRect(ctx, x - 6, y - 6, w + 12, h + 12, pair[0], 2);
           neonRect(ctx, x - 2, y - 2, w + 4, h + 4, pair[1], 1.5);
+        });
+      })();
+
+      /* خط النيون الرابط: رفيع (3px) يعبر فتحة الباب المفتوح ويربط الغرفتين —
+         بنفس لون العالم ونبض بطيء، ولا يمشي عليه اللاعب (ديكور فقط) */
+      (function () {
+        const pair = ((root.DL.SKData && root.DL.SKData.getBiome(engine.state.biomeIdx)) || {}).neon || ['#00f7ff', '#ffe600'];
+        const pulse = 0.5 + 0.5 * Math.sin(st.tick * 0.05);
+        ['N', 'S', 'W', 'E'].forEach(function (dirName) {
+          if (!doorLinked(dirName) || r.locked) return;
+          const tiles = r.doorTiles[dirName] || [];
+          if (!tiles.length) return;
+          const horiz = dirName === 'N' || dirName === 'S';
+          ctx.save();
+          ctx.globalAlpha = 0.45 + 0.5 * pulse;
+          ctx.strokeStyle = pair[0];
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          if (horiz) {
+            const lx = (tiles[0][0] + tiles[tiles.length - 1][0] + 1) * TILE / 2;
+            const ly = tiles[0][1] * TILE + TILE / 2;
+            ctx.moveTo(lx, ly - 20);
+            ctx.lineTo(lx, ly + 20);
+          } else {
+            const ly = (tiles[0][1] + tiles[tiles.length - 1][1] + 1) * TILE / 2;
+            const lx = tiles[0][0] * TILE + TILE / 2;
+            ctx.moveTo(lx - 20, ly);
+            ctx.lineTo(lx + 20, ly);
+          }
+          ctx.stroke();
+          ctx.restore();
         });
       })();
 
@@ -2142,8 +2063,7 @@
       maxSpan = Math.max(maxSpan, Math.abs(r.gx - cur.gx), Math.abs(r.gy - cur.gy));
     });
     const cell = Math.max(11, Math.min(cellHint || 19, Math.floor(Math.min(w, h) / (2 * maxSpan + 1.3))));
-    const mainBox = Math.max(9, Math.round(cell * 0.62));   // مربع الغرفة الرئيسية
-    const corrBox = Math.max(4, Math.round(cell * 0.26));   // معين الممر (أصغر بوضوح — لا تراكب)
+    const mainBox = Math.max(9, Math.round(cell * 0.62));   // مربع الغرفة
 
     function roomColor(r) {
       if (r.id === cur.id) return '#ffd54f';
@@ -2162,28 +2082,35 @@
       }
     }
 
-    // corridors drawn as connecting lines (draw if either end is seen)
-    d.rooms.forEach(function (r) {
-      if (!r.seen || r.type !== 'corridor') return;
-      for (const dirName in r.neighbors) {
-        const nb = d.rooms[r.neighbors[dirName]];
-        if (!nb) continue;
-        const x1 = cx + (r.gx - cur.gx) * cell;
-        const y1 = cy + (r.gy - cur.gy) * cell;
-        ctx.strokeStyle = nb.seen ? 'rgba(157, 176, 196, 0.55)' : 'rgba(157, 176, 196, 0.22)';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        if (nb.seen) {
-          ctx.moveTo(x1, y1);
-          ctx.lineTo(cx + (nb.gx - cur.gx) * cell, cy + (nb.gy - cur.gy) * cell);
-        } else {
-          // half-line toward unseen room (shows exploration direction)
-          ctx.moveTo(x1, y1);
-          ctx.lineTo(x1 + (nb.gx - r.gx) * cell * 0.4, y1 + (nb.gy - r.gy) * cell * 0.4);
-        }
-        ctx.stroke();
-      }
-    });
+    // خطوط الربط بين الغرف المتصالة (زوج واحد لكل خط — لا تكرار)، وتظهر إذا كانت
+    // إحدى الغرفتين مكتشفة؛ نحو غرفة غير مكتشفة يُرسم نصف خط يوحي باتجاه الاستكشاف
+    (function () {
+      const drawnPairs = {};
+      d.rooms.forEach(function (r) {
+        if (!r.seen) return;
+        Object.keys(r.neighbors).forEach(function (dirName) {
+          const nid = r.neighbors[dirName];
+          if (nid === undefined || !d.rooms[nid]) return;
+          const nb = d.rooms[nid];
+          const pk = Math.min(r.id, nid) + '-' + Math.max(r.id, nid);
+          if (drawnPairs[pk]) return;
+          drawnPairs[pk] = 1;
+          const x1 = cx + (r.gx - cur.gx) * cell;
+          const y1 = cy + (r.gy - cur.gy) * cell;
+          ctx.strokeStyle = nb.seen ? 'rgba(157, 176, 196, 0.55)' : 'rgba(157, 176, 196, 0.22)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          if (nb.seen) {
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(cx + (nb.gx - cur.gx) * cell, cy + (nb.gy - cur.gy) * cell);
+          } else {
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x1 + (nb.gx - r.gx) * cell * 0.4, y1 + (nb.gy - r.gy) * cell * 0.4);
+          }
+          ctx.stroke();
+        });
+      });
+    })();
 
     // rooms
     d.rooms.forEach(function (r) {
@@ -2191,35 +2118,23 @@
       const rx = cx + (r.gx - cur.gx) * cell;
       const ry = cy + (r.gy - cur.gy) * cell;
       if (rx < x - cell || rx > x + w + cell || ry < y - cell || ry > y + h + cell) return;
-      const isCorr = r.type === 'corridor';
       const isCur = r.id === cur.id;
-      const sz = isCorr ? corrBox : mainBox;
+      const sz = mainBox;
       ctx.fillStyle = roomColor(r);
-      if (isCorr) {
-        // معين صغير يميز الممر عن الغرف — لا يتراكب مع مربعات الغرف
-        const hs = sz / 2;
+      ctx.fillRect(rx - sz / 2, ry - sz / 2, sz, sz);
+      ctx.strokeStyle = isCur
+        ? 'rgba(255, 255, 255, ' + (0.5 + pulse * 0.5) + ')'
+        : (r.visited ? 'rgba(255, 213, 79, 0.4)' : 'rgba(0, 0, 0, 0.5)');
+      ctx.lineWidth = isCur ? 2 : 1;
+      ctx.strokeRect(rx - sz / 2 - 1, ry - sz / 2 - 1, sz + 2, sz + 2);
+      // غرفة مقفلة (قتال جارٍ أو تحتاج مفتاحاً): نقطة حمراء أسفل المربع
+      if ((r.locked && !r.cleared) || (r.needsKey && !stateHasKey(engine))) {
+        ctx.fillStyle = '#ff3d5a';
         ctx.beginPath();
-        ctx.moveTo(rx, ry - hs);
-        ctx.lineTo(rx + hs, ry);
-        ctx.lineTo(rx, ry + hs);
-        ctx.lineTo(rx - hs, ry);
+        ctx.arc(rx + sz / 2, ry + sz / 2 + 3, 2.4, 0, Math.PI * 2);
         ctx.fill();
-      } else {
-        ctx.fillRect(rx - sz / 2, ry - sz / 2, sz, sz);
-        ctx.strokeStyle = isCur
-          ? 'rgba(255, 255, 255, ' + (0.5 + pulse * 0.5) + ')'
-          : (r.visited ? 'rgba(255, 213, 79, 0.4)' : 'rgba(0, 0, 0, 0.5)');
-        ctx.lineWidth = isCur ? 2 : 1;
-        ctx.strokeRect(rx - sz / 2 - 1, ry - sz / 2 - 1, sz + 2, sz + 2);
-        // غرفة مقفلة (قتال جارٍ أو تحتاج مفتاحاً): نقطة حمراء أسفل المربع
-        if ((r.locked && !r.cleared) || (r.needsKey && !stateHasKey(engine))) {
-          ctx.fillStyle = '#ff3d5a';
-          ctx.beginPath();
-          ctx.arc(rx + sz / 2, ry + sz / 2 + 3, 2.4, 0, Math.PI * 2);
-          ctx.fill();
-        }
       }
-      if (showIcons && !isCorr) {
+      if (showIcons) {
         ctx.font = 'bold ' + Math.max(8, Math.round(cell * 0.48)) + 'px monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#0e1120';

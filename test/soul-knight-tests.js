@@ -92,12 +92,12 @@ ok('Run data: 8 worlds × 5 stages, 45 enemies (5 archetypes), bosses, 12 buffs'
   assert.strictEqual(Data.BUFFS.filter((b) => b.cursed).length, 3, 'cursed buffs exist');
 });
 
-ok('Dungeon generator: 6-9 main rooms + corridors, all reachable, portal/boss farthest', () => {
+ok('Dungeon generator: 6-9 rooms, adjacent links only (no corridors), all reachable, portal/boss farthest', () => {
   for (let i = 0; i < 12; i++) {
     const stage = (i % 4) + 1;
     const d = generateDungeon({ seed: 1000 + i, biomeIdx: i % 3, stageNum: stage, trapKinds: ['spike', 'poison'] });
     // الغرفة السرية مرفق اختياري (ميزة v3.2) — لا تُحتسب ضمن حجم البنية 6-9
-    const mainRooms = d.rooms.filter((r) => r.type !== 'corridor' && r.type !== 'secret');
+    const mainRooms = d.rooms.filter((r) => r.type !== 'secret');
     assert.ok(mainRooms.length >= 6 && mainRooms.length <= 9, 'Main room count ' + mainRooms.length + ' out of 6-9');
     const seen = new Set([d.startId]);
     const q = [d.startId];
@@ -117,7 +117,14 @@ ok('Dungeon generator: 6-9 main rooms + corridors, all reachable, portal/boss fa
     const endRoom = d.rooms[d.endId];
     const maxDepth = Math.max.apply(null, mainRooms.map((r) => r.depth));
     assert.strictEqual(endRoom.depth, maxDepth);
-    assert.ok(d.rooms.some((r) => r.type === 'corridor'), 'corridor rooms expected');
+    /* (v3.7.4) لا ممرات — كل ربط بين غرفتين متجاورتين في الشبكة مباشرة */
+    assert.ok(d.rooms.every((r) => r.type !== 'corridor'), 'no corridor rooms in the new model');
+    d.rooms.forEach((r) => {
+      Object.keys(r.neighbors).forEach((k) => {
+        const nb = d.rooms[r.neighbors[k]];
+        assert.ok(nb && Math.abs(nb.gx - r.gx) + Math.abs(nb.gy - r.gy) === 1, 'link not grid-adjacent');
+      });
+    });
     d.rooms.filter((r) => r.type === 'combat').forEach((r) => {
       assert.ok(r.waves.length >= 1 && r.waves.length <= 3, 'Wave count out of range');
       assert.ok(r.waves[0].length >= 1, 'Wave must contain enemies');
@@ -1456,7 +1463,7 @@ ok('One-time data wipe resets everything', () => {
 
 /* ================= v3.1: dungeon redesign ================= */
 
-ok('Corridor rooms: one continuous walk through the corridor into the next room (Soul Knight)', () => {
+ok('Room slides: walking through the shared-wall door enters the adjacent room (no corridors)', () => {
   const eng = createSKEngine({ seed: 139 });
   eng.startRun('knight', {}, 'cat', 0, 0, null, 4646);
   const d = eng.state.dungeon;
@@ -1466,28 +1473,20 @@ ok('Corridor rooms: one continuous walk through the corridor into the next room 
   assert.ok(lane !== undefined && lane > 0, 'door lane computed');
   const mv = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] }[dir];
   const p = eng.state.player;
-  // walk to the door lane
   if (dir === 'N' || dir === 'S') p.x = lane; else p.y = lane;
-  let sawChained = false, viaIsCorridor = false;
+  let walkFrames = 0;
   for (let i = 0; i < 400; i++) {
     eng.step(Object.assign({}, idle, { moveX: mv[0], moveY: mv[1] }), 0, 0);
-    if (eng.state.transition && eng.state.transition.viaId !== undefined) {
-      sawChained = true;
-      const via = d.rooms[eng.state.transition.viaId];
-      if (via && via.type === 'corridor') viaIsCorridor = true;
-    }
-    if (!eng.state.transition && i > 40 && d.currentId !== start.id) break;
+    if (eng.state.transition) walkFrames++;
+    if (!eng.state.transition && i > 20 && d.currentId !== start.id) break;
   }
-  assert.ok(sawChained && viaIsCorridor, 'the door walk chains through a corridor room');
+  assert.ok(walkFrames > 0, 'the player physically walks through the doorway');
   const far = d.rooms[d.currentId];
-  assert.ok(far.type !== 'corridor' && far.id !== start.id, 'the continuous walk lands in the next real room');
+  assert.ok(far.type !== 'corridor' && far.id !== start.id, 'the slide lands in the adjacent real room');
   const opp = { N: 'S', S: 'N', E: 'W', W: 'E' }[dir];
-  const via = d.rooms[far.neighbors[opp]];
-  assert.ok(via && via.type === 'corridor' && via.neighbors[opp] === start.id, 'the corridor links the start room and the far room');
-  assert.strictEqual(via.visited, true, 'the crossed corridor is marked visited');
-  assert.strictEqual(via.enemies.length, 0, 'no enemies inside corridors');
-  assert.strictEqual(via.traps.length, 0, 'no traps inside corridors');
-  assert.ok(!via.boulder, 'no boulder inside corridors');
+  assert.strictEqual(far.neighbors[opp], start.id, 'the entered room links directly back to the start room');
+  /* الغرفتان متجاورتان في الشبكة ولا يوجد أي ممر بينهما */
+  assert.ok(Math.abs(far.gx - start.gx) + Math.abs(far.gy - start.gy) === 1, 'entered room is grid-adjacent');
 });
 
 ok('Death animation: killed enemies tip over and fade out', () => {
@@ -2030,19 +2029,6 @@ ok('Dungeon hardening: 200 dungeons × 8 worlds — bounds, traps, doors, templa
       d.rooms.forEach(function (r) {
         stats.templateCounts[r.shapeKind] = (stats.templateCounts[r.shapeKind] || 0) + 1;
       });
-      d.rooms.filter((rr) => rr.type === 'corridor').forEach(function (r) {
-        stats.corridorsChecked++;
-        const len = r.shapeKind === 'corridorH' ? r.cols - 2 : r.rows - 2;
-        const wide = r.shapeKind === 'corridorH' ? new Set(r.floor.map((f) => f[1])).size : new Set(r.floor.map((f) => f[0])).size;
-        stats.corridorLenSum += len;
-        stats.corridorLenMin = Math.min(stats.corridorLenMin, len);
-        stats.corridorLenMax = Math.max(stats.corridorLenMax, len);
-        if (len < 4 || len > 8) violation(seed, r, 'corridor-length-out-of-spec', { len: len });
-        if (wide !== 2) violation(seed, r, 'corridor-not-2-wide', { wide: wide });
-        if (r.traps.length > 0) violation(seed, r, 'corridor-has-traps', { n: r.traps.length });
-        if (r.boulder) violation(seed, r, 'corridor-has-boulder', {});
-        if (r.waves.length > 0) violation(seed, r, 'corridor-has-waves', {});
-      });
       mainRooms.forEach(function (r) {
         stats.roomsChecked++; wStats.rooms++;
         const fs2 = floorSetOf(r);
@@ -2101,21 +2087,19 @@ ok('Dungeon hardening: 200 dungeons × 8 worlds — bounds, traps, doors, templa
           }
         }
 
-        /* الاتصال المباشر بين غرفتين رئيسيتين ممنوع إلا السرية — كل تقاطع بممر */
+        /* (v3.7.4) الربط المباشر هو النموذج: كل ربط بين غرفتين متجاورتين بباب واحد */
         for (const dir in r.neighbors) {
           const nb = d.rooms[r.neighbors[dir]];
           if (!nb) continue;
-          if (nb.type !== 'corridor' && nb.type !== 'secret' && r.type !== 'secret' &&
-              r.type !== 'corridor' && nb.id > r.id) {
+          if (nb.id > r.id && Math.abs(nb.gx - r.gx) + Math.abs(nb.gy - r.gy) === 1) {
             stats.directMainLinks++;
-            violation(seed, r, 'direct-main-link', { to: nb.id });
           }
         }
       });
 
       /* لا تتطابق غرفتان متجاورتان في الشكل والاتجاه (حتى عبر الممرات) */
       d.rooms.forEach(function (r) {
-        if (r.type === 'corridor' || r.type === 'secret' || !r.orient) return;
+        if (r.type === 'secret' || !r.orient) return;
         for (const dir in r.neighbors) {
           let other = d.rooms[r.neighbors[dir]];
           if (other && other.type === 'corridor') {
@@ -2189,7 +2173,7 @@ ok('Dungeon hardening: 200 dungeons × 8 worlds — bounds, traps, doors, templa
   }
 
   /* كل قالب من الاثني عشر ظهر (10 قوالب قتالية + مثمن الزعيم + الممران) */
-  const required = ALL_TEMPLATES.concat(['octagon', 'corridorH', 'corridorV']);
+  const required = ALL_TEMPLATES.concat(['octagon']);
   const missing = required.filter(function (k) { return !(stats.templateCounts[k] > 0); });
   assert.strictEqual(missing.length, 0, 'قوالب مفقودة: ' + missing.join(', '));
   assert.strictEqual(stats.orientConflicts, 0, 'جيران متطابقون في الشكل والاتجاه');
@@ -2217,8 +2201,8 @@ ok('Dungeon hardening: 200 dungeons × 8 worlds — bounds, traps, doors, templa
   rep.push('| تعارضات تطابق الجيران | ' + stats.orientConflicts + ' |');
   rep.push('| اتصالات مباشرة بلا ممر | ' + stats.directMainLinks + ' |');
   rep.push('| دانجن المحرك (عينة عالم/دانجن) | ' + stats.engineDungeons + ' |');
-  rep.push('| الممرات المفحوصة | ' + stats.corridorsChecked + ' |');
-  rep.push('| طول الممر (أدنى/متوسط/أقصى) | ' + stats.corridorLenMin + ' / ' + (stats.corridorsChecked ? Math.round(stats.corridorLenSum / stats.corridorsChecked) : 0) + ' / ' + stats.corridorLenMax + ' بلاطة |');
+  rep.push('| أزواج الربط المباشرة (باب مشترك) | ' + stats.directMainLinks + ' |');
+  rep.push('| نموذج الربط | جدار مشترك بلاطة واحدة + باب واحد + خط نيون (v3.7.4) |');
   rep.push('| أعداء فُحص مواضعهم داخل المحرك | ' + stats.engineEnemiesChecked + ' |');
   rep.push('| فحوصات تصادم الجدار للاعب | ' + stats.engineWallChecks + ' |');
   rep.push('| **إجمالي الانتهاكات** | **' + stats.violations.length + '** |');
@@ -2351,9 +2335,8 @@ ok('Door entry: the player appears at the opposite door lane, with a re-entry co
   assert.ok(walkFrames > 0 && walkFrames < 220, 'the player physically walks through the doorway (' + walkFrames + ' frames)');
   assert.ok(entered, 'walking through the door enters the next room');
   const opp = { N: 'S', S: 'N', E: 'W', W: 'E' }[dir];
-  /* المشي المتصل عبر الممر: الغرفة التي نصل إليها تتصل بالبداية عبر الممر نفسه */
-  const via = d.rooms[entered.neighbors[opp]];
-  assert.ok(via && via.type === 'corridor' && via.neighbors[opp] === start.id, 'the walk crossed a corridor linking back to the start room');
+  /* الربط المباشر: الغرفة التي نصل إليها تتصل بالبداية بباب واحد في الجدار المشترك */
+  assert.strictEqual(entered.neighbors[opp], start.id, 'the entered room links directly back to the start room');
   assert.ok(eng.state.doorCd > 0, 're-entry cooldown set');
   assert.strictEqual(eng.state.roomSlide, undefined, 'no camera slide hack — a real door walk is used');
   assert.strictEqual(walkDir, dir, 'the door walk ran in the travelled direction');
@@ -2804,32 +2787,56 @@ ok('No phantom doors: unlinked faces have zero door tiles (300 dungeons)', () =>
   }
 });
 
-ok('Corridors follow the spec: 2 tiles wide, 4-8 tiles long, 1-tile shell', () => {
-  for (let i = 0; i < 100; i++) {
+ok('Shared-wall boundaries: every linked pair shares exactly one wall tile with ONE aligned door (300 maps)', () => {
+  /* نفس هندسة الإزاحة في المحرك: الغرفة الجديدة تُزاح لتشترك مع الجار في بلاطة الجدار */
+  function pairOffset(from, to, dir) {
+    const laneOf = (room, d, fb) => (room.doorLane && room.doorLane[d]) ? room.doorLane[d] : fb;
+    if (dir === 'N') return { dx: laneOf(from, 'N', from.w / 2) - laneOf(to, 'S', to.w / 2), dy: 40 - to.h };
+    if (dir === 'S') return { dx: laneOf(from, 'S', from.w / 2) - laneOf(to, 'N', to.w / 2), dy: from.h - 40 };
+    if (dir === 'W') return { dx: 40 - to.w, dy: laneOf(from, 'W', from.h / 2) - laneOf(to, 'E', to.h / 2) };
+    return { dx: from.w - 40, dy: laneOf(from, 'E', from.h / 2) - laneOf(to, 'W', to.h / 2) };
+  }
+  for (let i = 0; i < 300; i++) {
     const d = generateDungeon({ seed: 79000 + i, biomeIdx: i % 8, stageNum: (i % 5) + 1, trapKinds: ['spike', 'poison'] });
     d.rooms.forEach((r) => {
-      if (r.type !== 'corridor') return;
-      const ys = new Set(r.floor.map((f) => f[1]));
-      const xs = new Set(r.floor.map((f) => f[0]));
-      if (r.shapeKind === 'corridorH') {
-        assert.strictEqual(ys.size, 2, 'corridorH is 2 tiles wide (seed ' + (79000 + i) + ')');
-        const len = xs.size;
-        assert.strictEqual(len, r.cols - 2, 'corridorH spans the full interior length');
-        assert.ok(len >= 4 && len <= 8, 'corridorH length 4-8, got ' + len);
-        assert.strictEqual(r.cols, len + 2, 'corridorH shell is (len+2) cols');
-        assert.strictEqual(r.rows, 5, 'corridorH shell is 5 rows');
-      } else {
-        assert.strictEqual(xs.size, 2, 'corridorV is 2 tiles wide (seed ' + (79000 + i) + ')');
-        const len = ys.size;
-        assert.strictEqual(len, r.rows - 2, 'corridorV spans the full interior length');
-        assert.ok(len >= 4 && len <= 8, 'corridorV length 4-8, got ' + len);
-        assert.strictEqual(r.rows, len + 2, 'corridorV shell is 5x(len+2)');
-        assert.strictEqual(r.cols, 5, 'corridorV shell is 5 cols');
-      }
-      // الممرات ممرات عبور نظيفة: لا فخاخ ولا أعداء ولا صخرة
-      assert.strictEqual(r.traps.length, 0, 'corridor has no traps');
-      assert.ok(!r.boulder, 'corridor has no boulder');
-      assert.strictEqual(r.waves.length, 0, 'corridor has no waves');
+      Object.keys(r.neighbors).forEach((dir) => {
+        const nb = d.rooms[r.neighbors[dir]];
+        if (!nb || r.id > nb.id) return; // زوج واحد لكل اتجاهين
+        const off = pairOffset(r, nb, dir);
+        const horiz = dir === 'E' || dir === 'W';
+        /* تقاطع المساحتين = شريط الجدار المشترك بلاطة واحدة بالضبط — لا تداخل أكبر */
+        const ox0 = Math.max(0, off.dx), ox1 = Math.min(r.w, off.dx + nb.w);
+        const oy0 = Math.max(0, off.dy), oy1 = Math.min(r.h, off.dy + nb.h);
+        const ow = ox1 - ox0, oh = oy1 - oy0;
+        if (horiz) {
+          assert.strictEqual(ow, 40, 'seam is exactly one wall tile wide (seed ' + (79000 + i) + ', ' + dir + ')');
+          assert.ok(oh > 0, 'rooms overlap along the seam');
+        } else {
+          assert.strictEqual(oh, 40, 'seam is exactly one wall tile tall (seed ' + (79000 + i) + ', ' + dir + ')');
+          assert.ok(ow > 0, 'rooms overlap along the seam');
+        }
+        /* باب واحد: بلاطات باب الغرفتين تتطابق في إحداثيات العالم */
+        const opp = { N: 'S', S: 'N', E: 'W', W: 'E' }[dir];
+        const tilesA = r.doorTiles[dir] || [];
+        const tilesB = nb.doorTiles[opp] || [];
+        assert.ok(tilesA.length > 0 && tilesB.length > 0, 'both sides have door tiles (seed ' + (79000 + i) + ')');
+        assert.strictEqual(tilesA.length, 2 && tilesB.length, 2, 'every door is a 2-tile run (seed ' + (79000 + i) + ')');
+        /* A عند الأصل، وB مُزاح بالإزاحة — بلاطات الباب تتطابق في إحداثيات العالم */
+        const worldA = new Set(tilesA.map((t) => horiz ? t[1] * 40 : t[0] * 40));
+        const worldB = new Set(tilesB.map((t) => horiz ? (t[1] * 40 + off.dy) : (t[0] * 40 + off.dx)));
+        let shared = 0;
+        worldA.forEach((v) => { if (worldB.has(v)) shared++; });
+        assert.strictEqual(shared, 2, 'both door runs coincide exactly in world space — ONE door (seed ' + (79000 + i) + ')');
+        /* لا غرفتين تتداخلان أكثر من الجدار: أرضية إحداهما لا تدخل أرضية الأخرى */
+        /* أرضية كل غرفة في إطارها: A عند الأصل وB بالإزاحة — لا بلاطة أرضية مشتركة */
+        const fsA = new Set(r.floor.map((f) => (f[0] * 40) + ',' + (f[1] * 40)));
+        let floorClash = 0;
+        nb.floor.forEach((f) => {
+          const wx = f[0] * 40 + off.dx, wy = f[1] * 40 + off.dy;
+          if (fsA.has(wx + ',' + wy)) floorClash++;
+        });
+        assert.strictEqual(floorClash, 0, 'floor tiles of the two rooms never coincide (seed ' + (79000 + i) + ')');
+      });
     });
   }
 });
