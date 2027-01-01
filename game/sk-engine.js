@@ -3399,9 +3399,16 @@
         else hit = Math.abs(p.y - lane) < half && p.x > room.w - edge;
         if (!hit) continue;
         if (state.transition) return;
-        // locked doors need a key
+        // locked doors need a key — بما في ذلك الغرفة عبر الممر (لا يعبر المشي البوابة المقفلة)
         const next = state.dungeon.rooms[room.neighbors[dir]];
-        if (next && next.needsKey && !state.hasKey) {
+        let gated = next && next.needsKey && !state.hasKey;
+        if (!gated && next && next.type === 'corridor') {
+          for (const dn in next.neighbors) {
+            const fn = state.dungeon.rooms[next.neighbors[dn]];
+            if (fn && next.neighbors[dn] !== room.id && fn.needsKey && !state.hasKey) { gated = true; break; }
+          }
+        }
+        if (gated) {
           if (state.tick % 40 === 0) spawnText(p.x, p.y - 34, '🔒 ' + tr('needKey', 'تحتاج مفتاحاً!'), '#ffd54f', 1.0);
           if (dir === 'N') p.y = Math.max(p.y, TILE + p.r + 4);
           else if (dir === 'S') p.y = Math.min(p.y, room.h - TILE - p.r - 4);
@@ -3440,6 +3447,48 @@
       const to = state.dungeon.rooms[toId];
       if (!to) return;
       const p = state.player;
+
+      /* مشي الممر المتصل (Soul Knight): عبور الغرفة ← الممر كاملاً ← الغرفة التالية في
+         مشي واحد متصل بلا قفزة. ثلاث غرف تُرسم معاً أثناء الانزلاق فقط، القديمة تتلاشى
+         تدريجياً والجديدة تظهر من الممر. الارتباط المباشر (غرفة سرية) يبقى بمشي غرفتين. */
+      if (to.type === 'corridor') {
+        let farId = null;
+        for (const dn in to.neighbors) {
+          const nid = to.neighbors[dn];
+          if (nid !== undefined && nid !== from.id && state.dungeon.rooms[nid]) { farId = nid; break; }
+        }
+        const far = farId !== null ? state.dungeon.rooms[farId] : null;
+        if (far) {
+          const geo1 = transitionGeometry(from, to, dir);
+          const geo2 = transitionGeometry(to, far, dir);
+          const cox = geo1.dx, coy = geo1.dy;
+          const box = cox + geo2.dx, boy = coy + geo2.dy;
+          const ep = entryPointIn(far, dir);
+          const entry = safeEntryPos(far, ep.x, ep.y);
+          const ex = entry.x + box, ey = entry.y + boy;
+          const spd = Math.max(2.4, Math.min(7, Math.hypot(p.vx, p.vy)));
+          const dist = Math.hypot(ex - p.x, ey - p.y);
+          state.transition = {
+            fromId: from.id, toId: far.id, viaId: to.id, dir: dir,
+            dx: geo1.dx, dy: geo1.dy,
+            rooms: [
+              { id: from.id, ox: 0, oy: 0 },
+              { id: to.id, ox: cox, oy: coy },
+              { id: far.id, ox: box, oy: boy }
+            ],
+            sx: p.x, sy: p.y, ex: ex, ey: ey, entryX: entry.x, entryY: entry.y,
+            t: 0, dur: Math.max(20, Math.round(dist / spd)), wx: p.x, wy: p.y, chained: true
+          };
+          bulletPool.releaseAll();
+          state.hazards = []; state.rings = []; state.bombs = []; state.slashes = [];
+          state.minions = []; state.turrets = [];
+          p.vx = 0; p.vy = 0;
+          if (dir === 'E') p.facing = 1; else if (dir === 'W') p.facing = -1;
+          if (state.pet) { state.pet.x = p.x - 28 * p.facing; state.pet.y = p.y + 8; }
+          return;
+        }
+      }
+
       const geo = transitionGeometry(from, to, dir);
       const ep = entryPointIn(to, dir);
       const entry = safeEntryPos(to, ep.x, ep.y);
@@ -3476,6 +3525,8 @@
       }
       if (tr.t >= tr.dur) {
         const toId = tr.toId;
+        /* الممر زُار: يظهر كـ visited على الخريطة المصغرة ويبقى بحالته عند العودة */
+        if (tr.viaId !== undefined && state.dungeon.rooms[tr.viaId]) state.dungeon.rooms[tr.viaId].visited = true;
         state.transition = null;
         loadRoom(toId, tr.dir);
         p.x = tr.entryX; p.y = tr.entryY;

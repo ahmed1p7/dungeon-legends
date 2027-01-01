@@ -829,9 +829,22 @@
     const tr = st.transition;
     if (!st.cam) st.cam = { x: 0, y: 0, id: null };
     if (tr && st.dungeon && st.dungeon.rooms[tr.fromId] && st.dungeon.rooms[tr.toId]) {
-      const fromR = st.dungeon.rooms[tr.fromId], toR = st.dungeon.rooms[tr.toId];
-      const rx0 = Math.min(0, tr.dx), ry0 = Math.min(0, tr.dy);
-      const rx1 = Math.max(fromR.w, tr.dx + toR.w), ry1 = Math.max(fromR.h, tr.dy + toR.h);
+      // حدود الكاميرا: اتحاد كل الغرف المرسومة أثناء المشي (غرفتان أو ثلاث عبر الممر)
+      let rx0, ry0, rx1, ry1;
+      if (tr.rooms) {
+        rx0 = Infinity; ry0 = Infinity; rx1 = -Infinity; ry1 = -Infinity;
+        tr.rooms.forEach(function (rm) {
+          const R = st.dungeon.rooms[rm.id];
+          if (!R) return;
+          rx0 = Math.min(rx0, rm.ox); ry0 = Math.min(ry0, rm.oy);
+          rx1 = Math.max(rx1, rm.ox + R.w); ry1 = Math.max(ry1, rm.oy + R.h);
+        });
+        if (rx0 === Infinity) { rx0 = 0; ry0 = 0; rx1 = RW; ry1 = RH; }
+      } else {
+        const fromR = st.dungeon.rooms[tr.fromId], toR = st.dungeon.rooms[tr.toId];
+        rx0 = Math.min(0, tr.dx); ry0 = Math.min(0, tr.dy);
+        rx1 = Math.max(fromR.w, tr.dx + toR.w); ry1 = Math.max(fromR.h, tr.dy + toR.h);
+      }
       const tc = calcCameraRect(tr.wx, tr.wy, viewW, availH, rx0, ry0, rx1, ry1, scale);
       st.cam.x += (tc.x - st.cam.x) * 0.2;
       st.cam.y += (tc.y - st.cam.y) * 0.2;
@@ -876,18 +889,37 @@
       }
       return bg;
     }
-    const walkRooms = []; // rooms to draw this frame: normally one, two during a door walk
-    if (!isHub && tr && st.dungeon && st.dungeon.rooms[tr.fromId] && st.dungeon.rooms[tr.toId]) {
-      walkRooms.push({ r: st.dungeon.rooms[tr.fromId], ox: 0, oy: 0 });
-      walkRooms.push({ r: st.dungeon.rooms[tr.toId], ox: tr.dx, oy: tr.dy });
+    const walkRooms = []; // rooms to draw this frame: normally one, two/three during a door walk
+    if (!isHub && tr && st.dungeon) {
+      // مشي متصل عبر ممر: ثلاث غرف (القديمة تتلاشى، الممر كامل، الجديدة تظهر تدريجياً)
+      if (tr.rooms && tr.rooms.every(function (rm) { return st.dungeon.rooms[rm.id]; })) {
+        const prog = Math.min(1, tr.t / tr.dur);
+        function fadeUp(a, b) { return Math.max(0, Math.min(1, (prog - a) / (b - a))); }
+        tr.rooms.forEach(function (rm, i) {
+          let alpha = 1;
+          if (i === 0) alpha = 1 - fadeUp(0.15, 0.65);      // القديمة تختفي تدريجياً بعد الخروج
+          else if (i === tr.rooms.length - 1) alpha = fadeUp(0.35, 0.85); // الجديدة تظهر من الممر
+          walkRooms.push({ r: st.dungeon.rooms[rm.id], ox: rm.ox, oy: rm.oy, alpha: alpha });
+        });
+      } else if (st.dungeon.rooms[tr.fromId] && st.dungeon.rooms[tr.toId]) {
+        walkRooms.push({ r: st.dungeon.rooms[tr.fromId], ox: 0, oy: 0 });
+        walkRooms.push({ r: st.dungeon.rooms[tr.toId], ox: tr.dx, oy: tr.dy });
+      }
       // the player is drawn at the walking world position (the simulation is paused during the walk)
       if (fp) { fp.x = tr.wx; fp.y = tr.wy; }
     } else if (!isHub && room) {
       walkRooms.push({ r: room, ox: 0, oy: 0 });
     }
     if (walkRooms.length > 0) {
-      const bg = roomBg(walkRooms[0].r);
-      if (bg) ctx.drawImage(bg, 0, 0);
+      // خلفيات كل الغرف المرسومة (القديمة تُرسم أول الخروج وتتلاشى مع حركة اللاعب)
+      walkRooms.forEach(function (wr) {
+        const bg = roomBg(wr.r);
+        if (bg) {
+          ctx.globalAlpha = wr.alpha !== undefined ? wr.alpha : 1;
+          ctx.drawImage(bg, wr.ox, wr.oy);
+          ctx.globalAlpha = 1;
+        }
+      });
 
       // ---- dynamic Geometry Dash decor (decor only, never blocks): twinkling stars + equalizer bars ----
       if (!room._stars) {
@@ -899,9 +931,10 @@
         }
       }
       const nPair = (biome.neon) || ['#00f7ff', '#ffe600'];
+      const leadAlpha = walkRooms[0].alpha !== undefined ? walkRooms[0].alpha : 1;
       for (let i = 0; !st.lowFx && i < room._stars.length; i++) {
         const stt = room._stars[i];
-        ctx.globalAlpha = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(st.tick * 0.09 + i * 1.7));
+        ctx.globalAlpha = (0.25 + 0.35 * (0.5 + 0.5 * Math.sin(st.tick * 0.09 + i * 1.7))) * leadAlpha;
         ctx.fillStyle = i % 3 === 0 ? nPair[1] : nPair[0];
         ctx.fillRect(stt.x, stt.y, 2, 2);
       }
@@ -912,7 +945,7 @@
         const tx = Math.floor(x / TILE);
         if (!wallAtCached(room, tx, 0) || !floorOrDoorCached(room, tx, 1)) continue;
         const bh = 3 + 8 * (0.5 + 0.5 * Math.sin(st.tick * 0.16 + x * 0.11));
-        ctx.globalAlpha = 0.55;
+        ctx.globalAlpha = 0.55 * leadAlpha;
         ctx.fillStyle = (Math.floor(x / 12) % 2) ? nPair[0] : nPair[1];
         ctx.fillRect(x, eqY - bh, 5, bh);
       }
@@ -1481,7 +1514,11 @@
       });
       ctx.restore();
     }
-    walkRooms.forEach(function (wr) { drawRoomDynamic(wr.r, wr.ox, wr.oy); });
+    walkRooms.forEach(function (wr) {
+      ctx.globalAlpha = wr.alpha !== undefined ? wr.alpha : 1;
+      drawRoomDynamic(wr.r, wr.ox, wr.oy);
+      ctx.globalAlpha = 1;
+    });
 
     // Hazards: red ground telegraphs (warning circle → effect). drop = a rock/bomb falls onto the circle
     st.hazards.forEach(function (h) {

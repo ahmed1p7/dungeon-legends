@@ -118,9 +118,12 @@
     return { doorTiles: doorTiles, doorLane: doorLane };
   }
 
-  /* Build floor mask + water + high ring for a template */
-  function buildShape(kind) {
-    const def = SHAPES[kind] || SHAPES.square;
+  /* Build floor mask + water + high ring for a template.
+     corridorLen: ممرات بطول مختار (4–8 بلاطات) — القشرة = الطول + جدار بلاطة لكل طرف */
+  function buildShape(kind, corridorLen) {
+    let def = SHAPES[kind] || SHAPES.square;
+    if (kind === 'corridorH' && corridorLen) def = { cols: corridorLen + 2, rows: 5 };
+    if (kind === 'corridorV' && corridorLen) def = { cols: 5, rows: corridorLen + 2 };
     const cols = def.cols, rows = def.rows;
     const cMid = Math.floor(cols / 2);
     const rMid = Math.floor(rows / 2);
@@ -237,8 +240,8 @@
     const grid = new Map();
     const list = [];
 
-    function makeRoom(shapeKind, extra) {
-      const shape = buildShape(shapeKind);
+    function makeRoom(shapeKind, extra, corridorLen) {
+      const shape = buildShape(shapeKind, corridorLen);
       const r = {
         id: list.length,
         gx: 0, gy: 0,
@@ -348,9 +351,9 @@
       delete a.neighbors[dir.name];
       b.doors[dir.opp] = false;
       delete b.neighbors[dir.opp];
-      // غرفة الممر بينهما: اتجاه a يشير إلى b
+      // غرفة الممر بينهما: اتجاه a يشير إلى b — طول الممر 4–8 بلاطات (ثابت لكل ممر)
       const horiz = dir.name === 'E' || dir.name === 'W';
-      const c = makeRoom(horiz ? 'corridorH' : 'corridorV');
+      const c = makeRoom(horiz ? 'corridorH' : 'corridorV', null, rng.int(4, 8));
       c.type = 'corridor';
       c.gx = (a.gx + b.gx) / 2;
       c.gy = (a.gy + b.gy) / 2;
@@ -651,43 +654,32 @@
       return targets.every(function (t) { return seen.has(t); });
     }
 
-    /* ---------- 7. trap corridor: one passage becomes the gauntlet ---------- */
+    /* ---------- 7. غرفة الخطرة: عدة الفخاخ الكاملة داخل غرفة قتال ملاصقة لممر —
+       الممرات نفسها بلا أي فخاخ (الممر ممر عبور آمن دائماً) ولا تسد الفخاخ مداخل/مخارج الغرفة ---------- */
     const trapCorr = corridors.length > 0 ? corridors[prng.int(0, corridors.length - 1)] : null;
     if (trapCorr && stageNum >= 2) {
-      trapCorr.trapCorridor = true;
-      const horiz = trapCorr.shapeKind === 'corridorH';
-      const midTy = Math.floor(trapCorr.rows / 2);
-      const midTx = Math.floor(trapCorr.cols / 2);
-      // spikes across the middle (safe rows above/below — مسار آمن بعرض بلاطة دائماً)
-      const spikeCount = horiz ? 2 : 2;
-      for (let i = 0; i < spikeCount; i++) {
-        const t = horiz
-          ? { tx: 3 + i * 2, ty: midTy }
-          : { tx: midTx, ty: 3 + i * 2 };
-        if (floorAt(trapCorr, t.tx, t.ty)) trapCorr.traps.push({ tx: t.tx, ty: t.ty, kind: 'spike', phase: prng.int(0, 40) });
+      const hostDirs = Object.keys(trapCorr.neighbors).filter(function (d) { return trapCorr.neighbors[d] !== undefined; });
+      const host = hostDirs.length > 0 ? list[trapCorr.neighbors[hostDirs[prng.int(0, hostDirs.length - 1)]]] : null;
+      if (host && host.type === 'combat') {
+        host.dangerRoom = true;
+        const horiz = host.w >= host.h;
+        const railLane = horiz ? Math.max(2, Math.floor(host.rows / 2) - 2) : Math.max(2, Math.floor(host.cols / 2) - 2);
+        if (horiz) {
+          host.traps.push({ kind: 'saw', ty: railLane, x1: TILE * 1.5, x2: host.w - TILE * 1.5, x: host.w / 2, vx: 2.0, r: 15 });
+          host.boulder = { x: TILE, y: railLane * TILE + TILE / 2, vx: 2.2, r: 14 };
+          host.traps.push({ kind: 'arrowWall', ty: railLane, side: 'W', phase: 0, cycle: 150 });
+        } else {
+          host.traps.push({ kind: 'saw', tx: railLane, y1: TILE * 1.5, y2: host.h - TILE * 1.5, y: host.h / 2, vy: 2.0, r: 15, vertical: true });
+          host.boulder = { x: railLane * TILE + TILE / 2, y: TILE, vy: 2.2, r: 14, vertical: true };
+          host.traps.push({ kind: 'arrowWall', tx: railLane, side: 'N', phase: 0, cycle: 150, vertical: true });
+        }
+        // شوك قرب مركز الغرفة عبر قواعد الفخاخ (بعيد عن الأبواب والممرات)
+        placeTrapGroup(host, ['spike']);
+        // زر أرضي يوقف كل فخاخ الغرفة
+        const spot = safeFloorSpot(host);
+        if (spot) host.trapButton = { tx: spot[0], ty: spot[1], pressed: false };
+        host.trapsDisabled = false;
       }
-      // saw on a rail along the middle line
-      if (horiz) {
-        trapCorr.traps.push({ kind: 'saw', ty: midTy, x1: TILE * 1.5, x2: trapCorr.w - TILE * 1.5, x: trapCorr.w / 2, vx: 2.0, r: 15 });
-      } else {
-        trapCorr.traps.push({ kind: 'saw', tx: midTx, y1: TILE * 1.5, y2: trapCorr.h - TILE * 1.5, y: trapCorr.h / 2, vy: 2.0, r: 15, vertical: true });
-      }
-      // arrow wall fires across the corridor
-      if (horiz) {
-        trapCorr.traps.push({ kind: 'arrowWall', ty: midTy, side: 'W', phase: 0, cycle: 150 });
-      } else {
-        trapCorr.traps.push({ kind: 'arrowWall', tx: midTx, side: 'N', phase: 0, cycle: 150, vertical: true });
-      }
-      // rolling boulder
-      if (horiz) {
-        trapCorr.boulder = { x: TILE, y: midTy * TILE + TILE / 2, vx: 2.2, r: 14 };
-      } else {
-        trapCorr.boulder = { x: midTx * TILE + TILE / 2, y: TILE, vy: 2.2, r: 14, vertical: true };
-      }
-      // زر أرضي عند المدخل يوقف كل الفخاخ
-      const entry = faceFloorTile(trapCorr);
-      if (entry) trapCorr.trapButton = { tx: entry[0], ty: entry[1], pressed: false };
-      trapCorr.trapsDisabled = false;
     }
 
     /* ---------- 8. floor traps: مجموعات مرتبة بقواعد موقع صارمة ---------- */
