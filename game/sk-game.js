@@ -660,15 +660,35 @@
     SKUI.toast(tr('resumed', 'Run resumed!'));
   }
 
-  /* Button layout editor: drag action buttons + size scale, persisted */
+  /* Button layout editor: drag action buttons + size scale, persisted.
+     الإزاحات مقيدة دائماً بمجال آمن حول العنقود السفلي الأيمن — لا زر يطير إلى
+     منتصف الشاشة أو يتراكب مع الخريطة المصغرة مهما كانت القيم المحفوظة قديماً. */
   let layoutEditing = false;
+
+  /* مجال الإزاحة الآمن (px) نسبةً إلى موضع الزر الطبيعي داخل حاوية .sk-hud-br */
+  const LAYOUT_LIMIT = { minX: -150, maxX: 40, minY: -80, maxY: 40 };
+
+  function clampLayoutOffset(dx, dy) {
+    return [
+      Math.max(LAYOUT_LIMIT.minX, Math.min(LAYOUT_LIMIT.maxX, Math.round(dx || 0))),
+      Math.max(LAYOUT_LIMIT.minY, Math.min(LAYOUT_LIMIT.maxY, Math.round(dy || 0)))
+    ];
+  }
 
   function applyButtonLayout() {
     const L = Save.data.uiLayout || { scale: 1, buttons: {} };
     ['fire', 'skill', 'dash', 'swap', 'interact'].forEach(function (id) {
       const el = $('sk-btn-' + id);
       if (!el) return;
-      const b = (L.buttons && L.buttons[id]) || [0, 0];
+      let b = (L.buttons && L.buttons[id]) || [0, 0];
+      const c = clampLayoutOffset(b[0], b[1]);
+      if (b[0] !== c[0] || b[1] !== c[1]) {
+        // قيمة محفوظة خارج المجال (لمس عرضي في وضع التخصيص أو بقايا إصدار قديم) — تُصحَّح فوراً
+        if (!Save.data.uiLayout.buttons) Save.data.uiLayout.buttons = {};
+        Save.data.uiLayout.buttons[id] = c;
+        Save.save();
+        b = c;
+      }
       el.style.transform = 'translate(' + b[0] + 'px,' + b[1] + 'px) scale(' + (L.scale || 1) + ')';
     });
   }
@@ -692,15 +712,15 @@
       };
       el.onpointermove = function (e) {
         if (!layoutEditing || !el.hasPointerCapture || !el.hasPointerCapture(e.pointerId)) return;
-        const dx = bx + (e.clientX - sx);
-        const dy = by + (e.clientY - sy);
-        el.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(' + (Save.data.uiLayout.scale || 1) + ')';
-        el._dx = dx; el._dy = dy;
+        const c = clampLayoutOffset(bx + (e.clientX - sx), by + (e.clientY - sy));
+        el.style.transform = 'translate(' + c[0] + 'px,' + c[1] + 'px) scale(' + (Save.data.uiLayout.scale || 1) + ')';
+        el._dx = c[0]; el._dy = c[1];
       };
       el.onpointerup = function () {
         if (!layoutEditing) return;
         if (!Save.data.uiLayout.buttons) Save.data.uiLayout.buttons = {};
-        Save.data.uiLayout.buttons[id] = [el._dx || bx, el._dy || by];
+        const c = clampLayoutOffset(el._dx !== undefined ? el._dx : bx, el._dy !== undefined ? el._dy : by);
+        Save.data.uiLayout.buttons[id] = c;
         Save.save();
       };
     });

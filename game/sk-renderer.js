@@ -2088,7 +2088,7 @@
     return { ox: ox, oy: oy, scale: scale, boss: activeBoss };
   }
 
-  function drawMapContent(ctx, engine, x, y, w, h, cell, showIcons) {
+  function drawMapContent(ctx, engine, x, y, w, h, cellHint, showIcons) {
     const d = engine.state.dungeon;
     if (!d || !d.rooms || !d.rooms[d.currentId]) return;
     const cur = d.rooms[d.currentId];
@@ -2096,6 +2096,17 @@
     const cx = x + w / 2;
     const cy = y + h / 2;
     const pulse = 0.5 + Math.sin(Date.now() / 240) * 0.5;
+
+    /* مسافة خلية ديناميكية: أقصى امتداد للغرف المكتشفة من الغرفة الحالية يحدد الخلية
+       بحيث تظهر كل الغرف دائماً داخل الإطار بتباعد متناسب وواضح (لا عقد متراكبة) */
+    let maxSpan = 2;
+    d.rooms.forEach(function (r) {
+      if (!r.seen) return;
+      maxSpan = Math.max(maxSpan, Math.abs(r.gx - cur.gx), Math.abs(r.gy - cur.gy));
+    });
+    const cell = Math.max(11, Math.min(cellHint || 19, Math.floor(Math.min(w, h) / (2 * maxSpan + 1.3))));
+    const mainBox = Math.max(9, Math.round(cell * 0.62));   // مربع الغرفة الرئيسية
+    const corrBox = Math.max(4, Math.round(cell * 0.26));   // معين الممر (أصغر بوضوح — لا تراكب)
 
     function roomColor(r) {
       if (r.id === cur.id) return '#ffd54f';
@@ -2145,18 +2156,34 @@
       if (rx < x - cell || rx > x + w + cell || ry < y - cell || ry > y + h + cell) return;
       const isCorr = r.type === 'corridor';
       const isCur = r.id === cur.id;
-      const sz = isCorr ? 6 : 14;
+      const sz = isCorr ? corrBox : mainBox;
       ctx.fillStyle = roomColor(r);
-      ctx.fillRect(rx - sz / 2, ry - sz / 2, sz, sz);
-      if (!isCorr) {
+      if (isCorr) {
+        // معين صغير يميز الممر عن الغرف — لا يتراكب مع مربعات الغرف
+        const hs = sz / 2;
+        ctx.beginPath();
+        ctx.moveTo(rx, ry - hs);
+        ctx.lineTo(rx + hs, ry);
+        ctx.lineTo(rx, ry + hs);
+        ctx.lineTo(rx - hs, ry);
+        ctx.fill();
+      } else {
+        ctx.fillRect(rx - sz / 2, ry - sz / 2, sz, sz);
         ctx.strokeStyle = isCur
           ? 'rgba(255, 255, 255, ' + (0.5 + pulse * 0.5) + ')'
           : (r.visited ? 'rgba(255, 213, 79, 0.4)' : 'rgba(0, 0, 0, 0.5)');
         ctx.lineWidth = isCur ? 2 : 1;
         ctx.strokeRect(rx - sz / 2 - 1, ry - sz / 2 - 1, sz + 2, sz + 2);
+        // غرفة مقفلة (قتال جارٍ أو تحتاج مفتاحاً): نقطة حمراء أسفل المربع
+        if ((r.locked && !r.cleared) || (r.needsKey && !stateHasKey(engine))) {
+          ctx.fillStyle = '#ff3d5a';
+          ctx.beginPath();
+          ctx.arc(rx + sz / 2, ry + sz / 2 + 3, 2.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       if (showIcons && !isCorr) {
-        ctx.font = 'bold ' + Math.max(8, cell * 0.5) + 'px monospace';
+        ctx.font = 'bold ' + Math.max(8, Math.round(cell * 0.48)) + 'px monospace';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#0e1120';
         let icon = '';
@@ -2191,6 +2218,11 @@
     ctx.beginPath();
     ctx.arc(cx, cy, 5.5 + pulse * 1.2, 0, Math.PI * 2);
     ctx.stroke();
+    return cell; // الخلية الفعلية المستخدمة (لاختبارات ومستهلكين يريدون القياس)
+  }
+
+  function stateHasKey(engine) {
+    return !!(engine.state && engine.state.hasKey);
   }
 
   function renderMinimap(ctx, engine, x, y, w, h) {
@@ -2202,11 +2234,9 @@
     ctx.lineWidth = 2;
     ctx.fillRect(x, y, w, h);
     ctx.strokeRect(x, y, w, h);
-    drawMapContent(ctx, engine, x + 2, y + 2, w - 4, h - 4, 15, true);
-    ctx.fillStyle = 'rgba(255, 213, 79, 0.5)';
-    ctx.font = '8px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('TAP', x + w / 2, y + h - 4);
+    /* الخلية تتوسع تلقائياً مع حجم الإطار (الخريطة المكبرة تستفيد من كامل مساحتها) */
+    const hint = Math.max(19, Math.floor(Math.min(w, h) / 6));
+    drawMapContent(ctx, engine, x + 2, y + 2, w - 4, h - 4, hint, true);
     ctx.restore();
   }
 

@@ -965,10 +965,15 @@ ok('Coin thief: steals coins then flees; killing drops double', () => {
 
 ok('Mimic chest ambushes the player from stage 2+', () => {
   const eng = createSKEngine({ seed: 99 });
-  eng.startRun('knight', {}, 'cat', 0, 0, null, 2626);
-  eng.enterStage(0, 2);
+  /* بذرة بغرفة كنز مضمونة في المرحلة 2 (تدفق التوليد يتغير مع تحديثات المولد) */
+  let treasure = null;
+  for (let s = 2626; s < 2700 && !treasure; s++) {
+    eng.startRun('knight', {}, 'cat', 0, 0, null, s);
+    eng.enterStage(0, 2);
+    treasure = eng.state.dungeon.rooms.find((r) => r.type === 'treasure');
+  }
+  assert.ok(treasure, 'a treasure room exists within the seed scan');
   const d = eng.state.dungeon;
-  const treasure = d.rooms.find((r) => r.type === 'treasure');
   eng.loadRoom(treasure.id, null);
   const chest = treasure.chests[0];
   if (!chest.mimic) chest.mimic = true; // force for the test
@@ -2347,9 +2352,9 @@ ok('Minimap: the boss room is drawn with a skull icon', () => {
   eng.startRun('knight', {}, 'cat', 0, 0, null);
   eng.enterStage(0, 5);
   eng.loadRoom(eng.state.dungeon.bossId, null); // enter the boss room so it is on the map
-  Renderer.drawMapContent(fakeCtx, eng, 0, 0, 128, 96, 15, true);
+  const usedCell = Renderer.drawMapContent(fakeCtx, eng, 0, 0, 128, 96, 15, true);
   // skull = round head (arc) + jaw rect + two eye rects at the current room position
-  const k = Math.max(2, 15 * 0.16);
+  const k = Math.max(2, usedCell * 0.16);
   const jaw = calls.filter((c) => Math.abs(c[2] - k * 2) < 0.6 && Math.abs(c[3] - k * 1.1) < 0.6);
   assert.ok(jaw.length >= 1, 'skull jaw drawn');
   const eyes = calls.filter((c) => Math.abs(c[2] - k * 0.7) < 0.3 && Math.abs(c[3] - k * 0.7) < 0.3);
@@ -2590,7 +2595,14 @@ ok('Spawn validation: the 1-1 spawn and every door entry are on safe floor (200 
   function tileOk(room, x, y) {
     const fs = new Set(room.floor.map((f) => f[0] + ',' + f[1]));
     const tx = Math.floor(x / 40), ty = Math.floor(y / 40);
-    return fs.has(tx + ',' + ty) && fs.has((tx + 1) + ',' + ty) && fs.has((tx - 1) + ',' + ty) && fs.has(tx + ',' + (ty + 1)) && fs.has(tx + ',' + (ty - 1));
+    if (!fs.has(tx + ',' + ty)) return false;
+    /* الممرات بعرض بلاطتين (وفق المواصفة): يكفي أن بلاطة الدخول أرضية ومربوطة بمحور الممر */
+    if (room.type === 'corridor') {
+      const horiz = room.shapeKind === 'corridorH';
+      return fs.has(horiz ? (tx - 1) + ',' + ty : tx + ',' + (ty - 1)) &&
+             fs.has(horiz ? (tx + 1) + ',' + ty : tx + ',' + (ty + 1));
+    }
+    return fs.has((tx + 1) + ',' + ty) && fs.has((tx - 1) + ',' + ty) && fs.has(tx + ',' + (ty + 1)) && fs.has(tx + ',' + (ty - 1));
   }
   for (let i = 0; i < 200; i++) {
     const eng = createSKEngine({ seed: 9000 + i });
@@ -2741,4 +2753,80 @@ ok('Trench Leviathan and Dune Sovereign: 3 phases each and their signature attac
   }
   assert.ok(bolts >= 3, 'sandstorm fan fired');
   assert.ok(duneRing, 'quake ring used');
+});
+
+/* ================= v3.7.2: map audit — grid uniqueness, no phantom doors, 2-wide corridors, validator ================= */
+
+console.log('\n[v3.7.2] Map audit & fixes');
+
+ok('Grid cells unique: no two main rooms share gx/gy (300 dungeons)', () => {
+  for (let i = 0; i < 300; i++) {
+    const d = generateDungeon({ seed: 77000 + i, biomeIdx: i % 8, stageNum: (i % 5) + 1, trapKinds: ['spike', 'poison'] });
+    const seen = new Set();
+    d.rooms.forEach((r) => {
+      if (r.type === 'corridor') return; // الممرات بين الخلايا بإحداثيات كسورية مقصودة
+      const k = r.gx + ',' + r.gy;
+      assert.ok(!seen.has(k), 'two rooms share cell ' + k + ' (seed ' + (77000 + i) + ')');
+      seen.add(k);
+    });
+  }
+});
+
+ok('No phantom doors: unlinked faces have zero door tiles (300 dungeons)', () => {
+  for (let i = 0; i < 300; i++) {
+    const d = generateDungeon({ seed: 78000 + i, biomeIdx: i % 8, stageNum: (i % 5) + 1, trapKinds: ['spike', 'poison'] });
+    d.rooms.forEach((r) => {
+      ['N', 'S', 'E', 'W'].forEach((dir) => {
+        const linked = r.doors[dir] && r.neighbors[dir] !== undefined;
+        if (!linked) assert.strictEqual((r.doorTiles[dir] || []).length, 0, 'phantom door tiles on #' + r.id + '-' + dir + ' (seed ' + (78000 + i) + ')');
+        else assert.ok((r.doorTiles[dir] || []).length > 0, 'linked door without tiles on #' + r.id + '-' + dir);
+      });
+    });
+  }
+});
+
+ok('Corridors follow the spec: 2 tiles wide, 4 tiles long, 1-tile shell', () => {
+  for (let i = 0; i < 100; i++) {
+    const d = generateDungeon({ seed: 79000 + i, biomeIdx: i % 8, stageNum: (i % 5) + 1, trapKinds: ['spike', 'poison'] });
+    d.rooms.forEach((r) => {
+      if (r.type !== 'corridor') return;
+      const ys = new Set(r.floor.map((f) => f[1]));
+      const xs = new Set(r.floor.map((f) => f[0]));
+      if (r.shapeKind === 'corridorH') {
+        assert.strictEqual(ys.size, 2, 'corridorH is 2 tiles wide (seed ' + (79000 + i) + ')');
+        assert.strictEqual(xs.size, r.cols - 2, 'corridorH spans the full interior length');
+        assert.strictEqual(r.cols, 6, 'corridorH shell is 6 cols');
+        assert.strictEqual(r.rows, 5, 'corridorH shell is 5 rows');
+      } else {
+        assert.strictEqual(xs.size, 2, 'corridorV is 2 tiles wide (seed ' + (79000 + i) + ')');
+        assert.strictEqual(ys.size, r.rows - 2, 'corridorV spans the full interior length');
+        assert.strictEqual(r.cols, 5, 'corridorV shell is 5 cols');
+        assert.strictEqual(r.rows, 6, 'corridorV shell is 6 rows');
+      }
+    });
+  }
+});
+
+ok('validateStage: player snapped to the safe start center and all entities on floor', () => {
+  for (let i = 0; i < 60; i++) {
+    const eng = createSKEngine({ seed: 80000 + i });
+    eng.startRun('knight', {}, 'cat', i % 8, 0, null);
+    const d = eng.state.dungeon;
+    const start = d.rooms[d.startId];
+    const fs = new Set(start.floor.map((f) => f[0] + ',' + f[1]));
+    const p = eng.state.player;
+    const tx = Math.floor(p.x / 40), ty = Math.floor(p.y / 40);
+    assert.ok(fs.has(tx + ',' + ty), 'player on floor (seed ' + (80000 + i) + ')');
+    d.rooms.forEach((r) => {
+      const rf = new Set(r.floor.map((f) => f[0] + ',' + f[1]));
+      r.obstacles.forEach((o) => assert.ok(rf.has(o.tx + ',' + o.ty), 'obstacle on floor in #' + r.id));
+      r.traps.forEach((t) => {
+        if (t.tx !== undefined && t.ty !== undefined && t.tx > 0) assert.ok(rf.has(t.tx + ',' + t.ty), 'trap on floor in #' + r.id);
+      });
+      if (r.portalPos) {
+        const ptx = Math.floor(r.portalPos.x / 40), pty = Math.floor(r.portalPos.y / 40);
+        assert.ok(rf.has(ptx + ',' + pty), 'portal on floor in #' + r.id);
+      }
+    });
+  }
 });

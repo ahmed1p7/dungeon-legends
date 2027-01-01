@@ -65,7 +65,7 @@
   };
 
   root.DL = root.DL || {};
-  root.DL.VERSION = '3.7.1';
+  root.DL.VERSION = '3.7.2';
   root.DL.BALANCE = BALANCE;
 
   if (typeof module === 'object' && module.exports) {

@@ -38,8 +38,9 @@
     lshape:        { cols: 19, rows: 15, splitX: 9, splitY: 7 },
     octagon:       { cols: 21, rows: 17, cut: 4 },
     islands:       { cols: 21, rows: 13, bridgeY: [6, 7], gapX: [9, 11] },
-    corridorH:     { cols: 9,  rows: 5 },
-    corridorV:     { cols: 5,  rows: 9 },
+    /* الممران: عرض بلاطتين وطول 4 بلاطات داخل قشرة بجدار بلاطة واحدة (وفق مواصفة الممرات) */
+    corridorH:     { cols: 6,  rows: 5 },
+    corridorV:     { cols: 5,  rows: 6 },
     /* --- v3.6: six new templates --- */
     tshape:        { cols: 21, rows: 15, barH: 5 },          // T: شريط أفقي + ساق
     ushape:        { cols: 21, rows: 13, notchX: [8, 12], notchD: 6 }, // U: فتحة في الأعلى
@@ -149,6 +150,12 @@
           const onBridge = tx >= def.gapX[0] && tx <= def.gapX[1] && ty >= def.bridgeY[0] && ty <= def.bridgeY[1];
           ok = inA || inB || onBridge;
           isWater = !ok;
+        } else if (kind === 'corridorH') {
+          /* ممر أفقي: الصفّان الأوسطيان (عرض 2) بطول cols-2 — متمركزان داخل القشرة */
+          ok = ty >= rMid && ty <= rMid + 1 && tx >= 1 && tx <= cols - 2;
+        } else if (kind === 'corridorV') {
+          /* ممر عمودي: العمودان الأوسطيان (عرض 2) بطول rows-2 — متمركزان داخل القشرة */
+          ok = tx >= cMid && tx <= cMid + 1 && ty >= 1 && ty <= rows - 2;
         } else if (kind === 'tshape') {
           ok = ty <= def.barH || (tx >= cMid - 1 && tx <= cMid + 1);
         } else if (kind === 'ushape') {
@@ -290,6 +297,7 @@
     start.visited = true;
     start.seen = true;
     start.cleared = true;
+    grid.set(key(sx, sy), start); // غرفة البداية تشغل خليتها — يمنع توليد غرفة فوقها
 
     // نمو الغرف + جمع الروابط المباشرة (لقطة) لبناء الممرات عليها
     const links = [];
@@ -998,6 +1006,8 @@
         const freeDirs = DIRS.filter(function (dd) {
           if (!hostRoom.doorTiles[dd.name] || hostRoom.doorTiles[dd.name].length === 0) return false;
           if (hostRoom.neighbors[dd.name] || hostRoom.doors[dd.name]) return false;
+          /* خلية الشبكة المستهدفة يجب أن تكون حرة — لا غرفتين فوق بعضهما على الخريطة المصغرة */
+          if (grid.has(key(hostRoom.gx + dd.dx, hostRoom.gy + dd.dy))) return false;
           // الباب السري يجب أن يبقي مساراً خالياً من الفخاخ في الغرفة المضيفة (نحاكي الإرفاق ثم نتراجع)
           hostRoom.doors[dd.name] = true;
           hostRoom.neighbors[dd.name] = -1;
@@ -1071,6 +1081,18 @@
         }
       }
     }
+
+    /* ---------- 14. إزالة الأبواب الوهمية: بلاطات الباب تُحفظ فقط للوجوه المرتبطة فعلاً.
+       doorTiles تُحسب لكل الواجهات داخل القالب قبل معرفة الروابط — أي إطار باب على وجه
+       بلا جار يظهر مدفوناً داخل الجدار. نفرّغها هنا بعد اكتمال كل الروابط والممرات والغرف السرية. */
+    list.forEach(function (r) {
+      ['N', 'S', 'E', 'W'].forEach(function (dir) {
+        if (!r.doors[dir] || r.neighbors[dir] === undefined) {
+          r.doorTiles[dir] = [];
+          r.doorLane[dir] = 0;
+        }
+      });
+    });
 
     return {
       seed: rng.seed,

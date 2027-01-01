@@ -434,27 +434,145 @@
       bus.emit('scene', { scene: 'dungeon', biome: b });
     }
 
-    /* تحقق ما قبل المرحلة: من موضع اللاعب يمكن الوصول (BFS) إلى كل باب مرتبط في غرفة البداية،
-       وإلا يُنقل اللاعب إلى مركز الغرفة الآمن */
+    /* تحقق شامل قبل بدء المرحلة (Map Validator):
+       1) اتصال كامل: كل الغرف (عدا السرية) تصل لغرفة البداية عبر BFS على رسم الغرف.
+       2) لا أبواب وهمية: الوجه غير المرتبط بلا بلاطات أبواب، والوجه المرتبط له بلاطات على أرضية.
+       3) لا كيان داخل جدار أو خارج الحدود: العوائق، الفخاخ، المفتاح، البوابة، الأزرار.
+       4) مركز غرفة البداية أرضية آمنة للاعب + كل أبوابها مرتبطة تصل منه (BFS داخل الغرفة).
+       عند فشل أي شرط: إعادة توليد ببذرة مشتقة (لاعب مفرد فقط) ثم تصحيح مواضع العناصر فوراً،
+       وتسجيل المشكلة في console. في اللعب الجماعي لا نعيد التوليد (توافق البذرة) — تصحيح فقط. */
     function validateStage() {
       const d = state.dungeon;
       if (!d) return true;
-      const start = d.rooms[d.startId];
-      const reach = reachMap(start);
-      let ok = true;
-      ['N', 'S', 'E', 'W'].forEach(function (dir) {
-        if (!start.doors[dir] || start.neighbors[dir] === undefined) return;
-        (start.doorTiles[dir] || []).forEach(function (t) {
-          const inner = dir === 'N' ? [t[0], t[1] + 1] : dir === 'S' ? [t[0], t[1] - 1] : dir === 'W' ? [t[0] + 1, t[1]] : [t[0] - 1, t[1]];
-          if (!reach.has(inner[0] + ',' + inner[1])) ok = false;
+      const b = Data.getBiome(state.worldIdx);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const problems = [];
+
+        /* 1) اتصال الرسم البياني من غرفة البداية */
+        const seen = new Set([d.startId]);
+        const gq = [d.startId];
+        while (gq.length > 0) {
+          const cur = d.rooms[gq.shift()];
+          Object.keys(cur.neighbors).forEach(function (dir) {
+            const nid = cur.neighbors[dir];
+            if (nid !== undefined && d.rooms[nid] && !seen.has(nid)) { seen.add(nid); gq.push(nid); }
+          });
+        }
+        d.rooms.forEach(function (r) {
+          if (r.type !== 'secret' && !seen.has(r.id)) problems.push('غرفة معزولة #' + r.id);
         });
-      });
-      if (!ok) {
-        const c = safeEntryPos(start, start.w / 2, start.h / 2);
-        state.player.x = c.x; state.player.y = c.y;
+
+        /* 2+3) فحص كل غرفة: الأبواب والعوائق والفخاخ والمفتاح والبوابة داخل الحدود وعلى الأرضية */
+        d.rooms.forEach(function (room) {
+          const fs = floorSetOf(room);
+          ['N', 'S', 'E', 'W'].forEach(function (dir) {
+            const linked = room.doors[dir] && room.neighbors[dir] !== undefined;
+            const tiles = room.doorTiles[dir] || [];
+            if (!linked) {
+              if (tiles.length > 0) problems.push('باب وهمي #' + room.id + '-' + dir);
+              return;
+            }
+            if (tiles.length === 0) { problems.push('باب بلا بلاطات #' + room.id + '-' + dir); return; }
+            tiles.forEach(function (t) {
+              if (t[0] < 0 || t[0] >= room.cols || t[1] < 0 || t[1] >= room.rows) { problems.push('باب خارج الحدود #' + room.id); return; }
+              const inner = dir === 'N' ? [t[0], t[1] + 1] : dir === 'S' ? [t[0], t[1] - 1] : dir === 'W' ? [t[0] + 1, t[1]] : [t[0] - 1, t[1]];
+              if (!fs.has(inner[0] + ',' + inner[1])) problems.push('باب بلا أرضية خلفه #' + room.id + '-' + dir);
+            });
+          });
+          room.obstacles.forEach(function (o) {
+            if (o.tx < 1 || o.ty < 1 || o.tx >= room.cols - 1 || o.ty >= room.rows - 1 || !fs.has(o.tx + ',' + o.ty)) {
+              problems.push('عائق داخل جدار #' + room.id);
+              const safe = safeEntryPos(room, o.tx * TILE + TILE / 2, o.ty * TILE + TILE / 2);
+              o.tx = Math.floor(safe.x / TILE); o.ty = Math.floor(safe.y / TILE);
+              o.alive = fs.has(o.tx + ',' + o.ty) ? o.alive : false;
+              room.obsVersion = (room.obsVersion || 0) + 1;
+            }
+          });
+          room.traps.forEach(function (t) {
+            /* مصائد المحور (المنشار/جدار السهام الرأسي) تُعرَّف بإحداثي واحد — نتحقق من المحور فقط */
+            if (t.tx !== undefined && t.ty === undefined) {
+              const colOk = t.tx >= 1 && t.tx <= room.cols - 2 && room.floor.some(function (f) { return f[0] === t.tx; });
+              if (!colOk) { problems.push('فخ محور خارج الأرضية #' + room.id); t.tx = -99; }
+              return;
+            }
+            if (t.ty !== undefined && t.tx === undefined) {
+              const rowOk = t.ty >= 1 && t.ty <= room.rows - 2 && room.floor.some(function (f) { return f[1] === t.ty; });
+              if (!rowOk) { problems.push('فخ محور خارج الأرضية #' + room.id); t.ty = -99; }
+              return;
+            }
+            if (t.tx === undefined) return;
+            if (t.tx < 1 || t.ty < 1 || t.tx >= room.cols - 1 || t.ty >= room.rows - 1 || !fs.has(t.tx + ',' + t.ty)) {
+              problems.push('فخ داخل جدار #' + room.id);
+              t.tx = -99; t.ty = -99; // فخ معطّل خارج الرسم (renderer يرسم داخل الأرضية فقط)
+            }
+          });
+          if (room.trapButton && !fs.has(room.trapButton.tx + ',' + room.trapButton.ty)) {
+            const spot = room.floor[0];
+            if (spot) { room.trapButton.tx = spot[0]; room.trapButton.ty = spot[1]; }
+            problems.push('زر فخاخ داخل جدار #' + room.id);
+          }
+          if (room.keyItem) {
+            const ktx = Math.floor(room.keyItem.x / TILE), kty = Math.floor(room.keyItem.y / TILE);
+            if (!fs.has(ktx + ',' + kty)) {
+              problems.push('مفتاح داخل جدار #' + room.id);
+              const safe = safeEntryPos(room, room.keyItem.x, room.keyItem.y);
+              room.keyItem.x = safe.x; room.keyItem.y = safe.y;
+            }
+          }
+          if (room.portalPos) {
+            const ptx = Math.floor(room.portalPos.x / TILE), pty = Math.floor(room.portalPos.y / TILE);
+            if (!fs.has(ptx + ',' + pty)) {
+              problems.push('بوابة داخل جدار #' + room.id);
+              const safe = safeEntryPos(room, room.portalPos.x, room.portalPos.y);
+              room.portalPos = { x: safe.x, y: safe.y };
+              room.portalRect = { x0: ptx - 1, x1: ptx + 1, y0: pty - 1, y1: pty + 1 };
+            }
+          }
+          room.chests.forEach(function (c) {
+            const ctx0 = Math.floor(c.x / TILE), cty0 = Math.floor(c.y / TILE);
+            if (!fs.has(ctx0 + ',' + cty0)) {
+              problems.push('صندوق داخل جدار #' + room.id);
+              const safe = safeEntryPos(room, c.x, c.y);
+              c.x = safe.x; c.y = safe.y;
+            }
+          });
+        });
+
+        /* 4) غرفة البداية: اللاعب على مركز آمن وكل أبوابها تصل منه */
+        const start = d.rooms[d.startId];
+        const safe = safeEntryPos(start, start.w / 2, start.h / 2);
+        state.player.x = safe.x;
+        state.player.y = safe.y;
         start._reach = null;
+        const reach = reachMap(start);
+        ['N', 'S', 'E', 'W'].forEach(function (dir) {
+          if (!start.doors[dir] || start.neighbors[dir] === undefined) return;
+          (start.doorTiles[dir] || []).forEach(function (t) {
+            const inner = dir === 'N' ? [t[0], t[1] + 1] : dir === 'S' ? [t[0], t[1] - 1] : dir === 'W' ? [t[0] + 1, t[1]] : [t[0] - 1, t[1]];
+            if (!reach.has(inner[0] + ',' + inner[1])) problems.push('باب البداية غير قابل للوصول-' + dir);
+          });
+        });
+
+        if (problems.length === 0) return true;
+
+        console.warn('[MapValidator] مرحلة ' + (state.worldIdx + 1) + '-' + state.stageNum + ' — ' + problems.length + ' مشكلة: ' + problems.slice(0, 10).join(' | '));
+
+        if (attempt === 0 && !state.peerRole) {
+          /* إعادة توليد تلقائية ببذرة مشتقة حتمياً (لاعب مفرد) */
+          state.seed = (state.seed + 7919) >>> 0;
+          state.dungeon = generateDungeon({
+            seed: state.seed,
+            biomeIdx: state.worldIdx,
+            stageNum: state.stageNum,
+            trapKinds: b.trapKinds,
+            slippery: !!b.slippery,
+            darkChance: b.darkChance || 0,
+            gatedPortal: state.worldIdx >= 3
+          });
+          loadRoom(state.dungeon.startId, null);
+        }
       }
-      return ok;
+      return false;
     }
 
     function goToNextStage() {
