@@ -158,7 +158,8 @@ fi
 # ---- 6) تحويل إلى dex (Release: R8 مع تقليص الكود حسب proguard-rules.pro)
 CLASSES="$(find build/classes -name "*.class" | tr '\n' ' ')"
 rm -f build/dex/classes.dex
-R8_JAR="${BT}lib/r8.jar"
+R8_JAR="$(ls "$SDK"/build-tools/*/lib/r8.jar 2>/dev/null | sort -V | tail -1 || true)"
+[ -n "$R8_JAR" ] || R8_JAR="$(ls "$SDK"/cmdline-tools/*/lib/r8.jar 2>/dev/null | sort -V | tail -1 || true)"
 if [ "$OBFUSCATE" = "1" ] && [ -f "$R8_JAR" ]; then
   echo "== dex: R8 (release minify — مكافئ minifyEnabled مع قواعد الجسر الآمنة)"
   java -cp "$R8_JAR" com.android.tools.r8.R8 \
@@ -228,7 +229,7 @@ du -h "$OUT_APK"
 # ---- 10) تحقق ما بعد البناء (Release فقط): تعمية JS + سلامة المستودع + عمل اللعبة
 # أي فشل هنا يوقف البناء قبل نشر الإصدار.
 if [ "$OBFUSCATE" = "1" ]; then
-  bash "$HERE/tools/verify-release-apk.sh" "$OUT_APK" "$HERE/.."
+  bash "$HERE/../tools/verify-release-apk.sh" "$OUT_APK" "$HERE/.."
 fi
 
 echo "BUILD OK -> $OUT_APK"
