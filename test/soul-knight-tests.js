@@ -1792,6 +1792,9 @@ ok('Duplicate buffs give coins instead of stacking', () => {
 
 const path = require('path');
 require('../game/balance.js'); // sets DL.VERSION
+/* اختبارات سابقة تستبدل globalThis.DL ببيئة وهمية — نعيد VERSION قبل تحميل sk-updates */
+globalThis.DL = globalThis.DL || {};
+globalThis.DL.VERSION = require('../game/balance.js').VERSION;
 const { DLUpdates } = require('../game/sk-updates.js');
 
 ok('Updates: version compare (v-prefix, 3-part)', () => {

@@ -54,6 +54,7 @@ for f in index.html sk-style.css; do
   if [ -f "../$f" ]; then cp "../$f" "assets/www/$f"; fi
 done
 # ملفات محرك اللعب (تُحمّل محلياً داخل التطبيق — لا اتصال خارجي)
+rm -rf assets/www/game
 mkdir -p assets/www/game
 cp -r ../game/* assets/www/game/
 # معرف عميل جوجل (اختياري — انظر SETUP.md)؛ وبدونه يظهر أن الدخول غير مُعد
@@ -65,6 +66,38 @@ if [ -d ../assets/pixel/sheets ]; then
 else
   echo "ERROR: ../assets/pixel/sheets غير موجود — فن اللعبة مفقود" >&2
   exit 1
+fi
+
+# ---- 2.5) تعمية JS لإصدار Release فقط (قاعدة CLAUDE.md)
+# تعمل على النسخة المؤقتة داخل مجلد البناء (assets/www) فقط —
+# كود المستودع في ../game يبقى واضحاً وغير مُمَس.
+# تُفعَّل تلقائياً عند وجود أسرار التوقيع (إصدار Release)،
+# أو يدوياً بـ DL_OBFUSCATE=1 للتجربة المحلية.
+OBFUSCATE=0
+if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then OBFUSCATE=1; fi
+if [ "${DL_OBFUSCATE:-0}" = "1" ]; then OBFUSCATE=1; fi
+
+if [ "$OBFUSCATE" = "1" ]; then
+  if ! command -v node >/dev/null 2>&1; then
+    echo "ERROR: بناء Release يتطلب Node.js لتعمية كود اللعبة وغير مثبت" >&2
+    exit 1
+  fi
+  echo "== تعمية كود اللعبة (نسخة البناء المؤقتة فقط — المستودع يبقى واضحاً)"
+  # لقطة checksums للمصدر قبل التعمية — تُفحص بعد البناء للتأكد أن المستودع لم يُمَس
+  ( cd .. && find game -name '*.js' -type f -exec md5sum {} + | sort -k2 > android-app/build/pre-obfuscate.md5 ) \
+    || { echo "ERROR: تعذر إنشاء لقطة checksums للمصدر" >&2; exit 1; }
+  (cd tools && (npm ci --no-audit --no-fund >/dev/null 2>&1 || npm install --no-audit --no-fund >/dev/null 2>&1)) \
+    || { echo "ERROR: فشل تثبيت أدوات التعمية (npm)" >&2; exit 1; }
+  node tools/obfuscate.js assets/www/game || { echo "ERROR: فشلت تعمية كود اللعبة — إيقاف البناء" >&2; exit 1; }
+  # تحقق فوري: نسخة المستودع لم تُمَس
+  if ! diff -q ../game/sk-engine.js assets/www/game/sk-engine.js >/dev/null 2>&1; then
+    echo "   ✓ مصدر المستودع واضح والنسخة داخل الحزمة معمأة (مختلفان كما هو مطلوب)"
+  else
+    echo "ERROR: نسخة البناء مطابقة للمصدر — التعمية لم تُطبَّق" >&2
+    exit 1
+  fi
+else
+  echo "== تعمية JS: معطلة (بناء بدون أسرار Release — debug)"
 fi
 
 # ---- 3) توليد أيقونة التطبيق
@@ -120,10 +153,23 @@ else
         -bootclasspath "$ANDROID_JAR" -d build/classes $SRCS
 fi
 
-# ---- 6) تحويل إلى dex
+# ---- 6) تحويل إلى dex (Release: R8 مع تقليص الكود حسب proguard-rules.pro)
 CLASSES="$(find build/classes -name "*.class" | tr '\n' ' ')"
 rm -f build/dex/classes.dex
-"$D8" --release --lib "$ANDROID_JAR" --min-api 21 --output build/dex $CLASSES
+R8_JAR="${BT}lib/r8.jar"
+if [ "$OBFUSCATE" = "1" ] && [ -f "$R8_JAR" ]; then
+  echo "== dex: R8 (release minify — مكافئ minifyEnabled مع قواعد الجسر الآمنة)"
+  java -cp "$R8_JAR" com.android.tools.r8.R8 \
+    --release --minify \
+    --pg-conf "$HERE/proguard-rules.pro" \
+    --lib "$ANDROID_JAR" --min-api 21 \
+    --output build/dex $CLASSES
+elif [ "$OBFUSCATE" = "1" ]; then
+  echo "⚠ R8 غير متوفر في build-tools — التقليص (minify) متخطى، سيُستخدم d8 فقط" >&2
+  "$D8" --release --lib "$ANDROID_JAR" --min-api 21 --output build/dex $CLASSES
+else
+  "$D8" --release --lib "$ANDROID_JAR" --min-api 21 --output build/dex $CLASSES
+fi
 
 # ---- 7) الحزم والمحاذاة
 cp build/app.unaligned.apk build/app.unsigned.apk
@@ -176,4 +222,11 @@ echo "----"
 head -4 build/badging.txt
 echo "----"
 du -h "$OUT_APK"
+
+# ---- 10) تحقق ما بعد البناء (Release فقط): تعمية JS + سلامة المستودع + عمل اللعبة
+# أي فشل هنا يوقف البناء قبل نشر الإصدار.
+if [ "$OBFUSCATE" = "1" ]; then
+  bash "$HERE/tools/verify-release-apk.sh" "$OUT_APK" "$HERE/.."
+fi
+
 echo "BUILD OK -> $OUT_APK"
