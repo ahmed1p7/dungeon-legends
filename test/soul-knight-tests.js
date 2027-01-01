@@ -96,7 +96,8 @@ ok('Dungeon generator: 6-9 main rooms + corridors, all reachable, portal/boss fa
   for (let i = 0; i < 12; i++) {
     const stage = (i % 4) + 1;
     const d = generateDungeon({ seed: 1000 + i, biomeIdx: i % 3, stageNum: stage, trapKinds: ['spike', 'poison'] });
-    const mainRooms = d.rooms.filter((r) => r.type !== 'corridor');
+    // الغرفة السرية مرفق اختياري (ميزة v3.2) — لا تُحتسب ضمن حجم البنية 6-9
+    const mainRooms = d.rooms.filter((r) => r.type !== 'corridor' && r.type !== 'secret');
     assert.ok(mainRooms.length >= 6 && mainRooms.length <= 9, 'Main room count ' + mainRooms.length + ' out of 6-9');
     const seen = new Set([d.startId]);
     const q = [d.startId];
@@ -1924,4 +1925,312 @@ ok('Dungeon generation still valid after obstacle additions', () => {
     const mainRooms = g.rooms.filter(r => r.type !== 'corridor' && r.type !== 'secret');
     mainRooms.forEach(r => assert.ok(seenN.has(r.id), 'room ' + r.id + ' reachable'));
   }
+});
+
+/* ================= v3.6: تحصين الدانجن — 200 دانجن × 8 عوالم ================= */
+
+ok('Dungeon hardening: 200 dungeons × 8 worlds — bounds, traps, doors, templates, orientations', () => {
+  const fs = require('fs');
+  const { generateDungeon, ALL_TEMPLATES } = require('../game/dungeon-gen.js');
+  const TILE = 40;
+
+  const stats = {
+    totalDungeons: 0, roomsChecked: 0, trapTilesChecked: 0, obstaclesChecked: 0,
+    doorsChecked: 0, keyItemsChecked: 0, orientPairsChecked: 0,
+    orientConflicts: 0, directMainLinks: 0,
+    engineDungeons: 0, engineEnemiesChecked: 0, engineWallChecks: 0,
+    templateCounts: {}, violations: [], worlds: []
+  };
+
+  function floorSetOf(room) { return new Set(room.floor.map(function (f) { return f[0] + ',' + f[1]; })); }
+  function orthoFloorNeighbors(room, fs2, tx, ty) {
+    let n = 0;
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (dd) {
+      if (fs2.has((tx + dd[0]) + ',' + (ty + dd[1]))) n++;
+    });
+    return n;
+  }
+  function violation(seed, room, type, extra) {
+    stats.violations.push(Object.assign({ seed: seed, room: room.id, type: type }, extra || {}));
+  }
+
+  /* BFS على الأرضية متجنباً الفخاخ: كل بلاطات داخل الأبواب تصل لمركز الغرفة */
+  function trapPathsOk(room) {
+    const fs2 = floorSetOf(room);
+    const trapSet = new Set(room.traps.filter(function (t) { return t.tx !== undefined; })
+      .map(function (t) { return t.tx + ',' + t.ty; }));
+    const targets = [];
+    ['N', 'S', 'E', 'W'].forEach(function (dir) {
+      if (!room.doors[dir] || room.neighbors[dir] === undefined) return;
+      (room.doorTiles[dir] || []).forEach(function (t) {
+        const inner = dir === 'N' ? [t[0], t[1] + 1] : dir === 'S' ? [t[0], t[1] - 1]
+                    : dir === 'W' ? [t[0] + 1, t[1]] : [t[0] - 1, t[1]];
+        const k = inner[0] + ',' + inner[1];
+        if (fs2.has(k) && !trapSet.has(k)) targets.push(k);
+      });
+    });
+    if (targets.length === 0) return true;
+    let sKey = null, sBest = Infinity;
+    room.floor.forEach(function (f) {
+      const dist2 = Math.abs(f[0] * TILE + TILE / 2 - room.w / 2) + Math.abs(f[1] * TILE + TILE / 2 - room.h / 2);
+      if (dist2 < sBest && !trapSet.has(f[0] + ',' + f[1])) { sBest = dist2; sKey = f[0] + ',' + f[1]; }
+    });
+    if (!sKey) return false;
+    const seen = new Set([sKey]);
+    const bq = [sKey];
+    while (bq.length) {
+      const cur = bq.shift();
+      const parts = cur.split(',');
+      const cx = +parts[0], cy = +parts[1];
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (dd) {
+        const nk = (cx + dd[0]) + ',' + (cy + dd[1]);
+        if (!seen.has(nk) && fs2.has(nk) && !trapSet.has(nk)) { seen.add(nk); bq.push(nk); }
+      });
+    }
+    return targets.every(function (t) { return seen.has(t); });
+  }
+
+  for (let world = 0; world < 8; world++) {
+    const wStats = { world: world + 1, dungeons: 0, traps: 0, rooms: 0, violations: 0 };
+    for (let i = 0; i < 200; i++) {
+      const seed = 50000 + world * 1000 + i;
+      const stage = (i % 5) + 1;
+      const d = generateDungeon({ seed: seed, biomeIdx: world, stageNum: stage, trapKinds: ['spike', 'poison'] });
+      stats.totalDungeons++; wStats.dungeons++;
+
+      /* الوصول: كل الغرف الرئيسية تصل للبوابة/الزعيم عبر الممرات */
+      const seenR = new Set([d.startId]);
+      const bq2 = [d.startId];
+      while (bq2.length) {
+        const cur = d.rooms[bq2.shift()];
+        for (const k in cur.neighbors) {
+          const nid = cur.neighbors[k];
+          if (!seenR.has(nid)) { seenR.add(nid); bq2.push(nid); }
+        }
+      }
+      const mainRooms = d.rooms.filter(function (r) { return r.type !== 'corridor'; });
+      mainRooms.forEach(function (r) {
+        if (!seenR.has(r.id)) violation(seed, r, 'main-room-unreachable', { type: r.type });
+      });
+      if (!seenR.has(d.portalId)) violation(seed, d.rooms[d.portalId], 'portal-unreachable');
+
+      d.rooms.forEach(function (r) {
+        stats.templateCounts[r.shapeKind] = (stats.templateCounts[r.shapeKind] || 0) + 1;
+      });
+      mainRooms.forEach(function (r) {
+        stats.roomsChecked++; wStats.rooms++;
+        const fs2 = floorSetOf(r);
+
+        /* جدار كامل حول الغرفة: لا أرضية على الحافة */
+        for (let tx = 0; tx < r.cols; tx++) {
+          if (fs2.has(tx + ',0') || fs2.has(tx + ',' + (r.rows - 1))) violation(seed, r, 'floor-on-border', { tx: tx });
+        }
+        for (let ty = 0; ty < r.rows; ty++) {
+          if (fs2.has('0,' + ty) || fs2.has((r.cols - 1) + ',' + ty)) violation(seed, r, 'floor-on-border', { ty: ty });
+        }
+
+        /* الفخاخ: على الأرضية، ليست زوايا مغلقة، ليست ملاصقة للأعمدة، لا تسد المسار */
+        for (const t of r.traps) {
+          if (t.tx === undefined) continue; // saw/arrowWall تُفحص عناصرها الأخرى
+          stats.trapTilesChecked++; wStats.traps++;
+          if (!fs2.has(t.tx + ',' + t.ty)) violation(seed, r, 'trap-outside-floor', { kind: t.kind, tx: t.tx, ty: t.ty });
+          // الليزر (مراسي أعمدة) و fireStatue (التمثال نفسه عمود الفخ) — استثناءات مقصودة
+          if (t.kind !== 'laser' && t.kind !== 'fireStatue') {
+            if (orthoFloorNeighbors(r, fs2, t.tx, t.ty) < 2) violation(seed, r, 'trap-dead-end', { kind: t.kind, tx: t.tx, ty: t.ty });
+            for (const o of r.obstacles) {
+              if (Math.abs(o.tx - t.tx) <= 1 && Math.abs(o.ty - t.ty) <= 1) {
+                violation(seed, r, 'trap-adjacent-obstacle', { kind: t.kind, o: o.kind });
+                break;
+              }
+            }
+          }
+        }
+        if (r.traps.length > 0 && !trapPathsOk(r)) violation(seed, r, 'trap-blocks-only-path', { traps: r.traps.length });
+
+        /* الأعمدة على الأرضية */
+        for (const o of r.obstacles) {
+          stats.obstaclesChecked++;
+          if (!fs2.has(o.tx + ',' + o.ty)) violation(seed, r, 'obstacle-outside-floor', { kind: o.kind, tx: o.tx, ty: o.ty });
+        }
+
+        /* المفتاح على الأرضية */
+        if (r.keyItem) {
+          stats.keyItemsChecked++;
+          const ktx = Math.floor(r.keyItem.x / TILE), kty = Math.floor(r.keyItem.y / TILE);
+          if (!fs2.has(ktx + ',' + kty)) violation(seed, r, 'key-outside-floor', {});
+        }
+
+        /* الأبواب: كل باب معروض مرتبط بغرفة فعلاً وله بلاطات أمامها أرضية */
+        for (const dir of ['N', 'S', 'E', 'W']) {
+          stats.doorsChecked++;
+          if (r.doors[dir] && r.neighbors[dir] === undefined) violation(seed, r, 'unlinked-door', { dir: dir });
+          if (r.doors[dir] && r.neighbors[dir] !== undefined) {
+            const tiles = r.doorTiles[dir] || [];
+            if (tiles.length === 0) violation(seed, r, 'door-without-tiles', { dir: dir });
+            tiles.forEach(function (t) {
+              const inner = dir === 'N' ? [t[0], t[1] + 1] : dir === 'S' ? [t[0], t[1] - 1]
+                          : dir === 'W' ? [t[0] + 1, t[1]] : [t[0] - 1, t[1]];
+              if (!fs2.has(inner[0] + ',' + inner[1])) violation(seed, r, 'door-no-floor-behind', { dir: dir });
+            });
+          }
+        }
+
+        /* الاتصال المباشر بين غرفتين رئيسيتين ممنوع إلا السرية — كل تقاطع بممر */
+        for (const dir in r.neighbors) {
+          const nb = d.rooms[r.neighbors[dir]];
+          if (!nb) continue;
+          if (nb.type !== 'corridor' && nb.type !== 'secret' && r.type !== 'secret' &&
+              r.type !== 'corridor' && nb.id > r.id) {
+            stats.directMainLinks++;
+            violation(seed, r, 'direct-main-link', { to: nb.id });
+          }
+        }
+      });
+
+      /* لا تتطابق غرفتان متجاورتان في الشكل والاتجاه (حتى عبر الممرات) */
+      d.rooms.forEach(function (r) {
+        if (r.type === 'corridor' || r.type === 'secret' || !r.orient) return;
+        for (const dir in r.neighbors) {
+          let other = d.rooms[r.neighbors[dir]];
+          if (other && other.type === 'corridor') {
+            const keys = Object.keys(other.neighbors);
+            for (let ki = 0; ki < keys.length; ki++) {
+              const o2 = d.rooms[other.neighbors[keys[ki]]];
+              if (o2 && o2.id !== r.id) { other = o2; break; }
+            }
+          }
+          if (!other || other.type === 'corridor' || other.type === 'secret' || !other.orient) continue;
+          stats.orientPairsChecked++;
+          if (other.id > r.id && other.orient.sig === r.orient.sig) {
+            stats.orientConflicts++;
+            violation(seed, r, 'adjacent-same-shape-orient', { sig: r.orient.sig, with: other.id });
+          }
+        }
+      });
+    }
+    wStats.violations = stats.violations.filter(function (v) { return v.seed >= 50000 + world * 1000 && v.seed < 50000 + (world + 1) * 1000; }).length;
+    stats.worlds.push(wStats);
+  }
+
+  /* عينة محرك: عالم لكل دانجن — أعداء على أرضية + تصادم الجدار يعمل */
+  const { createSKEngine } = require('../game/sk-engine.js');
+  const idle = { moveX: 0, moveY: 0, fire: false, skill: false, dash: false, swap: false, interact: false, slot0: false, slot1: false };
+  for (let world = 0; world < 8; world++) {
+    const eng = createSKEngine({ seed: 90000 + world * 13 });
+    eng.startRun('knight', {}, 'cat', 0, 0, null, 91000 + world);
+    eng.enterStage(world, 1);
+    const d = eng.state.dungeon;
+    const combat = d.rooms.find(function (r) { return r.type === 'combat'; });
+    if (combat) {
+      eng.loadRoom(combat.id, null);
+      combat.locked = true;
+      combat.waveIdx = 0;
+      combat.waveDelay = 1;
+      combat.waves = [[{ elite: false }, { elite: false }]];
+      /* أبقِ اللاعب حياً أثناء الموجة حتى لا تتوقف المحاكاة قبل فحص الجدار */
+      const pAlive = eng.state.player;
+      pAlive.hp = 999; pAlive.maxHp = 999;
+      pAlive.armor = 99; pAlive.maxArmor = 99;
+      pAlive.invuln = 999999;
+      for (let f = 0; f < 300; f++) { pAlive.invuln = 999999; eng.step(idle, 0, 0); }
+      stats.engineDungeons++;
+      const fs2 = floorSetOf(combat);
+      for (const e of combat.enemies) {
+        stats.engineEnemiesChecked++;
+        const tx = Math.floor(e.x / TILE), ty = Math.floor(e.y / TILE);
+        if (!fs2.has(tx + ',' + ty)) violation(90000 + world * 13, combat, 'engine-enemy-off-floor', { tx: tx, ty: ty });
+      }
+      /* تصادم الجدار: بلاطة غير أرضية تُخرج اللاعب منها */
+      const room = eng.currentRoom();
+      let wallTile = null;
+      for (let tx = 1; tx < room.cols - 1 && !wallTile; tx++) {
+        for (let ty = 1; ty < room.rows - 1 && !wallTile; ty++) {
+          if (!fs2.has(tx + ',' + ty)) wallTile = [tx, ty];
+        }
+      }
+      if (!wallTile) wallTile = [Math.floor(room.cols / 2), 0]; // حافة الغرفة جدار دائماً
+      const p = eng.state.player;
+      p.x = wallTile[0] * TILE + 20;
+      p.y = wallTile[1] * TILE + 20;
+      p.vx = 0; p.vy = 0;
+      for (let f = 0; f < 8; f++) eng.step(idle, 0, 0);
+      stats.engineWallChecks++;
+      const ptx = Math.floor(p.x / TILE), pty = Math.floor(p.y / TILE);
+      if (ptx === wallTile[0] && pty === wallTile[1]) {
+        violation(90000 + world * 13, room, 'player-stuck-in-wall', { tx: wallTile[0], ty: wallTile[1] });
+      }
+    }
+  }
+
+  /* كل قالب من الاثني عشر ظهر (10 قوالب قتالية + مثمن الزعيم + الممران) */
+  const required = ALL_TEMPLATES.concat(['octagon', 'corridorH', 'corridorV']);
+  const missing = required.filter(function (k) { return !(stats.templateCounts[k] > 0); });
+  assert.strictEqual(missing.length, 0, 'قوالب مفقودة: ' + missing.join(', '));
+  assert.strictEqual(stats.orientConflicts, 0, 'جيران متطابقون في الشكل والاتجاه');
+  assert.ok(stats.totalDungeons === 1600, 'عدد الدانجن: ' + stats.totalDungeons);
+
+  /* ==== تقرير Resources/dungeon-validation.md (يُكتب دائماً للمراجعة) ==== */
+  const repDir = path.join(__dirname, '..', 'Resources');
+  fs.mkdirSync(repDir, { recursive: true });
+  const byKind = {};
+  stats.violations.forEach(function (v) { byKind[v.type] = (byKind[v.type] || 0) + 1; });
+  const rep = [];
+  rep.push('# تقرير تحقّق توليد الدانجن — v3.6');
+  rep.push('');
+  rep.push('| المؤشر | القيمة |');
+  rep.push('|---|---|');
+  rep.push('| عدد العوالم المفحوصة | 8 |');
+  rep.push('| دانجن لكل عالم | 200 |');
+  rep.push('| إجمالي الدانجن | ' + stats.totalDungeons + ' |');
+  rep.push('| الغرف المفحوصة | ' + stats.roomsChecked + ' |');
+  rep.push('| بلاطات الفخاخ المفحوصة | ' + stats.trapTilesChecked + ' |');
+  rep.push('| العوائق المفحوصة | ' + stats.obstaclesChecked + ' |');
+  rep.push('| الأبواب المفحوصة | ' + stats.doorsChecked + ' |');
+  rep.push('| المفاتيح المفحوصة | ' + stats.keyItemsChecked + ' |');
+  rep.push('| أزواج الجوار (شكل+اتجاه) | ' + stats.orientPairsChecked + ' |');
+  rep.push('| تعارضات تطابق الجيران | ' + stats.orientConflicts + ' |');
+  rep.push('| اتصالات مباشرة بلا ممر | ' + stats.directMainLinks + ' |');
+  rep.push('| دانجن المحرك (عينة عالم/دانجن) | ' + stats.engineDungeons + ' |');
+  rep.push('| أعداء فُحص مواضعهم داخل المحرك | ' + stats.engineEnemiesChecked + ' |');
+  rep.push('| فحوصات تصادم الجدار للاعب | ' + stats.engineWallChecks + ' |');
+  rep.push('| **إجمالي الانتهاكات** | **' + stats.violations.length + '** |');
+  rep.push('');
+  rep.push('## عدد مرات ظهور كل قالب');
+  rep.push('');
+  rep.push('| القالب | مرات الظهور |');
+  rep.push('|---|---|');
+  Object.keys(stats.templateCounts).sort(function (a, b) { return stats.templateCounts[b] - stats.templateCounts[a]; })
+    .forEach(function (k) { rep.push('| ' + k + ' | ' + stats.templateCounts[k] + ' |'); });
+  rep.push('');
+  rep.push('## النتائج لكل عالم');
+  rep.push('');
+  rep.push('| العالم | دانجن | غرف | فخاخ | انتهاكات |');
+  rep.push('|---|---|---|---|---|');
+  stats.worlds.forEach(function (w) {
+    rep.push('| ' + w.world + ' | ' + w.dungeons + ' | ' + w.rooms + ' | ' + w.traps + ' | ' + w.violations + ' |');
+  });
+  rep.push('');
+  rep.push('## الفحوصات المنفذة');
+  rep.push('');
+  rep.push('1. كل فخ/عائق/مفتاح على بلاطة أرضية داخل حدود الغرفة.');
+  rep.push('2. جدار كامل حول كل غرفة (لا أرضية على الحافة).');
+  rep.push('3. كل باب معروض مرتبط بغرفة مجاورة فعلاً وله أرضية خلفه.');
+  rep.push('4. BFS متجنب الفخاخ: كل الأبواب تصل لمركز الغرفة (لا فخ يسد مساراً وحيداً).');
+  rep.push('5. لا فخ في زاوية مغلقة أو ملاصق لعائق.');
+  rep.push('6. كل غرفتين متجاورتين (حتى عبر الممر) تختلفان في الشكل أو الاتجاه.');
+  rep.push('7. كل الغرف الرئيسية تصل للبوابة/الزعيم، وكل تقاطع بممر مرسوم لا اتصال مباشر.');
+  rep.push('8. عينة محرك لكل عالم: أعداء داخل الأرضية + دفع اللاعب من الجدار.');
+  rep.push('9. ظهور كل القوالب الاثني عشر + الممرين الأفقي والعمودي.');
+  rep.push('');
+  rep.push('## أنواع الانتهاكات (يجب أن تكون كلها صفراً)');
+  rep.push('');
+  const kinds = Object.keys(byKind);
+  if (kinds.length === 0) rep.push('لا يوجد — كل الفحوصات ناجحة ✓');
+  else kinds.forEach(function (k) { rep.push('- ' + k + ': ' + byKind[k]); });
+  rep.push('');
+  rep.push('تاريخ التشغيل: ' + new Date().toISOString());
+  fs.writeFileSync(path.join(repDir, 'dungeon-validation.md'), rep.join('\n'), 'utf8');
+
+  assert.strictEqual(stats.violations.length, 0,
+    'انتهاكات: ' + stats.violations.length + ' — ' + JSON.stringify(stats.violations.slice(0, 4)));
 });

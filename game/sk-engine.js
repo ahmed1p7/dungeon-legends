@@ -114,6 +114,7 @@
       runGems: 0,
       combo: 0,
       comboTimer: 0,
+      reverseT: 0,
       coinMul: 1,
       fuseNext: false,
       roomsCleared: 0,
@@ -644,16 +645,66 @@
       bus.emit('sfx', 'wave');
     }
 
-    /* موضع عشوائي على أرضية الغرفة الفعلية (يحترم أشكال الغرف) */
+    /* بلاطة ظهور آمنة: أرضية + خلو من الجدار ببلاطة + خلو من الفخاخ والعوائق والأبواب */
+    function spawnTileOk(room, tx, ty) {
+      if (!room.floor || !room.floor.length) return false;
+      if (tx < 1 || ty < 1 || tx >= room.cols - 1 || ty >= room.rows - 1) return false;
+      const fs = floorSetOf(room);
+      if (!fs.has(tx + ',' + ty)) return false;
+      // مسافة آمنة من الجدار: الجيران الأربعة أرضية
+      if (!fs.has((tx + 1) + ',' + ty) || !fs.has((tx - 1) + ',' + ty) ||
+          !fs.has(tx + ',' + (ty + 1)) || !fs.has(tx + ',' + (ty - 1))) return false;
+      // بعيدة بلاطة عن كل فخ
+      for (const t of room.traps) {
+        if (t.tx !== undefined && Math.abs(t.tx - tx) <= 1 && Math.abs(t.ty - ty) <= 1) return false;
+        if (t.kind === 'laser' && t.tx2 !== undefined &&
+            ((t.horizontal && Math.abs((t.tx + t.tx2) / 2 - tx) <= 1 && Math.abs(t.ty - ty) <= 1) ||
+             (!t.horizontal && Math.abs((t.ty + t.ty2) / 2 - ty) <= 1 && Math.abs(t.tx - tx) <= 1))) return false;
+      }
+      // بعيدة بلاطة عن كل عائق حي
+      for (const o of room.obstacles) {
+        if (o.alive !== false && Math.abs(o.tx - tx) <= 1 && Math.abs(o.ty - ty) <= 1) return false;
+      }
+      if (room.trapButton && Math.abs(room.trapButton.tx - tx) <= 1 && Math.abs(room.trapButton.ty - ty) <= 1) return false;
+      // بعيدة عن مناطق الأبواب
+      const cx = tx * TILE + TILE / 2, cy = ty * TILE + TILE / 2;
+      const nearDoor = Object.keys(room.doorLane || {}).some(function (dir) {
+        const lane = room.doorLane[dir];
+        if (!lane) return false;
+        if (dir === 'N') return Math.abs(cx - lane) < TILE * 2 && cy < TILE * 3;
+        if (dir === 'S') return Math.abs(cx - lane) < TILE * 2 && cy > room.h - TILE * 3;
+        if (dir === 'W') return Math.abs(cy - lane) < TILE * 2 && cx < TILE * 3;
+        return Math.abs(cy - lane) < TILE * 2 && cx > room.w - TILE * 3;
+      });
+      return !nearDoor;
+    }
+
+    /* الفحص النهائي قبل ظهور أي عدو: موضع خارج عن الأرضية/قريب من الجدار يُنقل */
+    function validSpawnPos(room, x, y) {
+      const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
+      if (spawnTileOk(room, tx, ty)) return { x: x, y: y };
+      return pickFloor(room);
+    }
+
+    /* موضع عشوائي على أرضية الغرفة الفعلية (يحترم أشكال الغرف + قواعد الأمان) */
     function pickFloor(room, nearX, nearY, maxDist) {
       if (!room.floor || room.floor.length === 0) return { x: room.w / 2, y: room.h / 2 };
+      const fs = floorSetOf(room);
+      const valid = room.floor.filter(function (f) { return spawnTileOk(room, f[0], f[1]); });
+      const pool = valid.length > 0 ? valid
+        : room.floor.filter(function (f) {
+            // احتياط: أرضية بجيران أرضيين (بدون شرط الفخاخ)
+            return fs.has(f[0] + ',' + f[1]) && fs.has((f[0] + 1) + ',' + f[1]) && fs.has((f[0] - 1) + ',' + f[1]) &&
+                   fs.has(f[0] + ',' + (f[1] + 1)) && fs.has(f[0] + ',' + (f[1] - 1));
+          });
+      const list2 = pool.length > 0 ? pool : room.floor;
       if (nearX === undefined) {
-        const f = room.floor[rng.int(0, room.floor.length - 1)];
+        const f = list2[rng.int(0, list2.length - 1)];
         return { x: f[0] * TILE + TILE / 2, y: f[1] * TILE + TILE / 2 };
       }
       let best = null, bestD = Infinity;
-      for (let i = 0; i < 8; i++) {
-        const f = room.floor[rng.int(0, room.floor.length - 1)];
+      for (let i = 0; i < 10; i++) {
+        const f = list2[rng.int(0, list2.length - 1)];
         const x = f[0] * TILE + TILE / 2;
         const y = f[1] * TILE + TILE / 2;
         const d = dist(x, y, nearX, nearY);
@@ -683,7 +734,8 @@
         const b = Data.getBiome(state.biomeIdx);
         const useDragon = b.bonusBoss && (state.newGamePlus > 0 || rng.chance(0.25));
         const bossId = useDragon ? b.bonusBoss : b.bossId;
-        spawnEnemyEntity(null, room.w / 2, room.h / 2 - 40, room, { isBoss: true, bossId: bossId });
+        const bpos = validSpawnPos(room, room.w / 2, room.h / 2 - 40);
+        spawnEnemyEntity(null, bpos.x, bpos.y, room, { isBoss: true, bossId: bossId });
         room.locked = true;
         bus.emit('sfx', 'door_lock');
       } else if (room.type === 'treasure') {
@@ -1731,12 +1783,63 @@
       return null;
     }
 
+    /* مجموعة بلاطات الأرضية لكل غرفة (كاش يتبدل عند إعادة بناء الشكل) */
+    function floorSetOf(room) {
+      if (room._fsFloor !== room.floor) {
+        room._fsFloor = room.floor;
+        room._fs = new Set((room.floor || []).map(function (f) { return f[0] + ',' + f[1]; }));
+        room._ds = new Set();
+        const self = room;
+        ['N', 'S', 'E', 'W'].forEach(function (d) {
+          // بلاطات الأبواب المفتوحة فقط: باب بلا غرفة مجاورة = جدار مصمت
+          if (!self.doors[d] || self.neighbors[d] === undefined) return;
+          (self.doorTiles[d] || []).forEach(function (t) { self._ds.add(t[0] + ',' + t[1]); });
+        });
+      }
+      return room._fs || new Set();
+    }
+
+    function tileWalkable(room, tx, ty) {
+      if (!room.floor || !room.floor.length) return true; // اللوبي بلا قناع
+      if (tx < 0 || ty < 0 || tx >= room.cols || ty >= room.rows) return false;
+      const k = tx + ',' + ty;
+      const fs = floorSetOf(room);
+      if (fs.has(k)) return true;
+      return room._ds && room._ds.has(k); // باب متصل فقط
+    }
+
     function collideObstacles(room, ent) {
       const tx0 = Math.floor(ent.x / TILE);
       const ty0 = Math.floor(ent.y / TILE);
       for (let dx = -1; dx <= 1; dx++) {
         for (let dy = -1; dy <= 1; dy++) {
-          const o = obstacleAt(room, tx0 + dx, ty0 + dy);
+          const wtx = tx0 + dx, wty = ty0 + dy;
+          /* جدار القالب/الماء/حافة الغرفة: مصمت — العبور فقط من باب متصل */
+          if (room.floor && room.floor.length && !tileWalkable(room, wtx, wty)) {
+            const wMinX = wtx * TILE, wMinY = wty * TILE;
+            const wcx = clamp(ent.x, wMinX, wMinX + TILE);
+            const wcy = clamp(ent.y, wMinY, wMinY + TILE);
+            let wdx = ent.x - wcx, wdy = ent.y - wcy;
+            const wd2 = wdx * wdx + wdy * wdy;
+            if (wd2 < ent.r * ent.r) {
+              if (wd2 > 0.001) {
+                const wd = Math.sqrt(wd2);
+                const wp = ent.r - wd;
+                ent.x += (wdx / wd) * wp;
+                ent.y += (wdy / wd) * wp;
+              } else {
+                const wleft = ent.x - wMinX, wright = wMinX + TILE - ent.x;
+                const wtop = ent.y - wMinY, wbot = wMinY + TILE - ent.y;
+                const wm = Math.min(wleft, wright, wtop, wbot);
+                if (wm === wleft) ent.x = wMinX - ent.r;
+                else if (wm === wright) ent.x = wMinX + TILE + ent.r;
+                else if (wm === wtop) ent.y = wMinY - ent.r;
+                else ent.y = wMinY + TILE + ent.r;
+              }
+            }
+            continue;
+          }
+          const o = obstacleAt(room, wtx, wty);
           if (!o) continue;
           const minX = o.tx * TILE, minY = o.ty * TILE;
           const cx = clamp(ent.x, minX, minX + TILE);
@@ -1761,6 +1864,28 @@
               else ent.y = minY + TILE + ent.r;
             }
             ddx = 0; ddy = 0;
+          }
+        }
+      }
+      /* ضمان نهائي: لا يبقى الكيان داخل بلاطة جدار (حصر بين جدارين متجاورين) */
+      if (room.floor && room.floor.length) {
+        const etx = Math.floor(ent.x / TILE), ety = Math.floor(ent.y / TILE);
+        if (!tileWalkable(room, etx, ety)) {
+          const fs = floorSetOf(room);
+          let best = null, bestD = Infinity;
+          fs.forEach(function (k) {
+            const parts = k.split(',');
+            const fx = +parts[0], fy = +parts[1];
+            const dd = (fx * TILE + TILE / 2 - ent.x) * (fx * TILE + TILE / 2 - ent.x) +
+                       (fy * TILE + TILE / 2 - ent.y) * (fy * TILE + TILE / 2 - ent.y);
+            if (dd < bestD) { bestD = dd; best = [fx, fy]; }
+          });
+          if (best) {
+            const bx = best[0] * TILE + TILE / 2, by = best[1] * TILE + TILE / 2;
+            const dd = Math.max(0.001, Math.sqrt(bestD));
+            const step2 = Math.min(10, dd);
+            ent.x += ((bx - ent.x) / dd) * step2;
+            ent.y += ((by - ent.y) / dd) * step2;
           }
         }
       }
@@ -1835,6 +1960,8 @@
     function updateTraps(room) {
       const p = state.player;
       if (!p) return;
+      const TRAP_N = BAL.trapDamageNormal || 2;  // ضرر الفخاخ الخفيفة
+      const TRAP_H = BAL.trapDamageHeavy || 3;   // ضرر الفخاخ الثقيلة
       // زر الأرضي: الوقوف عليه يوقف فخاخ الغرفة
       if (room.trapButton && !room.trapButton.pressed) {
         const bx = room.trapButton.tx * TILE + TILE / 2;
@@ -1857,13 +1984,13 @@
             if (t.y < t.y1) { t.y = t.y1; t.vy = Math.abs(t.vy); }
             if (t.y > t.y2) { t.y = t.y2; t.vy = -Math.abs(t.vy); }
             const cx = t.tx * TILE + TILE / 2;
-            if (dist(p.x, p.y, cx, t.y) < t.r + p.r && state.tick % 18 === 0) damagePlayer(1);
+            if (dist(p.x, p.y, cx, t.y) < t.r + p.r && state.tick % 18 === 0) damagePlayer(TRAP_H);
           } else {
             t.x += t.vx;
             if (t.x < t.x1) { t.x = t.x1; t.vx = Math.abs(t.vx); }
             if (t.x > t.x2) { t.x = t.x2; t.vx = -Math.abs(t.vx); }
             const cy = t.ty * TILE + TILE / 2;
-            if (dist(p.x, p.y, t.x, cy) < t.r + p.r && state.tick % 18 === 0) damagePlayer(1);
+            if (dist(p.x, p.y, t.x, cy) < t.r + p.r && state.tick % 18 === 0) damagePlayer(TRAP_H);
           }
           continue;
         }
@@ -1907,23 +2034,87 @@
           t.phase = (t.phase + 1) % 240;
           const hole = t.phase >= 190;
           if (hole && playerOnTrapTile(t) && state.tick % 22 === 0) {
-            damagePlayer(1);
+            damagePlayer(TRAP_N);
             p.slowTimer = Math.max(p.slowTimer, 20);
+          }
+          continue;
+        }
+        if (t.kind === 'plate') {
+          // بلاطة ضغط: تحذير 0.8 ثانية ثم ضرر + عكس اتجاه العصا 3 ثوانٍ
+          if (t.cd > 0) { t.cd--; continue; }
+          if (playerOnTrapTile(t) && !(t.charge > 0)) { t.charge = 48; bus.emit('sfx', 'click'); }
+          if (t.charge > 0) {
+            t.charge--;
+            if (t.charge === 0) {
+              const pcx = (t.tx + 0.5) * TILE, pcy = (t.ty + 0.5) * TILE;
+              if (dist(p.x, p.y, pcx, pcy) < TILE * 1.4) {
+                damagePlayer(TRAP_N);
+                state.reverseT = 180;
+                spawnText(p.x, p.y - 30, '↔ ' + tr('controlsReversed', 'الاتجاه معكوس!'), '#c06eff', 1.1);
+                bus.emit('sfx', 'buff');
+              }
+              t.cd = 150;
+            }
+          }
+          continue;
+        }
+        if (t.kind === 'laser') {
+          // ليزر يتحرك بين عمودين: تحذير 0.8 ثانية ثم شعاع ضرره 3
+          t.phase = (t.phase + 1) % (t.cycle || 220);
+          const span = t.horizontal ? (t.x2 - t.x1) : (t.y2 - t.y1);
+          const mid = 0.5 + 0.5 * Math.sin(state.tick * 0.02 + (t.tx || 0));
+          if (t.horizontal) t.beamX = t.x1 + span * mid; else t.beamY = t.y1 + span * mid;
+          t.warn = t.phase >= 120 && t.phase < 168;
+          const firing = t.phase >= 168 && t.phase < 204;
+          t.firing = firing;
+          if (firing) {
+            const perp = t.horizontal ? Math.abs(p.y - t.y) : Math.abs(p.x - t.x);
+            const along = t.horizontal ? (p.x >= t.x1 - 4 && p.x <= t.x2 + 4) : (p.y >= t.y1 - 4 && p.y <= t.y2 + 4);
+            if (perp < 10 && along && state.tick % 20 === 0) damagePlayer(TRAP_H);
+          }
+          continue;
+        }
+        if (t.kind === 'fallCeil') {
+          // سقف يسقط ببطء: ظل متضخم كتحذير ثم ضرر 3 في نطاق
+          t.phase = (t.phase + 1) % (t.cycle || 280);
+          const fcx = (t.tx + 0.5) * TILE, fcy = (t.ty + 0.5) * TILE;
+          t.warn = t.phase >= 150 && t.phase < 198;
+          if (t.warn && t.phase % 14 === 0) spawnParticles(fcx, fcy - 34, '#8a7f72', 2, 1.1, 3);
+          if (t.phase === 198) {
+            addShake(6, 8);
+            spawnParticles(fcx, fcy, '#6b6258', 18, 4.2, 5);
+            bus.emit('sfx', 'explosion');
+            if (dist(p.x, p.y, fcx, fcy) < TILE * 1.7) damagePlayer(TRAP_H);
+            t.rubbleT = 34;
+          }
+          if (t.rubbleT > 0) t.rubbleT--;
+          continue;
+        }
+        if (t.kind === 'fireJet') {
+          // نار أرضية بإيقاع واضح: مطفأة → دخان (تحذير) → لهب
+          t.phase = (t.phase + 1) % (t.cycle || 220);
+          t.firing = t.phase >= 168 && t.phase < 218;
+          t.warn = t.phase >= 120 && t.phase < 168;
+          if (t.firing) {
+            if (state.tick % 4 === 0) spawnParticles((t.tx + 0.5) * TILE, (t.ty + 0.2) * TILE, '#ff9100', 2, 2.4, 4);
+            if (playerOnTrapTile(t) && state.tick % 24 === 0) damagePlayer(TRAP_H);
+          } else if (t.warn && state.tick % 7 === 0) {
+            spawnParticles((t.tx + 0.5) * TILE, (t.ty + 0.3) * TILE, '#5c5348', 1, 1.2, 4);
           }
           continue;
         }
         t.phase = (t.phase + 1) % 120;
         if (t.kind === 'spike') {
-          if (t.phase >= 45 && t.phase < 90 && playerOnTrapTile(t) && state.tick % 20 === 0) damagePlayer(1);
+          if (t.phase >= 45 && t.phase < 90 && playerOnTrapTile(t) && state.tick % 20 === 0) damagePlayer(TRAP_N);
         } else if (t.kind === 'poison') {
           if (playerOnTrapTile(t) && state.tick % 26 === 0) {
-            damagePlayer(1);
+            damagePlayer(TRAP_N);
             p.slowTimer = Math.max(p.slowTimer, 45);
             spawnParticles(p.x, p.y, '#7ef059', 5, 2.2, 3);
           }
         } else if (t.kind === 'lava') {
           if (playerOnTrapTile(t) && state.tick % 30 === 0) {
-            damagePlayer(1);
+            damagePlayer(TRAP_H);
             spawnParticles(p.x, p.y, '#ff7043', 6, 2.6, 3);
           }
         }
@@ -1954,6 +2145,9 @@
         const s = room.spawnQueue[i];
         s.timer--;
         if (s.timer <= 0) {
+          // الفحص النهائي قبل ظهور العدو للاعب: أي موضع خارج الأرضية أو قرب الجدار يُنقل
+          const okPos = validSpawnPos(room, s.x, s.y);
+          s.x = okPos.x; s.y = okPos.y;
           spawnEnemyEntity(s.type, s.x, s.y, room, { elite: s.elite || s.mini, mini: s.mini });
           spawnParticles(s.x, s.y, s.mini ? '#ff9100' : '#ff5252', s.mini ? 22 : 10, s.mini ? 4.5 : 3.2, s.mini ? 5 : 4);
           if (s.mini) showBanner('MINI BOSS!', 'زعيم صغير!', 60);
@@ -2238,6 +2432,7 @@
       const edge = TILE + 26;
       for (const dir of ['N', 'S', 'W', 'E']) {
         if (!room.doors[dir]) continue;
+        if (room.neighbors[dir] === undefined) continue; // باب غير مرتبط = لا عبور
         const lane = room.doorLane ? room.doorLane[dir] : (dir === 'N' || dir === 'S' ? room.w / 2 : room.h / 2);
         if (lane === undefined || lane === null || lane === 0) continue;
         let hit = false;
@@ -2334,6 +2529,8 @@
         if (state.stageGrace <= 0) { state.stageGrace = null; goToNextStage(); }
       }
 
+      if (state.reverseT > 0) state.reverseT--;
+
       // Downed in peer co-op: countdown; revive via nearby allies
       if (state.downed) {
         const pd = state.player;
@@ -2421,8 +2618,9 @@
         return; // باقي المحاكاة تتوقف أثناء السقوط
       }
 
-      // Movement
+      // Movement (بلاطة الضغط تعكس اتجاه العصا مؤقتاً)
       const spdMul = p.slowTimer > 0 ? 0.6 : 1.0;
+      const rv = state.reverseT > 0 ? -1 : 1;
       if (p.dashTimer > 0) {
         p.x += p.dashDx;
         p.y += p.dashDy;
@@ -2431,8 +2629,8 @@
           state.afterimages.push({ x: p.x, y: p.y, heroId: p.heroId, skinId: p.skinId, facing: p.facing, life: 10 });
         }
       } else {
-        const tx = input.moveX * p.baseSpeed * spdMul * 1.45;
-        const ty = input.moveY * p.baseSpeed * spdMul * 1.45;
+        const tx = input.moveX * rv * p.baseSpeed * spdMul * 1.45;
+        const ty = input.moveY * rv * p.baseSpeed * spdMul * 1.45;
         const accel = room && room.slippery ? 0.07 : 0.35; // ice: slow drift
         p.vx += (tx - p.vx) * accel;
         p.vy += (ty - p.vy) * accel;
@@ -2668,6 +2866,16 @@
 
         // Bullets stop on walls-of-room handled above; check obstacles now
         if (room) {
+          // جدران قالب الغرفة تسد الرصاص (رحمة 4 إطارات لرصاص الأعداء المنطلق من الجدار)
+          if (room.floor && room.floor.length) {
+            const age = b.maxLife - b.life;
+            if (!(b.owner === 'enemy' && age < 4) &&
+                !tileWalkable(room, Math.floor(b.x / TILE), Math.floor(b.y / TILE))) {
+              spawnParticles(b.x, b.y, b.color || '#cfd8e0', 3, 2, 3);
+              bulletPool.releaseAt(idx);
+              return;
+            }
+          }
           const obResult = hitObstacle(room, b.x, b.y);
           if (obResult) {
             bulletPool.releaseAt(idx);
@@ -2764,7 +2972,7 @@
         const h = state.hazards[i];
         h.life--;
         if (h.timer > 0) h.timer--;
-        else if (dist(p.x, p.y, h.x, h.y) < h.r && state.tick % 18 === 0) damagePlayer(1);
+        else if (dist(p.x, p.y, h.x, h.y) < h.r && state.tick % 18 === 0) damagePlayer(BAL.trapDamageNormal || 2);
         if (h.life <= 0) state.hazards.splice(i, 1);
       }
 
@@ -2828,6 +3036,7 @@
       currentRoom, enterHub, startRun, enterStage, enterBiome, advanceStage, goToNextStage, loadRoom,
       step, pickBuff, doInteract, damagePlayer, damageEnemy,
       startWave, dropRewardBurst, hitObstacle, explodeBomber, updateWaves, hasLineOfSight, acquireTarget, tapAim, checkGate, rollRoomEvent, enterArena,
+      validSpawnPos, spawnTileOk, tileWalkable, collideObstacles,
       applyNetSnapshot, reviveMe
     };
   }

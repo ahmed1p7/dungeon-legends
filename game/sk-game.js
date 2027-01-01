@@ -607,6 +607,7 @@
     Audio.unlock();
     Audio.playSfx('click');
     const eng = ensureEngine();
+    DL.SKGameAPI.engine = eng;
     showSKScreen('screen-sk-play');
     resizeCanvas();
     eng.state.autoAim = Save.data.settings.autoAim;

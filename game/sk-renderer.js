@@ -116,6 +116,13 @@
           ctx.fillRect(px + 4, py + 3, TILE - 10, 3);
           continue;
         }
+        // الحافة المرتفعة (حصينة): شريط إضاءة يوحي بالارتفاع
+        if (room.high && room.high.length && ((c <= 2) || (c >= COLS - 3) || (r <= 2) || (r >= ROWS - 3)) && room.shapeKind === 'fortress') {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
+          ctx.fillRect(px, py, TILE, 5);
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+          ctx.fillRect(px, py + TILE - 6, TILE, 6);
+        }
         // ---- floor: varied tiles + sparse organic detail (no obvious grid) ----
         const hash = (r * 31 + c * 17 + ((r * c) % 7)) % 97;
         let tileCol = 0;
@@ -275,6 +282,27 @@
         ctx.beginPath(); ctx.ellipse(px + TILE / 2, py + TILE / 2, TILE * 0.4, TILE * 0.3, 0, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = 'rgba(174, 224, 247, 0.3)';
         ctx.beginPath(); ctx.ellipse(px + TILE / 2 - 4, py + TILE / 2 - 3, 6, 3, 0, 0, Math.PI * 2); ctx.fill();
+      } else if (d.kind === 'crack') {
+        ctx.strokeStyle = 'rgba(16, 12, 10, 0.55)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(px + 5, py + 8);
+        ctx.lineTo(px + 14, py + 16);
+        ctx.lineTo(px + 10, py + 28);
+        ctx.moveTo(px + 14, py + 16);
+        ctx.lineTo(px + 24, py + 22);
+        ctx.stroke();
+      } else if (d.kind === 'stain') {
+        ctx.fillStyle = 'rgba(52, 84, 48, 0.4)';
+        ctx.beginPath(); ctx.ellipse(px + TILE / 2 + 2, py + TILE / 2 + 2, TILE * 0.32, TILE * 0.24, 0.4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(70, 110, 60, 0.32)';
+        ctx.beginPath(); ctx.ellipse(px + TILE / 2 - 4, py + TILE / 2 - 2, TILE * 0.18, TILE * 0.14, 0, 0, Math.PI * 2); ctx.fill();
+      } else if (d.kind === 'ash') {
+        ctx.fillStyle = 'rgba(120, 114, 108, 0.5)';
+        ctx.fillRect(px + 6, py + 10, 3, 2); ctx.fillRect(px + 16, py + 6, 2, 2);
+        ctx.fillRect(px + 22, py + 20, 3, 2); ctx.fillRect(px + 10, py + 26, 2, 2);
+        ctx.fillStyle = 'rgba(160, 152, 144, 0.4)';
+        ctx.fillRect(px + 12, py + 14, 2, 2); ctx.fillRect(px + 26, py + 12, 2, 2);
       }
     });
 
@@ -689,10 +717,14 @@
           }
         }
       }
-      if (room.doors.N && !isSecretCracked(room, 'N')) drawDoorArch((cMid - 1) * TILE, 0, true), drawDoor((cMid - 1) * TILE, 0, true), drawDoor(cMid * TILE, 0, true);
-      if (room.doors.S && !isSecretCracked(room, 'S')) drawDoorArch((cMid - 1) * TILE, (ROWS - 1) * TILE, true), drawDoor((cMid - 1) * TILE, (ROWS - 1) * TILE, false), drawDoor(cMid * TILE, (ROWS - 1) * TILE, false);
-      if (room.doors.W && !isSecretCracked(room, 'W')) drawDoorArch(0, (rMid - 1) * TILE, false), drawDoor(0, (rMid - 1) * TILE, false), drawDoor(0, rMid * TILE, false);
-      if (room.doors.E && !isSecretCracked(room, 'E')) drawDoorArch((COLS - 1) * TILE, (rMid - 1) * TILE, false), drawDoor((COLS - 1) * TILE, (rMid - 1) * TILE, false), drawDoor((COLS - 1) * TILE, rMid * TILE, false);
+      /* باب يُعرض فقط عند ارتباطه بغرفة مجاورة فعلياً (قاعدة: الباب غير المرتبط يُخفى) */
+      function doorLinked(dirName) {
+        return room.doors[dirName] && room.neighbors[dirName] !== undefined && !isSecretCracked(room, dirName);
+      }
+      if (doorLinked('N')) { drawDoorArch((cMid - 1) * TILE, 0, true); drawDoor((cMid - 1) * TILE, 0, true); drawDoor(cMid * TILE, 0, true); }
+      if (doorLinked('S')) { drawDoorArch((cMid - 1) * TILE, (ROWS - 1) * TILE, true); drawDoor((cMid - 1) * TILE, (ROWS - 1) * TILE, false); drawDoor(cMid * TILE, (ROWS - 1) * TILE, false); }
+      if (doorLinked('W')) { drawDoorArch(0, (rMid - 1) * TILE, false); drawDoor(0, (rMid - 1) * TILE, false); drawDoor(0, rMid * TILE, false); }
+      if (doorLinked('E')) { drawDoorArch((COLS - 1) * TILE, (rMid - 1) * TILE, false); drawDoor((COLS - 1) * TILE, (rMid - 1) * TILE, false); drawDoor((COLS - 1) * TILE, rMid * TILE, false); }
 
       function isSecretCracked(r, dirName) {
         const nid = r.neighbors[dirName];
@@ -866,6 +898,24 @@
         }
       });
 
+      // نار أرضية (fireJet): مطفأة/تحذير/اشتعال بإيقاع واضح
+      (room.traps || []).forEach(function (t) {
+        if (t.kind !== 'fireJet') return;
+        const px = t.tx * TILE, py = t.ty * TILE;
+        if (t.firing) {
+          ctx.fillStyle = 'rgba(255, 112, 40, 0.55)';
+          ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
+          ctx.fillStyle = 'rgba(255, 200, 80, 0.5)';
+          ctx.fillRect(px + 8, py + 8, TILE - 16, TILE - 16);
+        } else if (t.warn) {
+          ctx.fillStyle = 'rgba(255, 145, 0, ' + (0.15 + 0.12 * Math.sin(st.tick * 0.4)) + ')';
+          ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
+        } else {
+          ctx.fillStyle = 'rgba(40, 30, 24, 0.45)';
+          ctx.fillRect(px + 4, py + 4, TILE - 8, TILE - 8);
+        }
+      });
+
       // Trap visuals
       if (!room.trapsDisabled) {
         room.traps.forEach(function (t) {
@@ -914,6 +964,62 @@
             if (warning || firing) {
               ctx.fillStyle = firing ? 'rgba(255, 145, 0, 0.6)' : 'rgba(255, 145, 0, 0.25)';
               ctx.beginPath(); ctx.arc(sx2, sy2 - 8, firing ? 12 : 7, 0, Math.PI * 2); ctx.fill();
+            }
+          } else if (t.kind === 'plate') {
+            const px = t.tx * TILE, py = t.ty * TILE;
+            const armed = t.charge > 0;
+            ctx.fillStyle = armed ? (Math.floor(st.tick / 4) % 2 === 0 ? '#c06eff' : '#7a3fa8') : '#565e70';
+            ctx.fillRect(px + 6, py + 6, TILE - 12, TILE - 12);
+            ctx.strokeStyle = armed ? '#ffd54f' : '#8a99ad';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(px + 6, py + 6, TILE - 12, TILE - 12);
+            ctx.fillStyle = armed ? '#ffffff' : '#9fb0c8';
+            ctx.font = 'bold 14px monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('⇄', px + TILE / 2, py + TILE / 2 + 5);
+          } else if (t.kind === 'laser') {
+            if (t.warn) {
+              ctx.save();
+              ctx.globalAlpha = 0.35 + 0.25 * Math.sin(st.tick * 0.35);
+              ctx.strokeStyle = '#ff3d5a';
+              ctx.lineWidth = 2;
+              ctx.setLineDash([6, 6]);
+              ctx.beginPath();
+              if (t.horizontal) { ctx.moveTo(t.x1, t.y); ctx.lineTo(t.x2, t.y); }
+              else { ctx.moveTo(t.x, t.y1); ctx.lineTo(t.x, t.y2); }
+              ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.restore();
+            }
+            if (t.firing) {
+              ctx.save();
+              ctx.strokeStyle = '#ff1744';
+              ctx.lineWidth = 4;
+              ctx.shadowColor = '#ff1744';
+              ctx.shadowBlur = 8;
+              ctx.beginPath();
+              if (t.horizontal) { ctx.moveTo(t.x1, t.y); ctx.lineTo(t.x2, t.y); }
+              else { ctx.moveTo(t.x, t.y1); ctx.lineTo(t.x, t.y2); }
+              ctx.stroke();
+              ctx.restore();
+            }
+          } else if (t.kind === 'fallCeil') {
+            const px = t.tx * TILE + TILE / 2;
+            const py = t.ty * TILE + TILE / 2;
+            if (t.warn) {
+              const grow = (t.phase - 150) / 48;
+              ctx.fillStyle = 'rgba(10, 8, 6, ' + (0.25 + grow * 0.4) + ')';
+              ctx.beginPath();
+              ctx.ellipse(px, py, TILE * (0.4 + grow * 0.8), TILE * (0.3 + grow * 0.6), 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#ff3d5a';
+              ctx.font = 'bold 16px monospace';
+              ctx.textAlign = 'center';
+              if (Math.floor(st.tick / 5) % 2 === 0) ctx.fillText('!', px, py - TILE * 0.6);
+            }
+            if (t.rubbleT > 0) {
+              ctx.fillStyle = 'rgba(90, 82, 72, 0.75)';
+              for (let i = 0; i < 5; i++) ctx.fillRect(px - 14 + i * 7, py - 4 + (i % 2) * 8, 5, 5);
             }
           } else if (t.kind === 'crack') {
             const px = t.tx * TILE;
