@@ -27,6 +27,9 @@
     ttkBossWorld8: { min: 90, max: 120 },
     ttkLegendaryVsBoss: { min: 25 },
 
+    /* ---- Performance ---- */
+    maxParticles: 240,          /* hard cap on live particles (60 FPS on mobile) */
+
     /* ---- Enemy HP scaling ---- */
     enemyHpPerStage: 0.25,      /* +25% HP per stage number */
     enemyHpPerWorld: 0.15,      /* +15% HP per world index */
@@ -62,7 +65,7 @@
   };
 
   root.DL = root.DL || {};
-  root.DL.VERSION = '3.7.0';
+  root.DL.VERSION = '3.7.1';
   root.DL.BALANCE = BALANCE;
 
   if (typeof module === 'object' && module.exports) {

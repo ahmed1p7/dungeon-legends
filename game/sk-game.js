@@ -79,7 +79,7 @@
       theHost: 'the host', aPlayer: 'a player', revivedByFriend: 'Your friend revived you!'
     },
     ar: {
-      play: 'ادخل اللوبي (HUB)', quick: 'جولة سريعة', lan: 'لعب جماعي Wi-Fi',
+      play: 'دخول اللوبي / ENTER HUB', quick: 'جولة سريعة', lan: 'لعب جماعي Wi-Fi',
       settings: 'الإعدادات', shop: 'المتجر / اليومي', credits: 'الحقوق',
       resume: 'استكمال', hub: 'العودة للوبي', menu: 'القائمة الرئيسية',
       retry: 'إعادة المحاولة', ngplus: 'لعبة جديدة+', paused: 'إيقاف مؤقت',
@@ -219,13 +219,18 @@
   let lobbyStatic = null;
   let lobbyHeroId = null;
   function lobbyLayout(w, h) {
-    const wallBase = Math.round(h * 0.46);
+    const landscape = w > h * 1.15;
+    const wallBase = Math.round(h * (landscape ? 0.44 : 0.46));
+    // landscape (the Android orientation): the hero stands in front of the back wall with its feet
+    // well above the character card; portrait keeps the hero lower on the rug
+    const heroSize = landscape ? Math.round(Math.min(200, Math.max(130, h * 0.46)))
+                               : Math.round(Math.min(170, Math.max(120, Math.min(w, h) * 0.26)));
     return {
-      w, h, wallBase,
-      heroX: Math.round(w * 0.30), heroY: Math.round(w < 520 ? h * 0.70 : h * 0.72),
-      heroSize: Math.round(Math.min(170, Math.max(120, Math.min(w, h) * 0.26))),
+      w, h, wallBase, landscape, heroSize,
+      heroX: Math.round(w * (landscape ? 0.27 : 0.30)),
+      heroY: landscape ? Math.round(h * 0.62) : Math.round(w < 520 ? h * 0.70 : h * 0.72),
       portalX: Math.round(w * 0.76), portalY: Math.round(w < 520 ? h * 0.40 : h * 0.44),
-      portalR: Math.round(Math.min(w, h) * 0.12)
+      portalR: Math.round(Math.min(w, h) * (landscape ? 0.14 : 0.12))
     };
   }
   function buildLobbyStatic(w, h) {
@@ -1446,6 +1451,7 @@
       engine.step(inp, wmx, wmy);
     }
 
+    engine.state.lowFx = !!Save.data.settings.batterySaver; // fewer particles/decor in battery-saver mode
     layout = DL.renderSK(ctx, engine, canvas.width, canvas.height, Save.data.settings.lang || 'ar');
     engine.state._view = layout;
 

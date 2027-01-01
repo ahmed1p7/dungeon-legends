@@ -962,6 +962,80 @@ def make_boss(kind, frame_idx):
         rect(d, 50, 6 + bob, 57, 12 + bob, cyan)
         if phase2:
             px(d, 49, 2 + bob, purple); px(d, 58, 3 + bob, purple); px(d, 47, 16 + bob, purple)
+    elif kind == 'trench_leviathan':
+        # BOSS - Trench Leviathan: teal sea serpent head with fins, crest and yellow eyes (Abyss Trench)
+        teal = hex_c('#1f8a8a') if not phase2 else hex_c('#26c6da')
+        teal_hi = shade(teal, 1.35); dark = hex_c('#0d3b4a')
+        fin = hex_c('#ffb300') if not phase2 else hex_c('#ffe600')
+        oval(d, 14, 14 + bob, 54, 56 + bob, teal)
+        oval(d, 20, 20 + bob, 48, 40 + bob, teal_hi)
+        # side fins
+        rect(d, 2, 26 + bob, 14, 44 + bob, dark); rect(d, 50, 26 + bob, 62, 44 + bob, dark)
+        for fx in (4, 8, 12): rect(d, fx, 22 + bob, fx + 2, 48 + bob, teal_hi)
+        for fx in (52, 56): rect(d, fx, 22 + bob, fx + 2, 48 + bob, teal_hi)
+        # dorsal crest
+        for cx_ in (22, 30, 38):
+            rect(d, cx_, 4 + bob, cx_ + 5, 16 + bob, fin)
+        # eyes + snout
+        rect(d, 22, 26 + bob, 30, 32 + bob, hex_c('#ffea00')); rect(d, 36, 26 + bob, 44, 32 + bob, hex_c('#ffea00'))
+        rect(d, 25, 28 + bob, 28, 31 + bob, BLACK); rect(d, 38, 28 + bob, 41, 31 + bob, BLACK)
+        rect(d, 24, 42 + bob, 42, 50 + bob, dark)
+        for tx_ in (26, 31, 36): rect(d, tx_, 42 + bob, tx_ + 2, 46 + bob, WHITE)
+        if phase2:
+            for ax, ay in ((8, 10), (56, 8), (6, 54), (58, 52)):
+                px(d, ax, ay + bob, hex_c('#b2fff4'))
+    elif kind == 'dune_sovereign':
+        # BOSS - Dune Sovereign: golden pharaoh mask, striped headdress, orange aura (Sunscorch Dunes)
+        gold = hex_c('#d9a400') if not phase2 else hex_c('#ffb300')
+        gold_hi = shade(gold, 1.3); sand = hex_c('#c2a35e'); cloth = hex_c('#2a4ba0')
+        band = hex_c('#e03131')
+        # body / cloak
+        rect(d, 16, 34 + bob, 48, 60 + bob, sand)
+        rect(d, 20, 38 + bob, 44, 56 + bob, shade(sand, 1.15))
+        # headdress (striped nemes)
+        rect(d, 10, 6 + bob, 54, 34 + bob, cloth)
+        for hy in range(8, 34, 6):
+            rect(d, 10, hy + bob, 54, (hy + 2) + bob, band)
+        rect(d, 16, 2 + bob, 48, 12 + bob, cloth)
+        rect(d, 22, 3 + bob, 42, 5 + bob, band)
+        # mask
+        rect(d, 20, 12 + bob, 44, 34 + bob, gold)
+        rect(d, 22, 14 + bob, 42, 20 + bob, gold_hi)
+        rect(d, 24, 20 + bob, 31, 25 + bob, BLACK); rect(d, 33, 20 + bob, 40, 25 + bob, BLACK)
+        rect(d, 26, 21 + bob, 29, 24 + bob, hex_c('#ffea00')); rect(d, 35, 21 + bob, 38, 24 + bob, hex_c('#ffea00'))
+        rect(d, 30, 28 + bob, 34, 32 + bob, shade(gold, 0.7))
+        rect(d, 26, 32 + bob, 38, 33 + bob, BLACK)
+        # cobra crest
+        rect(d, 30, 0 + bob, 34, 10 + bob, gold_hi); oval(d, 28, 0 + bob, 36, 5 + bob, band)
+        # collar
+        rect(d, 18, 36 + bob, 46, 40 + bob, band); rect(d, 22, 41 + bob, 42, 44 + bob, gold_hi)
+        if phase2:
+            for ax, ay in ((6, 12), (58, 10), (4, 46), (60, 44), (32, 62)):
+                px(d, ax, ay + bob, hex_c('#ffe600'))
+    elif kind == 'phantom_sovereign':
+        # BOSS - Phantom Sovereign: ghostly purple king, tattered robe, glowing eyes, crown (Haunted Palace)
+        robe = hex_c('#5a3a8a') if not phase2 else hex_c('#7a3fb0')
+        robe_hi = shade(robe, 1.3); ghost = hex_c('#d8c8f0'); crown = hex_c('#ffd54f')
+        oval(d, 14, 30 + bob, 54, 62 + bob, robe)
+        rect(d, 18, 14 + bob, 48, 40 + bob, robe)
+        rect(d, 20, 16 + bob, 34, 30 + bob, robe_hi)
+        # tattered robe hem
+        for hx in (16, 24, 32, 40, 48):
+            rect(d, hx, 56 + bob, hx + 4, 63 + bob, robe)
+        # ghostly face
+        rect(d, 22, 18 + bob, 44, 32 + bob, ghost)
+        rect(d, 26, 22 + bob, 31, 27 + bob, hex_c('#e040fb')); rect(d, 35, 22 + bob, 40, 27 + bob, hex_c('#e040fb'))
+        rect(d, 27, 23 + bob, 30, 26 + bob, BLACK); rect(d, 36, 23 + bob, 39, 26 + bob, BLACK)
+        rect(d, 30, 29 + bob, 36, 31 + bob, shade(ghost, 0.7))
+        # crown
+        rect(d, 22, 10 + bob, 44, 16 + bob, crown)
+        for cx_ in (23, 31, 39):
+            rect(d, cx_, 6 + bob, cx_ + 3, 11 + bob, crown)
+        # wisp arms
+        rect(d, 6, 30 + bob, 16, 44 + bob, ghost); rect(d, 48, 30 + bob, 58, 44 + bob, ghost)
+        if phase2:
+            for ax, ay in ((8, 18), (56, 16), (10, 54), (54, 52)):
+                px(d, ax, ay + bob, hex_c('#f0d8ff'))
     else:
         # Fallback blob boss
         oval(d, 14, 16 + bob, 50, 50 + bob, hex_c('#5be36b'))
@@ -970,7 +1044,7 @@ def make_boss(kind, frame_idx):
     return auto_outline(img, aura)
 
 
-BOSS_LIST = ['goblin_king', 'crypt_guardian', 'forest_warden', 'frozen_colossus', 'demon_lord', 'armored_king', 'ancient_dragon', 'mirror_lord', 'secret_watcher']
+BOSS_LIST = ['goblin_king', 'crypt_guardian', 'trench_leviathan', 'dune_sovereign', 'phantom_sovereign', 'forest_warden', 'frozen_colossus', 'demon_lord', 'armored_king', 'ancient_dragon', 'mirror_lord', 'secret_watcher']
 
 
 def make_biome_tiles(biome_spec):

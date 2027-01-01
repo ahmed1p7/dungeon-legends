@@ -99,7 +99,7 @@
       bombs: [],
       orbs: [],
       doorCd: 0,
-      roomSlide: null,
+      transition: null,   // مشي الانتقال بين الغرف: { fromId, toId, dir, dx, dy, sx, sy, ex, ey, t, dur, wx, wy }
       afterimages: [],
       groundLoot: [],
       remotePlayers: [],
@@ -130,10 +130,16 @@
       currentTarget: null,   // enemy shown with the target marker
       lockTargetId: null,    // hard lock from a tap
       softTargetId: null,    // sticky auto-aim target
-      shakeEnabled: opts.shakeEnabled !== false
+      shakeEnabled: opts.shakeEnabled !== false,
+      lowFx: false // تفعيله من الإعدادات (توفير البطارية)
     };
 
     function spawnParticles(x, y, color, count, speed, size) {
+      // سقف الجسيمات + تخفيض في وضع توفير البطارية (60 إطاراً ثابتة على الجوال)
+      const cap = BAL.maxParticles || 240;
+      if (particlePool.active.length >= cap) return;
+      if (state.lowFx) { count = Math.ceil(count / 2); size = Math.min(size, 4); }
+      count = Math.min(count, cap - particlePool.active.length);
       for (let i = 0; i < count; i++) {
         const p = particlePool.acquire();
         const ang = Math.random() * Math.PI * 2;
@@ -420,10 +426,35 @@
       });
       state.scene = 'dungeon';
       state.paused = false;
+      state.transition = null;
       loadRoom(state.dungeon.startId, null);
+      validateStage();
       showBanner((state.worldIdx + 1) + '-' + state.stageNum + '  ' + b.name, b.nameAr, 110);
       bus.emit('stage', { worldIdx: state.worldIdx, stageNum: state.stageNum, biome: b });
       bus.emit('scene', { scene: 'dungeon', biome: b });
+    }
+
+    /* تحقق ما قبل المرحلة: من موضع اللاعب يمكن الوصول (BFS) إلى كل باب مرتبط في غرفة البداية،
+       وإلا يُنقل اللاعب إلى مركز الغرفة الآمن */
+    function validateStage() {
+      const d = state.dungeon;
+      if (!d) return true;
+      const start = d.rooms[d.startId];
+      const reach = reachMap(start);
+      let ok = true;
+      ['N', 'S', 'E', 'W'].forEach(function (dir) {
+        if (!start.doors[dir] || start.neighbors[dir] === undefined) return;
+        (start.doorTiles[dir] || []).forEach(function (t) {
+          const inner = dir === 'N' ? [t[0], t[1] + 1] : dir === 'S' ? [t[0], t[1] - 1] : dir === 'W' ? [t[0] + 1, t[1]] : [t[0] - 1, t[1]];
+          if (!reach.has(inner[0] + ',' + inner[1])) ok = false;
+        });
+      });
+      if (!ok) {
+        const c = safeEntryPos(start, start.w / 2, start.h / 2);
+        state.player.x = c.x; state.player.y = c.y;
+        start._reach = null;
+      }
+      return ok;
     }
 
     function goToNextStage() {
@@ -699,11 +730,50 @@
       return !nearDoor;
     }
 
-    /* الفحص النهائي قبل ظهور أي عدو: موضع خارج عن الأرضية/قريب من الجدار يُنقل */
+    /* خريطة الوصول (BFS) من موضع اللاعب الحالي على البلاطات القابلة للمشي بلا عوائق —
+       كل عدو يجب أن يظهر على بلاطة قابلة للوصول، وإلا يُنقل لأقرب بلاطة واصلة */
+    function reachMap(room) {
+      const p = state.player;
+      const fromKey = p ? p.x + ',' + p.y : 'c';
+      if (!room._reach || room._reachFrom !== fromKey || room._reachObs !== (room.obsVersion || 0)) {
+        const fs = floorSetOf(room);
+        const blocked = new Set();
+        room.obstacles.forEach(function (o) { if (o.alive !== false) blocked.add(o.tx + ',' + o.ty); });
+        const sx = Math.floor((p ? p.x : room.w / 2) / TILE), sy = Math.floor((p ? p.y : room.h / 2) / TILE);
+        const seen = new Set();
+        const startOk = fs.has(sx + ',' + sy) && !blocked.has(sx + ',' + sy);
+        const q = startOk ? [[sx, sy]] : [];
+        if (startOk) seen.add(sx + ',' + sy);
+        while (q.length > 0) {
+          const cur = q.shift();
+          [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (dd) {
+            const nk = (cur[0] + dd[0]) + ',' + (cur[1] + dd[1]);
+            if (seen.has(nk) || !fs.has(nk) || blocked.has(nk)) return;
+            seen.add(nk);
+            q.push([cur[0] + dd[0], cur[1] + dd[1]]);
+          });
+        }
+        room._reach = seen;
+        room._reachFrom = fromKey;
+        room._reachObs = room.obsVersion || 0;
+      }
+      return room._reach;
+    }
+
+    /* الفحص النهائي قبل ظهور أي عدو: موضع خارج عن الأرضية/قريب من الجدار/غير واصل يُنقل */
     function validSpawnPos(room, x, y) {
       const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
-      if (spawnTileOk(room, tx, ty)) return { x: x, y: y };
-      return pickFloor(room);
+      const reach = reachMap(room);
+      if (spawnTileOk(room, tx, ty) && reach.has(tx + ',' + ty)) return { x: x, y: y };
+      let best = null, bestD = Infinity;
+      reach.forEach(function (k) {
+        const parts = k.split(',');
+        if (!spawnTileOk(room, +parts[0], +parts[1])) return;
+        const bx = (+parts[0]) * TILE + TILE / 2, by = (+parts[1]) * TILE + TILE / 2;
+        const d = dist(bx, by, x, y);
+        if (d < bestD) { bestD = d; best = { x: bx, y: by }; }
+      });
+      return best || pickFloor(room);
     }
 
     /* موضع عشوائي على أرضية الغرفة الفعلية (يحترم أشكال الغرف + قواعد الأمان) */
@@ -828,6 +898,40 @@
       }
     }
 
+    /* موضع دخول آمن لأي كيان: أرضية + جيران أرضيون + لا عائق فوقه — وإلا أقرب بلاطة صالحة */
+    function safeEntryPos(room, x, y) {
+      const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
+      const fs = floorSetOf(room);
+      const okTile = function (ax, ay) {
+        if (!fs.has(ax + ',' + ay)) return false;
+        if (!fs.has((ax + 1) + ',' + ay) || !fs.has((ax - 1) + ',' + ay) ||
+            !fs.has(ax + ',' + (ay + 1)) || !fs.has(ax + ',' + (ay - 1))) return false;
+        for (const o of room.obstacles) {
+          if (o.alive !== false && Math.abs(o.tx - ax) <= 1 && Math.abs(o.ty - ay) <= 1) return false;
+        }
+        return true;
+      };
+      if (okTile(tx, ty)) return { x: x, y: y };
+      let best = null, bestD = Infinity;
+      fs.forEach(function (k) {
+        const parts = k.split(',');
+        const ax = +parts[0], ay = +parts[1];
+        if (!okTile(ax, ay)) return;
+        const cx = ax * TILE + TILE / 2, cy = ay * TILE + TILE / 2;
+        const d = dist(cx, cy, x, y);
+        if (d < bestD) { bestD = d; best = { x: cx, y: cy }; }
+      });
+      if (best) return best;
+      let fb = null, fbd = Infinity;
+      fs.forEach(function (k) {
+        const parts = k.split(',');
+        const cx = (+parts[0]) * TILE + TILE / 2, cy = (+parts[1]) * TILE + TILE / 2;
+        const d = dist(cx, cy, x, y);
+        if (d < fbd) { fbd = d; fb = { x: cx, y: cy }; }
+      });
+      return fb || { x: room.w / 2, y: room.h / 2 };
+    }
+
     function loadRoom(roomId, fromDir) {
       bulletPool.releaseAll();
       state.minions = [];
@@ -855,23 +959,16 @@
       const p = state.player;
       /* الدخول من باب: اللاعب يظهر عند الباب المقابل (على محور فتحته الفعلي) وليس في منتصف الجدار
          مثال: عبور الباب الشمالي ⇒ الظهور عند الباب الجنوبي للغرفة الجديدة */
-      const ENTRY = TILE + 52; // مسافة كافية خارج منطقة تفعيل الباب
-      const laneOf = function (dir, fallback) {
-        const l = room.doorLane ? room.doorLane[dir] : 0;
-        return (l === undefined || l === null || l === 0) ? fallback : l;
-      };
-      if (fromDir === 'N') { p.x = laneOf('S', room.w / 2); p.y = room.h - ENTRY; }
-      else if (fromDir === 'S') { p.x = laneOf('N', room.w / 2); p.y = ENTRY; }
-      else if (fromDir === 'E') { p.x = ENTRY; p.y = laneOf('W', room.h / 2); }
-      else if (fromDir === 'W') { p.x = room.w - ENTRY; p.y = laneOf('E', room.h / 2); }
-      else { p.x = room.w / 2; p.y = room.h / 2 + 50; }
-      p.x = clamp(p.x, TILE + p.r, room.w - TILE - p.r);
-      p.y = clamp(p.y, TILE + p.r, room.h - TILE - p.r);
+      const ep = fromDir ? entryPointIn(room, fromDir) : { x: room.w / 2, y: room.h / 2 + 50 };
+      // التحقق النهائي: اللاعب على أرضية سالمة دائماً (لا ظهور داخل جدار أو خارج الخريطة)
+      const safe = safeEntryPos(room, ep.x, ep.y);
+      p.x = clamp(safe.x, TILE + p.r, room.w - TILE - p.r);
+      p.y = clamp(safe.y, TILE + p.r, room.h - TILE - p.r);
       p.vx = 0; p.vy = 0;
       // مهلة قصيرة قبل السماح بعبور باب آخر (منع الارتداد الفوري بين غرفتين)
       state.doorCd = fromDir ? 16 : 0;
-      state.roomSlide = fromDir ? { dir: fromDir, t: 0 } : null;
       if (state.pet) { state.pet.x = p.x - 28; state.pet.y = p.y + 8; }
+      room._reach = null; // إعادة حساب خريطة الوصول من موضع الدخول الجديد
 
       populateRoom(room);
       rollRoomEvent(room);
@@ -1013,7 +1110,7 @@
         if (root.DL && root.DL.SKPeer && root.DL.SKPeer.started) {
           root.DL.SKPeer.sendGame({ t: 'dmg', id: e.netId, dmg: finalDmg, crit: !!isCrit });
         }
-        e.hurtFlash = 6;
+        e.hurtFlash = 3;
         spawnText(e.x, e.y - 14, finalDmg + (isCrit ? '!' : ''), isCrit ? '#ffea00' : '#ffffff', isCrit ? 1.3 : 1.0);
         spawnParticles(e.x, e.y, '#fff59d', 4, 3.2, 3);
         bus.emit('sfx', isCrit ? 'crit' : 'hit');
@@ -1044,7 +1141,7 @@
         e.hp -= finalDmg;
         spawnText(e.x, e.y - 14, finalDmg + (isCrit ? '!' : ''), isCrit ? '#ffea00' : '#ffffff', isCrit ? 1.3 : 1.0);
       }
-      e.hurtFlash = 6;
+      e.hurtFlash = 3;
       if (!e.isBoss && kx !== undefined) {
         e.vx += kx;
         e.vy += ky;
@@ -1118,7 +1215,7 @@
         sp.life = 22 + rng.int(0, 10); sp.maxLife = sp.life; sp.size = e.isBoss ? 9 : 6;
         sp.color = '#b8c2cc';
       }
-      state.fxAnims.push({ kind: 'explosion', x: e.x, y: e.y, life: 12, maxLife: 12, size: e.isBoss ? 108 : 48 });
+      state.fxAnims.push({ kind: 'explosion', x: clamp(e.x, 0, (currentRoom() || { w: 9999 }).w), y: clamp(e.y, 0, (currentRoom() || { h: 9999 }).h), life: 12, maxLife: 12, size: e.isBoss ? 108 : 48 });
       addShake(e.isBoss ? 14 : 3.5, e.isBoss ? 24 : 5);
       state.hitPause = Math.max(state.hitPause, e.isBoss ? 6 : 2);
       bus.emit('sfx', 'death');
@@ -1468,7 +1565,7 @@
     function explodeBomber(e, room) {
       const blast = e.blast || 80;
       spawnParticles(e.x, e.y, '#ff9100', 26, 5.5, 6);
-      state.fxAnims.push({ kind: 'explosion', x: e.x, y: e.y, life: 12, maxLife: 12, size: blast * 1.4 });
+      state.fxAnims.push({ kind: 'explosion', x: e.x, y: e.y, life: 12, maxLife: 12, size: Math.min(150, blast * 1.3) });
       addShake(8, 12);
       bus.emit('sfx', 'explosion');
       const p = state.player;
@@ -1486,7 +1583,7 @@
     /* انفجار لمرة واحدة عند نقطة تحذير (قنبلة/صخرة ساقطة/وتد عظمي) */
     function detonateHazard(h) {
       spawnParticles(h.x, h.y, h.color || '#ff9100', 18, 5, 5);
-      state.fxAnims.push({ kind: 'explosion', x: h.x, y: h.y, life: 12, maxLife: 12, size: (h.r || 40) * 2 });
+      state.fxAnims.push({ kind: 'explosion', x: h.x, y: h.y, life: 12, maxLife: 12, size: Math.min(140, (h.r || 40) * 1.8) });
       addShake(5, 8);
       bus.emit('sfx', 'explosion');
       const pl = state.player;
@@ -1496,6 +1593,21 @@
     /* تلقيم شبحي لأعداء الغرفة: تباعد بحيث لا يتكدس عدوان فوق بعضهما */
     function separateEnemies(room) {
       const list = room.enemies;
+      // دفعة ضد التعلّق: عدو لم يتحرك لثانية وهو غير متوقف عمداً يُدفع نحو أقرب بلاطة خالية
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i];
+        if (e.isBoss || e.netControlled) continue;
+        const idleOnPurpose = e.telegraph > 0 || e.stunT > 0 || e.slashT > 0 || e.glint > 0 || e.freeze > 0 ||
+          (e.ai === 'kiter' || e.ai === 'shaman' || e.ai === 'lobber' || e.ai === 'summoner' || e.ai === 'healer');
+        if (e.moving || idleOnPurpose) { e.stuckT = 0; continue; }
+        e.stuckT = (e.stuckT || 0) + 1;
+        if (e.stuckT >= 30) {
+          e.stuckT = 0;
+          const target = pickFloor(room, e.x, e.y, 160);
+          const a = Math.atan2(target.y - e.y, target.x - e.x);
+          e.vx += Math.cos(a) * 3.5; e.vy += Math.sin(a) * 3.5;
+        }
+      }
       for (let i = 0; i < list.length; i++) {
         const a = list[i];
         for (let j = i + 1; j < list.length; j++) {
@@ -1764,10 +1876,202 @@
       e.atkCd = Math.round((e.recover || 36) * fast);
     }
 
+    /* ============ ليفياثان الخندق (Trench Leviathan) — زعيم الأعماق: ثعبان بحري فيروزي
+       الطور 1: حلقة فقاعات بطيئة + تيار سفلي يشدّ اللاعب · الطور 2: 3 ضربات مجاس + حلزون فقاعات
+       الطور 3: دوّامة سحب ثم نافذة إنهاك ============ */
+    function bossTrenchLeviathan(e, p, room) {
+      const p2 = e.phase >= 2, p3 = e.phase >= 3;
+      const fast = p3 ? 0.62 : p2 ? 0.8 : 1;
+      if (e.stagger > 0) { e.stagger--; return; }
+      if (bossRunScript(e, p, room)) { e.x = clamp(e.x, 82, room.w - 82); e.y = clamp(e.y, 82, room.h - 82); return; }
+      e.atkCd--;
+      if (dist(e.x, e.y, p.x, p.y) > 170 && p.vanishTimer <= 0) bossMove(e, room, p.x, p.y, e.speed * (p3 ? 1.25 : 0.95));
+      if (e.atkCd > 0) return;
+      const pat = e.patternIdx % (p3 ? 2 : p2 ? 4 : 2);
+      e.patternIdx++;
+      const slam = function (count) {
+        const steps = [];
+        for (let i = 0; i < count; i++) {
+          steps.push({ tele: 34, onStart: function (b, pl) { b.slamAt = { x: clamp(pl.x, 110, room.w - 110), y: clamp(pl.y, 100, room.h - 100) }; warnCircle(b.slamAt.x, b.slamAt.y, 70, 34, { silent: true, color: '#26c6da' }); } },
+            { dur: 1, onAct: function (b) {
+              state.rings.push({ x: b.slamAt.x, y: b.slamAt.y, r: 12, maxR: 120, speed: 4.5, dmg: 2, color: '#26c6da' });
+              spawnParticles(b.slamAt.x, b.slamAt.y, '#80deea', 16, 5, 5);
+              addShake(7, 10); bus.emit('sfx', 'explosion');
+            } });
+        }
+        return steps;
+      };
+      if (!p2) {
+        if (pat === 0) {
+          bossStart(e, [{ tele: 30, onStart: function (b) { spawnParticles(b.x, b.y, '#80deea', 10, 3, 4); } },
+            { dur: 1, onAct: function (b) {
+              for (let i = 0; i < 12; i++) enemyShoot(b, (i / 12) * Math.PI * 2, 2.8, 1, '#80deea', { r: 7, life: 170 });
+              bus.emit('sfx', 'shoot');
+            } }], 34);
+        } else {
+          // تيار سفلي: سحب اللاعب نحو الزعيم مع تحذير واسع
+          bossStart(e, [{ tele: 36, onStart: function (b) { warnCircle(b.x, b.y, 170, 36, { silent: true, color: '#26c6da' }); } },
+            { dur: 34, onTick: function (b, pl) {
+              const a = Math.atan2(b.y - pl.y, b.x - pl.x);
+              pl.vx += Math.cos(a) * 0.9; pl.vy += Math.sin(a) * 0.9;
+              if (dist(b.x, b.y, pl.x, pl.y) < b.r + pl.r + 10 && pl.dashTimer <= 0) damagePlayer(b.dmg);
+            } }], 40);
+        }
+      } else if (!p3) {
+        if (pat === 0 || pat === 2) bossStart(e, slam(3), 38);
+        else if (pat === 1) {
+          bossStart(e, [{ tele: 26, onStart: function (b) { b.spiralAng = rng.range(0, Math.PI * 2); } },
+            { dur: 42, every: 3, onTick: function (b) { b.spiralAng += 0.45; enemyShoot(b, b.spiralAng, 3.6, 1, '#4fc3f7', { r: 6, life: 140 }); } }], 34);
+        } else {
+          bossStart(e, [{ tele: 1, onAct: function (b, pl, rm) { bossStepSpawn(b, 'bubble_fish', rm, 2, 80); } }], 30);
+        }
+      } else {
+        if (pat === 0) {
+          // دوّامة: سحب مستمر + حلقتان ثم إنهاك
+          bossStart(e, [{ tele: 26, onStart: function (b) { warnCircle(b.x, b.y, 200, 26, { silent: true, color: '#26c6da' }); } },
+            { dur: 60, every: 20, onTick: function (b, pl) {
+              const a = Math.atan2(b.y - pl.y, b.x - pl.x);
+              pl.vx += Math.cos(a) * 1.1; pl.vy += Math.sin(a) * 1.1;
+              for (let i = 0; i < 14; i++) enemyShoot(b, (i / 14) * Math.PI * 2 + b.anim, 3.2, 1, '#80deea', { r: 6, life: 120 });
+            } },
+            { dur: 1, onAct: function (b) { b.stagger = 45; spawnText(b.x, b.y - 60, 'OPENING!', '#7ef08a', 1.2); } }], 10);
+        } else {
+          bossStart(e, slam(2), 36);
+        }
+      }
+      e.atkCd = Math.round((e.recover || 36) * fast);
+    }
+
+    /* ============ سيّد الكثبان (Dune Sovereign) — زعيم الصحراء: فرعون رملي ذهبي
+       الطور 1: عاصفة رملية (مروحة 3×5) + ضربة زلزال بحلقة وصخور · الطور 2: استدعاء سراب + اندفاعة دفن
+       الطور 3: وهج شمسي (3 حلقات) ثم نافذة إنهاك ============ */
+    function bossDuneSovereign(e, p, room) {
+      const p2 = e.phase >= 2, p3 = e.phase >= 3;
+      const fast = p3 ? 0.62 : p2 ? 0.8 : 1;
+      if (e.stagger > 0) { e.stagger--; return; }
+      if (bossRunScript(e, p, room)) { e.x = clamp(e.x, 82, room.w - 82); e.y = clamp(e.y, 82, room.h - 82); return; }
+      e.atkCd--;
+      if (dist(e.x, e.y, p.x, p.y) > 160 && p.vanishTimer <= 0) bossMove(e, room, p.x, p.y, e.speed * (p3 ? 1.2 : 0.95));
+      if (e.atkCd > 0) return;
+      const pat = e.patternIdx % (p3 ? 2 : p2 ? 4 : 2);
+      e.patternIdx++;
+      if (!p2) {
+        if (pat === 0) {
+          bossStart(e, [{ tele: 28, onStart: function (b) { spawnParticles(b.x, b.y, '#ffe082', 12, 3, 4); } },
+            { dur: 40, every: 8, onTick: function (b, pl) {
+              const ang = Math.atan2(pl.y - b.y, pl.x - b.x);
+              for (let i = -1; i <= 1; i++) enemyShoot(b, ang + i * 0.25, 4.4, 1, '#ffe082', { r: 6, life: 110 });
+              bus.emit('sfx', 'swing');
+            } }], 34);
+        } else {
+          bossStart(e, [{ tele: 34, onStart: function (b) { warnCircle(b.x, b.y, 150, 34, { silent: true, color: '#ffb300' }); } },
+            { dur: 1, onAct: function (b, pl) {
+              state.rings.push({ x: b.x, y: b.y, r: 20, maxR: 160, speed: 4.2, dmg: 2, color: '#ffb300' });
+              for (let i = 0; i < 3; i++) warnCircle(clamp(pl.x + rng.range(-140, 140), 110, room.w - 110), clamp(pl.y + rng.range(-100, 100), 100, room.h - 100), 40, 36 + i * 8, { dmg: 2 });
+              addShake(8, 12); bus.emit('sfx', 'explosion');
+            } }], 38);
+        }
+      } else if (!p3) {
+        if (pat === 0) {
+          bossStart(e, [{ tele: 30, onStart: function (b) { spawnParticles(b.x, b.y, '#ffd54f', 10, 3, 4); },
+            onAct: function (b, pl, rm) { bossStepSpawn(b, 'sand_stalker', rm, 2, 90); } }], 32);
+        } else if (pat === 1) {
+          // دفن: تحذير تحت اللاعب ثم اندفاعة سريعة نحوه بحلقة
+          bossStart(e, [{ tele: 30, onStart: function (b, pl) { b.dashAng = Math.atan2(pl.y - b.y, pl.x - b.x); } },
+            { dur: 16, onAct: function (b) { b.chargeDx = Math.cos(b.dashAng) * 11; b.chargeDy = Math.sin(b.dashAng) * 11; bus.emit('sfx', 'dash'); },
+              onTick: function (b, pl) { bossMove(b, room, b.x + b.chargeDx, b.y + b.chargeDy, 11); if (dist(b.x, b.y, pl.x, pl.y) < b.r + pl.r) damagePlayer(b.dmg); } },
+            { dur: 1, onAct: function (b) { state.rings.push({ x: b.x, y: b.y, r: 14, maxR: 110, speed: 4.6, dmg: 2, color: '#ffb300' }); addShake(7, 10); } }], 40);
+        } else if (pat === 2) {
+          bossStart(e, [{ tele: 26, onStart: function (b) { b.spiralAng = rng.range(0, Math.PI * 2); } },
+            { dur: 36, every: 4, onTick: function (b) { b.spiralAng += 0.6; enemyShoot(b, b.spiralAng, 4.0, 1, '#ffe082', { r: 6, life: 120 }); } }], 32);
+        } else {
+          bossStart(e, [{ tele: 34, onStart: function (b) { warnCircle(b.x, b.y, 150, 34, { silent: true, color: '#ffb300' }); } },
+            { dur: 1, onAct: function (b) { state.rings.push({ x: b.x, y: b.y, r: 20, maxR: 160, speed: 4.2, dmg: 2, color: '#ffb300' }); addShake(8, 12); } }], 36);
+        }
+      } else {
+        if (pat === 0) {
+          bossStart(e, [{ tele: 24, onStart: function (b) { spawnParticles(b.x, b.y, '#fff59d', 16, 4, 4); } },
+            { dur: 36, every: 12, onTick: function (b) {
+              const off = b.anim * 1.1;
+              for (let i = 0; i < 16; i++) enemyShoot(b, (i / 16) * Math.PI * 2 + off, 5.0, 1, '#ffe600', { r: 6, life: 100 });
+              bus.emit('sfx', 'swing');
+            } },
+            { dur: 1, onAct: function (b) { b.stagger = 45; spawnText(b.x, b.y - 60, 'OPENING!', '#7ef08a', 1.2); } }], 10);
+        } else {
+          bossStart(e, [{ tele: 30, onStart: function (b, pl) { b.dashAng = Math.atan2(pl.y - b.y, pl.x - b.x); } },
+            { dur: 16, onAct: function (b) { b.chargeDx = Math.cos(b.dashAng) * 12; b.chargeDy = Math.sin(b.dashAng) * 12; bus.emit('sfx', 'dash'); },
+              onTick: function (b, pl) { bossMove(b, room, b.x + b.chargeDx, b.y + b.chargeDy, 12); if (dist(b.x, b.y, pl.x, pl.y) < b.r + pl.r) damagePlayer(b.dmg); } },
+            { dur: 1, onAct: function (b) { state.rings.push({ x: b.x, y: b.y, r: 14, maxR: 120, speed: 4.6, dmg: 2, color: '#ffb300' }); } }], 36);
+        }
+      }
+      e.atkCd = Math.round((e.recover || 36) * fast);
+    }
+
+    /* ============ السيّد الشبح (Phantom Sovereign) — زعيم القصر المسكون: ملك أشباح بنفسجي
+       الطور 1: رميات أرواح + وميبات ظل · الطور 2: حلقات شبحية + استدعاء أرواح · الطور 3: عاصفة أرواح ثم إنهاك ============ */
+    function bossPhantomSovereign(e, p, room) {
+      const p2 = e.phase >= 2, p3 = e.phase >= 3;
+      const fast = p3 ? 0.62 : p2 ? 0.8 : 1;
+      if (e.stagger > 0) { e.stagger--; return; }
+      if (bossRunScript(e, p, room)) { e.x = clamp(e.x, 82, room.w - 82); e.y = clamp(e.y, 82, room.h - 82); return; }
+      e.atkCd--;
+      if (dist(e.x, e.y, p.x, p.y) > 170 && p.vanishTimer <= 0) bossMove(e, room, p.x, p.y, e.speed * (p3 ? 1.25 : 0.95));
+      if (e.atkCd > 0) return;
+      const pat = e.patternIdx % (p3 ? 2 : p2 ? 4 : 2);
+      e.patternIdx++;
+      const blink = function (b, pl) {
+        // وميبة ظل: يختفي ويظهر خلف اللاعب مع 6 أرواح
+        spawnParticles(b.x, b.y, '#ce93d8', 16, 4, 4);
+        const a = Math.atan2(pl.y - b.y, pl.x - b.x) + Math.PI;
+        b.x = clamp(pl.x + Math.cos(a) * 120, 110, room.w - 110);
+        b.y = clamp(pl.y + Math.sin(a) * 120, 100, room.h - 100);
+        spawnParticles(b.x, b.y, '#ce93d8', 16, 4, 4);
+        for (let i = 0; i < 6; i++) enemyShoot(b, (i / 6) * Math.PI * 2, 4.0, 1, '#ce93d8', { r: 6, life: 110 });
+        bus.emit('sfx', 'dash');
+      };
+      if (!p2) {
+        if (pat === 0) {
+          bossStart(e, [{ tele: 28, onAct: function (b, pl) {
+            const ang = Math.atan2(pl.y - b.y, pl.x - b.x);
+            for (let i = -2; i <= 2; i++) enemyShoot(b, ang + i * 0.2, 4.4, 1, '#e040fb', { r: 6, life: 120 });
+            bus.emit('sfx', 'shoot');
+          } }], 32);
+        } else {
+          bossStart(e, [{ tele: 22, onAct: blink }], 34);
+        }
+      } else if (!p3) {
+        if (pat === 0 || pat === 2) {
+          bossStart(e, [{ tele: 30, onAct: function (b) {
+            for (let i = 0; i < 16; i++) enemyShoot(b, (i / 16) * Math.PI * 2 + b.anim, 3.8, 1, '#ce93d8', { r: 6, life: 130 });
+            bus.emit('sfx', 'swing');
+          } }], 32);
+        } else if (pat === 1) {
+          bossStart(e, [{ tele: 26, onAct: blink }], 30);
+        } else {
+          bossStart(e, [{ tele: 30, onAct: function (b, pl, rm) { bossStepSpawn(b, 'ghost_wisp', rm, 2, 80); } }], 30);
+        }
+      } else {
+        if (pat === 0) {
+          bossStart(e, [{ tele: 24, onStart: function (b) { spawnParticles(b.x, b.y, '#e040fb', 14, 4, 4); } },
+            { dur: 36, every: 12, onTick: function (b) {
+              const off = b.anim * 1.2;
+              for (let i = 0; i < 14; i++) enemyShoot(b, (i / 14) * Math.PI * 2 + off, 5.0, 1, '#e040fb', { r: 6, life: 100 });
+            } },
+            { dur: 1, onAct: function (b) { b.stagger = 45; spawnText(b.x, b.y - 60, 'OPENING!', '#7ef08a', 1.2); } }], 10);
+        } else {
+          bossStart(e, [{ tele: 20, onAct: blink }], 28);
+        }
+      }
+      e.atkCd = Math.round((e.recover || 36) * fast);
+    }
+
     function updateBossAI(e, p, room) {
       if (e.intro > 0) { e.intro--; return; } // زئير الافتتاح: لا هجوم قبل انتهائه
       if (e.type === 'goblin_king') return bossGoblinKing(e, p, room);
       if (e.type === 'crypt_guardian') return bossCryptGuardian(e, p, room);
+      if (e.type === 'trench_leviathan') return bossTrenchLeviathan(e, p, room);
+      if (e.type === 'dune_sovereign') return bossDuneSovereign(e, p, room);
+      if (e.type === 'phantom_sovereign') return bossPhantomSovereign(e, p, room);
       if (e.chargeTimer > 0) {
         e.x = clamp(e.x + e.chargeDx, 82, room.w - 82);
         e.y = clamp(e.y + e.chargeDy, 82, room.h - 82);
@@ -2315,9 +2619,23 @@
       return room._ds && room._ds.has(k); // باب متصل فقط
     }
 
-    function collideObstacles(room, ent) {
+    /* اصطدام مفصول المحاور (Axis-Separated + Sliding): عند تمرير إزاحة الحركة (mvx, mvy)
+       يُحلّ المحور X ثم المحور Y بشكل مستقل — اللاعب ينزلق على الجدران بدل التعلّق بها */
+    function collideObstacles(room, ent, mvx, mvy) {
+      if (mvx === undefined) return collidePush(room, ent);
+      const ox = ent.x, oy = ent.y;
+      ent.x = ox + mvx;
+      if (collidePush(room, ent, 'x')) { ent.x = clamp(ent.x, TILE + ent.r, room.w - TILE - ent.r); if (ent === state.player) ent.vx = 0; }
+      const nx = ent.x;
+      ent.y = oy + mvy;
+      if (collidePush(room, ent, 'y')) { ent.y = clamp(ent.y, TILE + ent.r, room.h - TILE - ent.r); if (ent === state.player) ent.vy = 0; }
+      return false;
+    }
+
+    function collidePush(room, ent, axis) {
       const tx0 = Math.floor(ent.x / TILE);
       const ty0 = Math.floor(ent.y / TILE);
+      let hit = false;
       for (let dx = -1; dx <= 1; dx++) {
         for (let dy = -1; dy <= 1; dy++) {
           const wtx = tx0 + dx, wty = ty0 + dy;
@@ -2329,7 +2647,10 @@
             let wdx = ent.x - wcx, wdy = ent.y - wcy;
             const wd2 = wdx * wdx + wdy * wdy;
             if (wd2 < ent.r * ent.r) {
-              if (wd2 > 0.001) {
+              hit = true;
+              if (axis === 'x') { ent.x = (ent.x < wMinX + TILE / 2) ? wMinX - ent.r : wMinX + TILE + ent.r; }
+              else if (axis === 'y') { ent.y = (ent.y < wMinY + TILE / 2) ? wMinY - ent.r : wMinY + TILE + ent.r; }
+              else if (wd2 > 0.001) {
                 const wd = Math.sqrt(wd2);
                 const wp = ent.r - wd;
                 ent.x += (wdx / wd) * wp;
@@ -2355,7 +2676,10 @@
           let ddy = ent.y - cy;
           const d2 = ddx * ddx + ddy * ddy;
           if (d2 < ent.r * ent.r) {
-            if (d2 > 0.001) {
+            hit = true;
+            if (axis === 'x') { ent.x = (ent.x < minX + TILE / 2) ? minX - ent.r : minX + TILE + ent.r; }
+            else if (axis === 'y') { ent.y = (ent.y < minY + TILE / 2) ? minY - ent.r : minY + TILE + ent.r; }
+            else if (d2 > 0.001) {
               const d = Math.sqrt(d2);
               const push = ent.r - d;
               ent.x += (ddx / d) * push;
@@ -2378,6 +2702,7 @@
       if (room.floor && room.floor.length) {
         const etx = Math.floor(ent.x / TILE), ety = Math.floor(ent.y / TILE);
         if (!tileWalkable(room, etx, ety)) {
+          hit = true;
           const fs = floorSetOf(room);
           let best = null, bestD = Infinity;
           fs.forEach(function (k) {
@@ -2396,6 +2721,7 @@
           }
         }
       }
+      return hit;
     }
 
     function hitObstacle(room, bx, by) {
@@ -2954,6 +3280,7 @@
         else if (dir === 'W') hit = Math.abs(p.y - lane) < half && p.x < edge;
         else hit = Math.abs(p.y - lane) < half && p.x > room.w - edge;
         if (!hit) continue;
+        if (state.transition) return;
         // locked doors need a key
         const next = state.dungeon.rooms[room.neighbors[dir]];
         if (next && next.needsKey && !state.hasKey) {
@@ -2964,8 +3291,77 @@
           else p.x = Math.min(p.x, room.w - TILE - p.r - 4);
           return;
         }
-        loadRoom(room.neighbors[dir], dir);
+        startTransition(room.neighbors[dir], dir);
         return;
+      }
+    }
+
+    /* ---------- انتقال المشي عبر الباب (Soul Knight): الغرفة القديمة والجديدة تُرسمان معاً،
+       اللاعب يمشي فعلياً من فتحة الباب إلى داخل الغرفة المجاورة، والكاميرا تتبعه بثبات ----------
+       الإحداثيات: الغرفة القديمة عند (0,0) والغرفة الجديدة عند (dx,dy) بحيث يتطابق محورا البابين. */
+    function laneOf(room, dir, fallback) {
+      const l = room.doorLane ? room.doorLane[dir] : 0;
+      return (l === undefined || l === null || l === 0) ? fallback : l;
+    }
+    const ENTRY_INSET = TILE + 52;
+    function entryPointIn(room, dir) {
+      // dir = اتجاه الحركة؛ اللاعب يدخل من الباب المقابل له في الغرفة الجديدة
+      if (dir === 'N') return { x: laneOf(room, 'S', room.w / 2), y: room.h - ENTRY_INSET };
+      if (dir === 'S') return { x: laneOf(room, 'N', room.w / 2), y: ENTRY_INSET };
+      if (dir === 'E') return { x: ENTRY_INSET, y: laneOf(room, 'W', room.h / 2) };
+      return { x: room.w - ENTRY_INSET, y: laneOf(room, 'E', room.h / 2) };
+    }
+    function transitionGeometry(from, to, dir) {
+      if (dir === 'N') return { dx: laneOf(from, 'N', from.w / 2) - laneOf(to, 'S', to.w / 2), dy: -to.h };
+      if (dir === 'S') return { dx: laneOf(from, 'S', from.w / 2) - laneOf(to, 'N', to.w / 2), dy: from.h };
+      if (dir === 'W') return { dx: -to.w, dy: laneOf(from, 'W', from.h / 2) - laneOf(to, 'E', to.h / 2) };
+      return { dx: from.w, dy: laneOf(from, 'E', from.h / 2) - laneOf(to, 'W', to.h / 2) };
+    }
+    function startTransition(toId, dir) {
+      const from = currentRoom();
+      const to = state.dungeon.rooms[toId];
+      if (!to) return;
+      const p = state.player;
+      const geo = transitionGeometry(from, to, dir);
+      const ep = entryPointIn(to, dir);
+      const entry = safeEntryPos(to, ep.x, ep.y);
+      const ex = entry.x + geo.dx, ey = entry.y + geo.dy;
+      const spd = Math.max(2.4, Math.min(7, Math.hypot(p.vx, p.vy)));
+      const dist = Math.hypot(ex - p.x, ey - p.y);
+      state.transition = {
+        fromId: from.id, toId: toId, dir: dir, dx: geo.dx, dy: geo.dy,
+        sx: p.x, sy: p.y, ex: ex, ey: ey, entryX: entry.x, entryY: entry.y,
+        t: 0, dur: Math.max(16, Math.round(dist / spd)), wx: p.x, wy: p.y
+      };
+      // إيقاف فيزياء الغرفة القديمة وتنظيف كياناتها المؤقتة
+      bulletPool.releaseAll();
+      state.hazards = []; state.rings = []; state.bombs = []; state.slashes = [];
+      state.minions = []; state.turrets = [];
+      p.vx = 0; p.vy = 0;
+      if (dir === 'E') p.facing = 1; else if (dir === 'W') p.facing = -1;
+      if (state.pet) { state.pet.x = p.x - 28 * p.facing; state.pet.y = p.y + 8; }
+    }
+    function updateTransition() {
+      const tr = state.transition;
+      const p = state.player;
+      tr.t++;
+      const k = Math.min(1, tr.t / tr.dur);
+      const ease = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; // مشي ناعم
+      tr.wx = tr.sx + (tr.ex - tr.sx) * ease;
+      tr.wy = tr.sy + (tr.ey - tr.sy) * ease;
+      p.anim += 0.22;
+      if (state.pet) {
+        const pet = state.pet;
+        pet.anim += 0.15;
+        pet.x += (tr.wx - 28 * p.facing - pet.x) * 0.2;
+        pet.y += (tr.wy + 8 - pet.y) * 0.2;
+      }
+      if (tr.t >= tr.dur) {
+        const toId = tr.toId;
+        state.transition = null;
+        loadRoom(toId, tr.dir);
+        p.x = tr.entryX; p.y = tr.entryY;
+        p.vx = 0; p.vy = 0;
       }
     }
 
@@ -3043,6 +3439,9 @@
       }
 
       if (state.reverseT > 0) state.reverseT--;
+
+      // مشي الانتقال بين الغرف: المحاكاة القتالية متوقفة حتى يدخل اللاعب الغرفة الجديدة
+      if (state.transition) { updateTransition(); return; }
 
       // Downed in peer co-op: countdown; revive via nearby allies
       if (state.downed) {
@@ -3132,6 +3531,7 @@
       }
 
       // Movement (بلاطة الضغط تعكس اتجاه العصا مؤقتاً)
+      const pPrevX = p.x, pPrevY = p.y;
       const spdMul = p.slowTimer > 0 ? 0.6 : 1.0;
       const rv = state.reverseT > 0 ? -1 : 1;
       if (p.dashTimer > 0) {
@@ -3192,7 +3592,7 @@
 
       p.x = clamp(p.x, TILE + p.r, RW - TILE - p.r);
       p.y = clamp(p.y, TILE + p.r, RH - TILE - p.r);
-      if (room) collideObstacles(room, p);
+      if (room) collideObstacles(room, p, p.x - pPrevX, p.y - pPrevY);
 
       // Aiming: tap-to-lock > aim mode (auto / semi / manual)
       state.currentTarget = null;
@@ -3424,7 +3824,6 @@
                 b.stickDX = b.x - e.x;
                 b.stickDY = b.y - e.y;
                 damageEnemy(e, Math.round(b.dmg * 0.5), false);
-                spawnText(e.x, e.y - 22, 'STUCK!', '#ff9100', 0.9);
                 bus.emit('sfx', 'fuse');
                 return;
               }

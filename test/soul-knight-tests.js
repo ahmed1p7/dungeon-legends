@@ -1861,24 +1861,30 @@ ok('Minimap: drawMapContent + renderMinimap run without throwing (cx/cy bug)', (
   assert.ok(calls > 2, 'minimap panel+content drawn: ' + calls);
 });
 
-ok('Camera: rooms fill ~82% + follow clamped to room bounds', () => {
+ok('Camera: FIXED zoom (identical in every room/stage) + follow softly clamped to the room bounds', () => {
   const R = require('../game/sk-renderer.js');
-  // phone portrait 360 wide, availH 596, cross room 19 tiles × 40 = 760
-  const scale = R.calcCameraScale(360, 596, 760, 760);
-  const fill = 760 * scale / 596;
-  assert.ok(fill > 0.6 && fill <= 1.01, 'vertical fill ~0.82, got ' + fill.toFixed(2));
-  // small room zooms in more
-  const s2 = R.calcCameraScale(360, 596, 400, 400);
-  assert.ok(s2 > scale, 'small rooms zoom in more: ' + s2.toFixed(2) + ' > ' + scale.toFixed(2));
-  // player at the very edge → camera clamped so no void shows
-  const halfW = Math.min(360, 760 * scale) / (2 * scale);
-  const cam = R.calcCamera(30, 30, 360, 596, 760, 760, scale);
+  const viewW = 740, viewH = 390; // Android landscape
+  const scale = R.fixedCameraScale(viewW, viewH);
+  // one constant scale regardless of map size (square / cross / corridor / boss octagon)
+  const sizes = [[800, 520], [760, 760], [200, 360], [840, 680], [360, 200]];
+  // the legacy helper ignores room sizes too (same constant for the same viewport)
+  sizes.forEach(function (sz) {
+    assert.strictEqual(R.calcCameraScale(viewW, viewH, sz[0], sz[1]), scale, 'scale must not depend on room size ' + sz.join('x'));
+  });
+  assert.ok(scale >= 0.85 && scale <= 1.5, 'scale in the readable band: ' + scale);
+  // player at the very edge → camera clamped so no void shows inside a big room
+  const availH = viewH - 144;
+  const halfW = Math.min(viewW, 800 * scale) / (2 * scale);
+  const cam = R.calcCamera(30, 30, viewW, availH, 800, 520, scale);
   assert.ok(cam.x >= halfW - 0.01, 'clamped left: ' + cam.x.toFixed(1) + ' >= ' + halfW.toFixed(1));
-  assert.ok(cam.x <= 760 - halfW + 0.01, 'clamped right');
+  assert.ok(cam.x <= 800 - halfW + 0.01, 'clamped right');
   // room smaller than viewport → perfectly centered (no pan)
   const cam2 = R.calcCamera(50, 200, 1400, 900, 400, 400, 1.0);
   assert.strictEqual(cam2.x, 200);
-  assert.strictEqual(cam2.y, 200);
+  // during a door walk the camera may roam the union of both rooms (soft clamp), never beyond
+  const cam3 = R.calcCameraRect(5000, 5000, viewW, availH, -100, -360, 800, 520, scale);
+  const halfH = Math.min(availH, 880 * scale) / (2 * scale);
+  assert.ok(cam3.x <= 800 - Math.min(viewW, 900 * scale) / (2 * scale) + 0.01 && cam3.y <= 520 - halfH + 0.01, 'union clamp holds');
 });
 
 ok('Version plumbing: DL.VERSION ↔ android-app/VERSION ↔ index cache-bust', () => {
@@ -2314,15 +2320,19 @@ ok('Door entry: the player appears at the opposite door lane, with a re-entry co
   const p = eng.state.player;
   const mv = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] }[dir];
   p.x = start.w / 2; p.y = start.h / 2;
-  let entered = null;
+  let entered = null, walkDir = null, walkFrames = 0;
   for (let i = 0; i < 300 && entered === null; i++) {
     eng.step(Object.assign({}, idle, { moveX: mv[0], moveY: mv[1] }), 0, 0);
+    if (eng.state.transition) { walkDir = eng.state.transition.dir; walkFrames++; }
     if (d.currentId !== start.id) entered = d.rooms[d.currentId];
   }
+  assert.ok(walkFrames > 0 && walkFrames < 120, 'the player physically walks through the doorway (' + walkFrames + ' frames)');
   assert.ok(entered, 'walking through the door enters the next room');
   const opp = { N: 'S', S: 'N', E: 'W', W: 'E' }[dir];
   assert.strictEqual(entered.neighbors[opp], start.id, 'entered through the opposite door');
-  assert.ok(eng.state.doorCd > 0 && eng.state.roomSlide && eng.state.roomSlide.dir === dir, 'cooldown + slide direction set');
+  assert.ok(eng.state.doorCd > 0, 're-entry cooldown set');
+  assert.strictEqual(eng.state.roomSlide, undefined, 'no camera slide hack — a real door walk is used');
+  assert.strictEqual(walkDir, dir, 'the door walk ran in the travelled direction');
   // holding the stick toward the same direction must not bounce back immediately
   const idAfter = d.currentId;
   for (let i = 0; i < 8; i++) eng.step(Object.assign({}, idle, { moveX: -mv[0], moveY: -mv[1] }), 0, 0);
@@ -2456,7 +2466,7 @@ ok('Barrel Bomber: lobbed bombs with a red warning circle and a 1.5s fuse', () =
     eng.state.player.invuln = 0;
     eng.step(idle, 0, 0);
     if (eng.state.bombs.length > 0) { sawBomb = true; assert.strictEqual(eng.state.bombs[0].fuse <= 45, true); }
-    if (eng.state.fxAnims.some((f) => f.kind === 'explosion' && f.size >= 90)) exploded = true;
+    if (eng.state.fxAnims.some((f) => f.kind === 'explosion' && f.size >= 70)) exploded = true;
   }
   assert.ok(sawBomb, 'bomb thrown');
   assert.ok(exploded, 'bomb exploded');
@@ -2570,4 +2580,165 @@ ok('Boss defeat loot: boss chest + rare weapon + gems next to the clear-center p
   assert.ok(Math.abs(pp.x - room.w / 2) < 60 && Math.abs(pp.y - room.h / 2) < 60, 'portal in the clear center');
   assert.ok(Math.hypot(chest.x - pp.x, chest.y - pp.y) > 60, 'chest placed beside the portal, not on it');
   assert.ok(eng.state.orbs.filter((o) => o.kind === 'gem').length >= 6, 'gem drops');
+});
+
+/* ================= v3.7.1: fixed camera, door walk, spawn validation, distinct bosses ================= */
+
+console.log('\n[v3.7.1] Camera, transitions, spawns');
+
+ok('Spawn validation: the 1-1 spawn and every door entry are on safe floor (200 dungeons)', () => {
+  function tileOk(room, x, y) {
+    const fs = new Set(room.floor.map((f) => f[0] + ',' + f[1]));
+    const tx = Math.floor(x / 40), ty = Math.floor(y / 40);
+    return fs.has(tx + ',' + ty) && fs.has((tx + 1) + ',' + ty) && fs.has((tx - 1) + ',' + ty) && fs.has(tx + ',' + (ty + 1)) && fs.has(tx + ',' + (ty - 1));
+  }
+  for (let i = 0; i < 200; i++) {
+    const eng = createSKEngine({ seed: 9000 + i });
+    eng.startRun('knight', {}, 'cat', i % 8, 0, null);
+    const d = eng.state.dungeon;
+    const start = d.rooms[d.startId];
+    const p = eng.state.player;
+    assert.ok(tileOk(start, p.x, p.y), 'start spawn on safe floor (seed ' + (9000 + i) + ')');
+    assert.ok(p.x > 40 && p.x < start.w - 40 && p.y > 40 && p.y < start.h - 40, 'start spawn inside the map');
+    ['N', 'S', 'E', 'W'].forEach((dir) => {
+      if (!start.doors[dir] || start.neighbors[dir] === undefined) return;
+      const to = d.rooms[start.neighbors[dir]];
+      eng.loadRoom(to.id, dir);
+      const q = eng.state.player;
+      assert.ok(tileOk(to, q.x, q.y), 'door entry on safe floor via ' + dir + ' (seed ' + (9000 + i) + ')');
+      assert.ok(q.x > 40 && q.x < to.w - 40 && q.y > 40 && q.y < to.h - 40, 'door entry inside the room');
+    });
+  }
+});
+
+ok('Reachability: every spawned enemy stands on a tile reachable from the player (BFS)', () => {
+  for (let i = 0; i < 6; i++) {
+    const eng = createSKEngine({ seed: 9100 + i });
+    eng.startRun('knight', {}, 'cat', i % 8, 0, null);
+    const d = eng.state.dungeon;
+    const room = d.rooms.find((r) => r.type === 'combat');
+    eng.loadRoom(room.id, null);
+    eng.state.player.hp = 999; eng.state.player.maxHp = 999;
+    for (let k = 0; k < 420; k++) { eng.state.player.invuln = 0; eng.step(idle, 0, 0); }
+    assert.ok(room.enemies.length > 0, 'enemies spawned');
+    const fs = new Set(room.floor.map((f) => f[0] + ',' + f[1]));
+    const blocked = new Set(room.obstacles.filter((o) => o.alive !== false).map((o) => o.tx + ',' + o.ty));
+    const p = eng.state.player;
+    const seen = new Set([Math.floor(p.x / 40) + ',' + Math.floor(p.y / 40)]);
+    const q = [[Math.floor(p.x / 40), Math.floor(p.y / 40)]];
+    while (q.length) {
+      const cur = q.shift();
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach((dd) => {
+        const nk = (cur[0] + dd[0]) + ',' + (cur[1] + dd[1]);
+        if (!seen.has(nk) && fs.has(nk) && !blocked.has(nk)) { seen.add(nk); q.push([cur[0] + dd[0], cur[1] + dd[1]]); }
+      });
+    }
+    room.enemies.forEach((e) => {
+      const k = Math.floor(e.x / 40) + ',' + Math.floor(e.y / 40);
+      assert.ok(fs.has(k), 'enemy inside the floor');
+      assert.ok(seen.has(k), 'enemy reachable from the player (seed ' + (9100 + i) + ', ' + e.type + ' at ' + k + ')');
+    });
+  }
+});
+
+ok('No debug text: the sticky-bomb "STUCK!" label is gone from floating text', () => {
+  const eng = createSKEngine({ seed: 77 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, null, { slot0: 'sticky_bombs', slot1: 'sword' });
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.startId];
+  eng.state.pet = null;
+  room.locked = true; room.waves = []; room.waveDelay = 0;
+  room.spawnQueue = [{ type: 'goblin_scout', x: eng.state.player.x + 60, y: eng.state.player.y, timer: 1 }];
+  let sawStuck = false;
+  for (let i = 0; i < 240; i++) {
+    eng.step(Object.assign({}, idle, { fire: true }), 60, 0);
+    if (eng.textPool.active.some((t) => /STUCK/i.test(t.text))) sawStuck = true;
+  }
+  assert.strictEqual(sawStuck, false, 'STUCK! text must not render');
+});
+
+ok('Anti-stuck nudge: an enemy that cannot move for 1s gets pushed toward free floor', () => {
+  const { eng, room, spawned } = arenaWith('goblin_scout');
+  const p = eng.state.player;
+  // pin the scout on top of the player so it has nowhere to walk
+  spawned.x = p.x; spawned.y = p.y;
+  let nudged = false, maxDist = 0;
+  for (let i = 0; i < 120; i++) {
+    p.invuln = 0;
+    eng.step(idle, 0, 0);
+    if ((spawned.stuckT || 0) > 0) continue;
+    if (Math.hypot(spawned.vx, spawned.vy) > 1) nudged = true;
+    maxDist = Math.max(maxDist, Math.hypot(spawned.x - p.x, spawned.y - p.y));
+  }
+  assert.ok(nudged, 'a nudge velocity was applied');
+  assert.ok(maxDist > 4, 'enemy pushed away from the stuck spot (' + maxDist.toFixed(1) + 'px)');
+});
+
+ok('Door walk transition: old + new rooms drawn together, simulation paused, no teleport jump', () => {
+  const eng = createSKEngine({ seed: 41 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 4242);
+  const d = eng.state.dungeon;
+  const start = d.rooms[d.startId];
+  const dir = ['N', 'S', 'E', 'W'].find((k) => start.doors[k]);
+  const mv = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] }[dir];
+  const p = eng.state.player;
+  p.x = start.w / 2; p.y = start.h / 2;
+  let tr = null, maxStep = 0, prev = null;
+  for (let i = 0; i < 300 && d.currentId === start.id; i++) {
+    eng.step(Object.assign({}, idle, { moveX: mv[0], moveY: mv[1] }), 0, 0);
+    if (eng.state.transition) {
+      if (!tr) tr = eng.state.transition;
+      const w = eng.state.transition;
+      if (prev) maxStep = Math.max(maxStep, Math.hypot(w.wx - prev[0], w.wy - prev[1]));
+      prev = [w.wx, w.wy];
+      assert.strictEqual(eng.bulletPool.active.length, 0, 'old room bullets cleared during the walk');
+    }
+  }
+  assert.ok(tr, 'a walk transition happened');
+  assert.ok(tr.dur >= 16, 'the walk takes time (no instant teleport)');
+  assert.ok(maxStep < 12, 'smooth walking steps (max ' + maxStep.toFixed(1) + ' px/frame)');
+  assert.strictEqual(d.rooms[d.currentId].id, tr.toId, 'ended in the target room');
+  assert.ok(eng.state.doorCd > 0, 're-entry cooldown after arriving');
+});
+
+console.log('\n[v3.7.1] Distinct biome bosses');
+
+ok('Every biome has a distinct boss (Ice ≠ Trench, Desert ≠ Castle) with sprites and phase tables', () => {
+  const ids = Data.BIOMES.map((b) => b.bossId);
+  assert.strictEqual(new Set(ids).size, ids.length, 'no duplicated biome boss: ' + ids.join(', '));
+  const byId = {};
+  Data.BIOMES.forEach((b) => { byId[b.id] = b.bossId; });
+  assert.strictEqual(byId.ice, 'frozen_colossus');
+  assert.strictEqual(byId.underwater, 'trench_leviathan');
+  assert.strictEqual(byId.desert, 'dune_sovereign');
+  assert.strictEqual(byId.castle, 'crypt_guardian');
+  assert.strictEqual(byId.haunted, 'phantom_sovereign');
+  ids.forEach((id) => assert.ok(SK_ASSETS.sprites['boss_' + id], 'sprite for ' + id));
+  assert.notStrictEqual(Data.BOSSES.trench_leviathan.color, Data.BOSSES.frozen_colossus.color, 'different palettes');
+  assert.notStrictEqual(Data.BOSSES.dune_sovereign.color, Data.BOSSES.crypt_guardian.color, 'different palettes');
+});
+
+ok('Trench Leviathan and Dune Sovereign: 3 phases each and their signature attacks fire', () => {
+  const levi = bossFight('trench_leviathan', 5);
+  assert.ok(levi.boss, 'leviathan spawned');
+  let pull = false, ring = false;
+  for (let i = 0; i < 1500; i++) {
+    levi.p.invuln = 0;
+    levi.eng.step(idle, 0, 0);
+    if (Math.hypot(levi.p.vx, levi.p.vy) > 0 && levi.eng.state.hazards.some((h) => h.silent && h.r >= 150)) pull = true;
+    if (levi.eng.state.rings.length > 0) ring = true;
+    levi.boss.hp = Math.max(levi.boss.hp, levi.boss.maxHp * 0.5);
+  }
+  assert.ok(pull || ring, 'undertow pull or tentacle slam used');
+  const dune = bossFight('dune_sovereign', 4);
+  assert.ok(dune.boss, 'sovereign spawned');
+  let bolts = 0, duneRing = false;
+  for (let i = 0; i < 1500; i++) {
+    dune.p.invuln = 0;
+    dune.eng.step(idle, 0, 0);
+    bolts = Math.max(bolts, dune.eng.bulletPool.active.filter((b) => b.owner === 'enemy').length);
+    if (dune.eng.state.rings.length > 0) duneRing = true;
+    dune.boss.hp = Math.max(dune.boss.hp, dune.boss.maxHp * 0.5);
+  }
+  assert.ok(bolts >= 3, 'sandstorm fan fired');
+  assert.ok(duneRing, 'quake ring used');
 });

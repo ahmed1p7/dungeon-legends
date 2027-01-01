@@ -1169,3 +1169,61 @@ html, body { margin: 0; padding: 0; background: #0e1120; overscroll-behavior: no
   .sk-boss-bar { top: calc(env(safe-area-inset-top, 0px) + 100px); left: calc(env(safe-area-inset-left, 0px) + 10px); right: 150px; width: auto; transform: none; text-align: left; }
   .sk-boss-bar b { font-size: 11px; }
 }
+
+/* ================= v3.7.1 — HUD fix: compact top-left box (never full width) ================= */
+.sk-hud-tl {
+  position: fixed; /* was accidentally set to relative in v3.7.0 → stretched across the screen */
+  top: calc(env(safe-area-inset-top, 0px) + 6px);
+  left: calc(env(safe-area-inset-left, 0px) + 8px);
+  width: fit-content;
+  min-width: 0;
+  max-width: clamp(150px, 32vw, 260px);
+  padding: 5px 8px 4px;
+  gap: 3px;
+  box-sizing: border-box;
+}
+.sk-hud-tl .sk-bar { width: clamp(120px, 26vw, 200px); height: 11px; flex: 0 0 auto; }
+.sk-hud-tl .sk-bar span { font-size: 8px; line-height: 11px; padding-left: 10px; }
+.sk-hud-tl .sk-bar .sk-ico { font-size: 7px; line-height: 11px; }
+.sk-hud-coin { font-size: 11px; white-space: nowrap; }
+/* top-right stage/timer/pause + minimap: pinned to the corner, never overlapping the left box */
+.sk-hud-tr {
+  top: calc(env(safe-area-inset-top, 0px) + 6px);
+  right: calc(env(safe-area-inset-right, 0px) + 8px);
+  max-width: 42vw;
+}
+.sk-hud-meta { white-space: nowrap; font-size: 11px; }
+#sk-minimap { width: 128px; height: 96px; }
+@media (max-width: 600px) {
+  #sk-minimap { width: 104px; height: 78px; }
+}
+/* boss bar: centered in the free band between the left HUD box and the minimap */
+@media (orientation: landscape) {
+  .sk-boss-bar {
+    top: calc(env(safe-area-inset-top, 0px) + 6px);
+    left: calc(max(clamp(150px, 32vw, 260px), 32vw) + 20px);
+    right: 170px;
+    width: auto;
+    transform: none;
+  }
+  .sk-boss-bar b { text-align: center; }
+}
+/* main menu: single clean label, no text collision */
+.sk-lobby-portal .sk-portal-btn { white-space: nowrap; line-height: 1.25; overflow: hidden; text-overflow: clip; }
+.sk-lobby-portal .sk-cta-row { grid-template-columns: 1.35fr 1fr; }
+@media (orientation: landscape) and (max-height: 480px) {
+  .sk-lobby-portal .sk-portal-btn { font-size: 12px; padding: 9px 8px; }
+  .sk-lobby-portal .lan { font-size: 11px; }
+  .sk-char-card { padding: 6px 8px; }
+  .sk-dock { padding: 4px; }
+  .sk-dock-btn { min-height: 42px; }
+  .sk-upd-btn { bottom: calc(env(safe-area-inset-bottom, 0px) + 76px); }
+}
+@media (orientation: landscape) {
+  .sk-lobby-portal { width: min(420px, 48vw); }
+  .sk-lobby-portal .sk-portal-btn { font-size: 13px; }
+}
+@media (orientation: landscape) {
+  .sk-lobby-portal .sk-cta-row { grid-template-columns: 1.6fr 1fr; }
+  .sk-lobby-portal .sk-btn-gold.sk-portal-btn { font-size: 12px; padding-left: 8px; padding-right: 8px; }
+}

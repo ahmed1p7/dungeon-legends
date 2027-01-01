@@ -17,17 +17,57 @@
    * Zoom per-room so the room fills ~82% of one viewport axis (75–85% target),
    * clamped to a readable band. Camera then follows the player smoothly while
    * strictly clamped to the room bounds — the outer void is never exposed. */
-  function calcCameraScale(viewW, availH, RW, RH) {
-    let s = Math.max(viewW * 0.82 / RW, availH * 0.82 / RH);
-    return Math.max(0.62, Math.min(1.6, s));
+  /* FIXED zoom: one constant scale for every room, corridor and stage. It depends only on the
+     device class (short viewport edge), never on the map size — no zoom-to-fit, no jumps. */
+  function fixedCameraScale(viewW, viewH) {
+    return Math.max(0.85, Math.min(1.5, Math.min(viewW, viewH) / 400));
   }
-  function calcCamera(px, py, viewW, availH, RW, RH, scale) {
+  /* legacy shim: same constant (kept for callers/tests) */
+  function calcCameraScale(viewW, availH, RW, RH) { return fixedCameraScale(viewW, availH); }
+  function calcCameraRect(px, py, viewW, availH, rx0, ry0, rx1, ry1, scale) {
+    const RW = rx1 - rx0, RH = ry1 - ry0;
     const halfW = Math.min(viewW, RW * scale) / (2 * scale);
     const halfH = Math.min(availH, RH * scale) / (2 * scale);
-    let cx = RW / 2, cy = RH / 2;
-    if (RW * scale > viewW) cx = Math.max(halfW, Math.min(RW - halfW, px));
-    if (RH * scale > availH) cy = Math.max(halfH, Math.min(RH - halfH, py));
+    let cx = rx0 + RW / 2, cy = ry0 + RH / 2;
+    if (RW * scale > viewW) cx = Math.max(rx0 + halfW, Math.min(rx1 - halfW, px));
+    if (RH * scale > availH) cy = Math.max(ry0 + halfH, Math.min(ry1 - halfH, py));
     return { x: cx, y: cy };
+  }
+  function calcCamera(px, py, viewW, availH, RW, RH, scale) {
+    return calcCameraRect(px, py, viewW, availH, 0, 0, RW, RH, scale);
+  }
+
+  /* Outer void: dark gradient tinted by the biome + two slow parallax particle layers (screen space) */
+  function drawVoid(ctx, camX, camY, viewW, viewH, biome, tick, lowFx) {
+    const g = ctx.createLinearGradient(0, 0, 0, viewH);
+    g.addColorStop(0, '#04060c');
+    g.addColorStop(0.5, '#070a12');
+    g.addColorStop(1, '#020308');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, viewW, viewH);
+    if (biome && biome.bg) {
+      ctx.globalAlpha = 0.22;
+      ctx.fillStyle = biome.bg;
+      ctx.fillRect(0, 0, viewW, viewH);
+      ctx.globalAlpha = 1;
+    }
+    if (lowFx) return;
+    const spanW = viewW + 240, spanH = viewH + 240;
+    for (let layer = 0; layer < 2; layer++) {
+      const f = layer === 0 ? 0.06 : 0.16;
+      const n = layer === 0 ? 24 : 14;
+      ctx.fillStyle = layer === 0 ? 'rgba(120,140,190,0.20)' : 'rgba(46,230,214,0.16)';
+      const sz = layer === 0 ? 2 : 3;
+      for (let i = 0; i < n; i++) {
+        const bx = ((i * 137.5 + layer * 53) % 997) / 997;
+        const by = ((i * 71.3 + layer * 29) % 991) / 991;
+        let x = (bx * spanW - camX * f + tick * (0.04 + layer * 0.05)) % spanW;
+        let y = (by * spanH - camY * f + tick * (0.02 + layer * 0.03)) % spanH;
+        if (x < 0) x += spanW;
+        if (y < 0) y += spanH;
+        ctx.fillRect(x - 120, y - 120, sz, sz);
+      }
+    }
   }
 
   /* Canvas text font: monospace for latin pixel look, system sans (proper Arabic shaping) for Arabic */
@@ -104,6 +144,66 @@
       }
     }
     ctx.restore();
+  }
+
+  /* Biome floor identity: same tile grid, different drawn detail per world (baked once per room) */
+  function drawBiomeFloorDetail(ctx, biomeId, px, py, h, nA, nB) {
+    const cx = px + 20, cy = py + 20;
+    ctx.lineWidth = 1.5;
+    switch (biomeId) {
+      case 'forest':
+        // dark grass tone + roots / leaves / tufts; sparse cyan/yellow geometric nodes
+        ctx.fillStyle = 'rgba(8, 36, 18, 0.16)';
+        ctx.fillRect(px, py, 40, 40);
+        if (h % 11 === 3) { ctx.strokeStyle = 'rgba(70, 48, 24, 0.75)'; ctx.beginPath(); ctx.moveTo(px + 6, py + 30); ctx.lineTo(px + 14, py + 22); ctx.lineTo(px + 12, py + 14); ctx.stroke(); }
+        if (h % 13 === 6) { ctx.fillStyle = h % 26 === 6 ? '#c98b3a' : '#8a5230'; ctx.fillRect(px + 24, py + 12, 4, 2); ctx.fillRect(px + 27, py + 14, 2, 2); }
+        if (h % 7 === 2) { ctx.strokeStyle = 'rgba(60, 120, 52, 0.9)'; ctx.beginPath(); ctx.moveTo(px + 10, py + 14); ctx.lineTo(px + 8, py + 7); ctx.moveTo(px + 12, py + 14); ctx.lineTo(px + 13, py + 6); ctx.moveTo(px + 14, py + 14); ctx.lineTo(px + 17, py + 8); ctx.stroke(); }
+        if (h % 9 === 4) { ctx.fillStyle = h % 18 === 4 ? nA : nB; ctx.globalAlpha = 0.7; ctx.fillRect(cx - 2, cy - 2, 4, 4); ctx.globalAlpha = 1; }
+        break;
+      case 'castle':
+        // gray/purple stone + arcane circles + chains
+        ctx.fillStyle = 'rgba(70, 60, 110, 0.14)';
+        ctx.fillRect(px, py, 40, 40);
+        if (h % 12 === 5) { ctx.strokeStyle = nA; ctx.globalAlpha = 0.4; ctx.beginPath(); ctx.arc(cx, cy, 8, 0, Math.PI * 2); ctx.stroke(); ctx.beginPath(); ctx.moveTo(cx - 8, cy); ctx.lineTo(cx + 8, cy); ctx.moveTo(cx, cy - 8); ctx.lineTo(cx, cy + 8); ctx.stroke(); ctx.globalAlpha = 1; }
+        if (h % 10 === 7) { ctx.strokeStyle = 'rgba(160, 160, 190, 0.6)'; ctx.setLineDash([4, 3]); ctx.beginPath(); ctx.moveTo(px + 6, py + 10); ctx.lineTo(px + 30, py + 26); ctx.stroke(); ctx.setLineDash([]); }
+        break;
+      case 'volcano':
+        // dark basalt + glowing lava cracks
+        ctx.fillStyle = 'rgba(10, 6, 6, 0.22)';
+        ctx.fillRect(px, py, 40, 40);
+        if (h % 8 === 3) { ctx.strokeStyle = '#ff6d00'; ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.moveTo(px + 5, py + 8); ctx.lineTo(px + 16, py + 18); ctx.lineTo(px + 12, py + 30); ctx.moveTo(px + 16, py + 18); ctx.lineTo(px + 30, py + 22); ctx.stroke(); ctx.globalAlpha = 0.35; ctx.lineWidth = 4; ctx.stroke(); ctx.lineWidth = 1.5; ctx.globalAlpha = 1; }
+        break;
+      case 'ice':
+        ctx.fillStyle = 'rgba(40, 90, 140, 0.14)';
+        ctx.fillRect(px, py, 40, 40);
+        if (h % 9 === 2) { ctx.strokeStyle = '#dff6ff'; ctx.globalAlpha = 0.8; ctx.beginPath(); ctx.moveTo(px + 4, py + 26); ctx.lineTo(px + 18, py + 12); ctx.lineTo(px + 34, py + 16); ctx.stroke(); ctx.globalAlpha = 1; }
+        if (h % 14 === 9) { ctx.fillStyle = '#ffffff'; ctx.fillRect(cx - 1, cy - 1, 3, 3); }
+        break;
+      case 'desert':
+        ctx.fillStyle = 'rgba(120, 90, 40, 0.12)';
+        ctx.fillRect(px, py, 40, 40);
+        if (h % 10 === 1) { ctx.fillStyle = h % 20 === 1 ? '#ffb300' : '#ffe600'; ctx.globalAlpha = 0.75; ctx.beginPath(); ctx.moveTo(cx, cy - 5); ctx.lineTo(cx + 5, cy); ctx.lineTo(cx, cy + 5); ctx.lineTo(cx - 5, cy); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1; }
+        if (h % 7 === 5) { ctx.strokeStyle = 'rgba(120, 90, 40, 0.7)'; ctx.beginPath(); ctx.moveTo(px + 6, py + 28); ctx.quadraticCurveTo(px + 20, py + 22, px + 34, py + 28); ctx.stroke(); }
+        break;
+      case 'underwater':
+        ctx.fillStyle = 'rgba(10, 50, 90, 0.16)';
+        ctx.fillRect(px, py, 40, 40);
+        if (h % 9 === 4) { ctx.strokeStyle = 'rgba(190, 240, 255, 0.7)'; ctx.beginPath(); ctx.arc(px + 12 + (h % 3) * 8, py + 14, 2.5, 0, Math.PI * 2); ctx.stroke(); }
+        if (h % 11 === 8) { ctx.strokeStyle = nA; ctx.globalAlpha = 0.45; ctx.beginPath(); ctx.moveTo(px + 4, py + 22); ctx.quadraticCurveTo(px + 14, py + 14, px + 24, py + 22); ctx.quadraticCurveTo(px + 32, py + 28, px + 38, py + 20); ctx.stroke(); ctx.globalAlpha = 1; }
+        break;
+      case 'space':
+        if (h % 10 === 6) { ctx.strokeStyle = '#ffe600'; ctx.beginPath(); ctx.moveTo(px + 8, py + 24); ctx.lineTo(px + 14, py + 14); ctx.lineTo(px + 20, py + 24); ctx.lineTo(px + 26, py + 14); ctx.stroke(); }
+        if (h % 13 === 10) { ctx.strokeStyle = '#ff1744'; ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.moveTo(px + 4, py + 10); ctx.lineTo(px + 36, py + 10); ctx.stroke(); ctx.globalAlpha = 1; }
+        break;
+      case 'haunted':
+        ctx.fillStyle = 'rgba(70, 30, 110, 0.16)';
+        ctx.fillRect(px, py, 40, 40);
+        if (h % 12 === 9) { ctx.fillStyle = '#fff59d'; ctx.fillRect(cx - 1, cy - 4, 3, 3); ctx.fillStyle = '#e8e4d8'; ctx.fillRect(cx - 2, cy - 1, 4, 6); }
+        if (h % 10 === 3) { ctx.fillStyle = 'rgba(200, 170, 255, 0.25)'; ctx.beginPath(); ctx.arc(px + 14, py + 20, 7, 0, Math.PI * 2); ctx.fill(); }
+        break;
+      default:
+        break;
+    }
   }
 
   function buildRoomBg(engine, room, tileRow, tilesImg) {
@@ -274,14 +374,15 @@
       ctx.fillStyle = 'rgba(0, 0, 0, 0.13)';
       ctx.fillRect(px + TILE - 1, py, 1, TILE);
       ctx.fillRect(px, py + TILE - 1, TILE, 1);
-      // digital circuit rings on calm interior tiles
+      // per-biome floor detail (shape/pattern per world — the forest stays a forest, not a circuit board)
       const interior = floorOrDoor(c + 1, r) && floorOrDoor(c - 1, r) && floorOrDoor(c, r + 1) && floorOrDoor(c, r - 1);
-      if (interior && h % 19 === 5) {
-        ctx.strokeStyle = nA; ctx.globalAlpha = 0.32; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.arc(px + TILE / 2, py + TILE / 2, 7, 0.3, 5.4); ctx.stroke();
-        ctx.globalAlpha = 0.5; ctx.fillStyle = nA;
-        ctx.fillRect(px + TILE / 2 - 1, py + TILE / 2 - 1, 2, 2);
-        ctx.fillRect(px + TILE / 2 + 7, py + TILE / 2 - 3, 6, 1.5);
+      if (interior) drawBiomeFloorDetail(ctx, biome2 ? biome2.id : 'forest', px, py, h, nA, nB);
+      // small glowing neon nodes at grid intersections (every 4 tiles)
+      if (interior && c % 4 === 0 && r % 4 === 0) {
+        ctx.fillStyle = nA; ctx.globalAlpha = 0.55;
+        ctx.fillRect(px - 2, py - 2, 5, 5);
+        ctx.globalAlpha = 0.9; ctx.fillStyle = '#ffffff';
+        ctx.fillRect(px - 1, py - 1, 2, 2);
         ctx.globalAlpha = 1;
       }
       // neon border along every floor edge that touches a wall
@@ -326,7 +427,24 @@
         ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(px, py + TILE - 3, TILE, 3);
         const trim = (floorOrDoor(c, r + 1) || floorOrDoor(c, r - 1)) ? nA : nB;
         if (floorOrDoor(c, r - 1)) { ctx.fillStyle = '#000'; ctx.fillRect(px, py, TILE, 3); ctx.fillStyle = trim; ctx.globalAlpha = 0.9; ctx.fillRect(px, py + 3, TILE, 2); }
-        if (floorOrDoor(c, r + 1)) { ctx.fillStyle = '#000'; ctx.fillRect(px, py + TILE - 3, TILE, 3); ctx.fillStyle = trim; ctx.globalAlpha = 0.9; ctx.fillRect(px, py + TILE - 5, TILE, 2); }
+        if (floorOrDoor(c, r + 1)) {
+          // 2.5D depth: dark front face + neon top cap + soft shadow onto the floor below
+          ctx.fillStyle = 'rgba(8, 10, 18, 0.5)'; ctx.fillRect(px, py + TILE - 14, TILE, 11);
+          ctx.fillStyle = '#000'; ctx.fillRect(px, py + TILE - 3, TILE, 3);
+          ctx.fillStyle = trim; ctx.globalAlpha = 0.9; ctx.fillRect(px, py + TILE - 5, TILE, 2);
+          ctx.globalAlpha = 0.55; ctx.fillStyle = '#ffffff'; ctx.fillRect(px, py + TILE - 14, TILE, 1);
+          ctx.globalAlpha = 1;
+          // baked equalizer trim (decor only) on inner wall faces
+          if (r !== 0 && !doorTileSet.has(c + ',' + r)) {
+            ctx.fillStyle = trim; ctx.globalAlpha = 0.4;
+            const nBars = 5;
+            for (let b = 0; b < nBars; b++) {
+              const bh = 2 + ((c * 7 + b * 13 + r * 3) % 5);
+              ctx.fillRect(px + 3 + b * 8, py + TILE - 6 - bh, 4, bh);
+            }
+            ctx.globalAlpha = 1;
+          }
+        }
         if (floorOrDoor(c - 1, r)) { ctx.fillStyle = '#000'; ctx.fillRect(px, py, 3, TILE); ctx.fillStyle = trim; ctx.globalAlpha = 0.9; ctx.fillRect(px + 3, py, 2, TILE); }
         if (floorOrDoor(c + 1, r)) { ctx.fillStyle = '#000'; ctx.fillRect(px + TILE - 3, py, 3, TILE); ctx.fillStyle = trim; ctx.globalAlpha = 0.9; ctx.fillRect(px + TILE - 5, py, 2, TILE); }
         ctx.globalAlpha = 1;
@@ -343,9 +461,9 @@
         return !floorSet.has(k) && !waterSet.has(k) && !doorTileSet.has(k);
       };
       if (isWall(c, r - 1)) {
-        const g = ctx.createLinearGradient(px, py, px, py + TILE * 0.45);
-        g.addColorStop(0, 'rgba(0,0,0,0.42)'); g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g; ctx.fillRect(px, py, TILE, TILE * 0.45);
+        const g = ctx.createLinearGradient(px, py, px, py + TILE * 0.6);
+        g.addColorStop(0, 'rgba(0,0,0,0.52)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g; ctx.fillRect(px, py, TILE, TILE * 0.6);
       }
       if (isWall(c - 1, r)) {
         const g = ctx.createLinearGradient(px, py, px + TILE * 0.3, py);
@@ -364,12 +482,12 @@
       if (d.kind !== 'torch') return;
       const gx = d.tx * TILE + TILE / 2;
       const gy = d.ty * TILE + 10;
-      const g = ctx.createRadialGradient(gx, gy, 4, gx, gy, TILE * 2.8);
-      g.addColorStop(0, 'rgba(255, 170, 60, 0.22)');
-      g.addColorStop(0.55, 'rgba(255, 140, 40, 0.09)');
+      const g = ctx.createRadialGradient(gx, gy, 2, gx, gy, TILE * 1.3);
+      g.addColorStop(0, 'rgba(255, 170, 60, 0.16)');
+      g.addColorStop(0.6, 'rgba(255, 140, 40, 0.06)');
       g.addColorStop(1, 'rgba(255, 120, 30, 0)');
       ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(gx, gy, TILE * 2.8, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(gx, gy, TILE * 1.3, 0, Math.PI * 2); ctx.fill();
     });
 
     // Edge decorations: torches, banners, skulls, roots, water pools
@@ -701,41 +819,37 @@
     const cMid = Math.floor(COLS / 2);
     const rMid = Math.floor(ROWS / 2);
 
-    // ---------- Camera: zoomed-in per-room fill + smooth player-follow, clamped ----------
+    // ---------- Camera: FIXED zoom + smooth lerp follow, softly clamped to the room (or to both
+    //            rooms during a door walk). Never zooms, never snaps while walking through a door ----------
     const topInset = st.scene === 'dungeon' ? 52 : 10;
     const botInset = st.scene === 'dungeon' ? 92 : 10;
     const availH = viewH - topInset - botInset;
-    let scale = calcCameraScale(viewW, availH, RW, RH);
+    const scale = fixedCameraScale(viewW, viewH);
     const fp = st.player;
-    const targetCam = calcCamera(fp ? fp.x : RW / 2, fp ? fp.y : RH / 2, viewW, availH, RW, RH, scale);
-    if (!st.cam) st.cam = { x: targetCam.x, y: targetCam.y, id: null };
-    const camKey = isHub ? 'hub' : room.id;
-    if (st.cam.id !== camKey) {
-      // room entered → follow target snaps, then the view SLIDES in from the door we came through
-      st.cam.id = camKey;
-      st.cam.x = targetCam.x;
-      st.cam.y = targetCam.y;
-      st.cam.slide = (!isHub && st.roomSlide && st.roomSlide.dir) ? { dir: st.roomSlide.dir, t: 0 } : null;
+    const tr = st.transition;
+    if (!st.cam) st.cam = { x: 0, y: 0, id: null };
+    if (tr && st.dungeon && st.dungeon.rooms[tr.fromId] && st.dungeon.rooms[tr.toId]) {
+      const fromR = st.dungeon.rooms[tr.fromId], toR = st.dungeon.rooms[tr.toId];
+      const rx0 = Math.min(0, tr.dx), ry0 = Math.min(0, tr.dy);
+      const rx1 = Math.max(fromR.w, tr.dx + toR.w), ry1 = Math.max(fromR.h, tr.dy + toR.h);
+      const tc = calcCameraRect(tr.wx, tr.wy, viewW, availH, rx0, ry0, rx1, ry1, scale);
+      st.cam.x += (tc.x - st.cam.x) * 0.2;
+      st.cam.y += (tc.y - st.cam.y) * 0.2;
+      st.cam.id = null; // re-evaluate clamping on the next room
     } else {
+      const targetCam = calcCamera(fp ? fp.x : RW / 2, fp ? fp.y : RH / 2, viewW, availH, RW, RH, scale);
+      const camKey = isHub ? 'hub' : room.id;
+      if (st.cam.id !== camKey) {
+        st.cam.id = camKey;
+        // snap only on a true teleport (stage start / hub); a door walk keeps the camera continuous
+        if (Math.hypot(targetCam.x - st.cam.x, targetCam.y - st.cam.y) > Math.max(RW, RH) * 0.75) {
+          st.cam.x = targetCam.x; st.cam.y = targetCam.y;
+        }
+      }
       st.cam.x += (targetCam.x - st.cam.x) * 0.16;
       st.cam.y += (targetCam.y - st.cam.y) * 0.16;
     }
-    let camX = st.cam.x, camY = st.cam.y;
-    if (st.cam.slide) {
-      // Soul-Knight style pan: the new room slides in from the direction of the old one (~270ms)
-      const sl = st.cam.slide;
-      sl.t++;
-      const k = Math.min(1, sl.t / 16);
-      const ease = 1 - Math.pow(1 - k, 3);
-      const vertical = sl.dir === 'N' || sl.dir === 'S';
-      const span = vertical ? Math.min(availH / scale, RH) : Math.min(viewW / scale, RW);
-      const off = span * 0.85 * (1 - ease);
-      if (sl.dir === 'N') camY += off;
-      else if (sl.dir === 'S') camY -= off;
-      else if (sl.dir === 'E') camX -= off;
-      else if (sl.dir === 'W') camX += off;
-      if (k >= 1) st.cam.slide = null;
-    }
+    const camX = st.cam.x, camY = st.cam.y;
     let sx = 0, sy = 0;
     if (st.shake > 0) {
       sx = (Math.random() - 0.5) * st.shakeMag * 2;
@@ -744,22 +858,35 @@
     const ox = viewW / 2 - camX * scale + sx * scale;
     const oy = topInset + availH / 2 - camY * scale + sy * scale;
 
-    // Dark void outside the room (no more flat bright background) + soft edge fog
-    ctx.fillStyle = isHub ? '#0a0c16' : '#05070d';
-    ctx.fillRect(0, 0, viewW, viewH);
+    // Outer void: dark gradient + slow parallax depth layers
+    drawVoid(ctx, camX, camY, viewW, viewH, isHub ? null : biome, st.tick, !!st.lowFx);
     ctx.translate(ox, oy);
     ctx.scale(scale, scale);
 
     // ---------- Static background (cached per room) ----------
-    if (!isHub && tilesImg) {
+    function roomBg(r) {
+      if (!tilesImg) return null;
       const cache = getBgCache(engine);
-      const key = room.id + '|' + (room.obsVersion || 0) + '|' + tileRow + '|' + (room.visited ? 'v' : 'n');
+      const key = r.id + '|' + (r.obsVersion || 0) + '|' + tileRow + '|' + (r.visited ? 'v' : 'n');
       let bg = cache.get(key);
       if (!bg) {
-        bg = buildRoomBg(engine, room, tileRow, tilesImg);
+        bg = buildRoomBg(engine, r, tileRow, tilesImg);
         if (bg) cache.set(key, bg);
         if (cache.size > 24) cache.clear(); // keep memory bounded
       }
+      return bg;
+    }
+    const walkRooms = []; // rooms to draw this frame: normally one, two during a door walk
+    if (!isHub && tr && st.dungeon && st.dungeon.rooms[tr.fromId] && st.dungeon.rooms[tr.toId]) {
+      walkRooms.push({ r: st.dungeon.rooms[tr.fromId], ox: 0, oy: 0 });
+      walkRooms.push({ r: st.dungeon.rooms[tr.toId], ox: tr.dx, oy: tr.dy });
+      // the player is drawn at the walking world position (the simulation is paused during the walk)
+      if (fp) { fp.x = tr.wx; fp.y = tr.wy; }
+    } else if (!isHub && room) {
+      walkRooms.push({ r: room, ox: 0, oy: 0 });
+    }
+    if (walkRooms.length > 0) {
+      const bg = roomBg(walkRooms[0].r);
       if (bg) ctx.drawImage(bg, 0, 0);
 
       // ---- dynamic Geometry Dash decor (decor only, never blocks): twinkling stars + equalizer bars ----
@@ -772,7 +899,7 @@
         }
       }
       const nPair = (biome.neon) || ['#00f7ff', '#ffe600'];
-      for (let i = 0; i < room._stars.length; i++) {
+      for (let i = 0; !st.lowFx && i < room._stars.length; i++) {
         const stt = room._stars[i];
         ctx.globalAlpha = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(st.tick * 0.09 + i * 1.7));
         ctx.fillStyle = i % 3 === 0 ? nPair[1] : nPair[0];
@@ -781,7 +908,7 @@
       ctx.globalAlpha = 1;
       // equalizer (sound-wave bars) along the north wall face — pure background decoration
       const eqY = TILE - 3;
-      for (let x = TILE + 6; x < RW - TILE - 6; x += 12) {
+      for (let x = TILE + 6; !st.lowFx && x < RW - TILE - 6; x += 12) {
         const tx = Math.floor(x / TILE);
         if (!wallAtCached(room, tx, 0) || !floorOrDoorCached(room, tx, 1)) continue;
         const bh = 3 + 8 * (0.5 + 0.5 * Math.sin(st.tick * 0.16 + x * 0.11));
@@ -790,6 +917,11 @@
         ctx.fillRect(x, eqY - bh, 5, bh);
       }
       ctx.globalAlpha = 1;
+    }
+
+    if (walkRooms.length > 1) {
+      const bg2 = roomBg(walkRooms[1].r);
+      if (bg2) ctx.drawImage(bg2, walkRooms[1].ox, walkRooms[1].oy);
     }
 
     const cMid2 = cMid, rMid2 = rMid;
@@ -872,8 +1004,10 @@
       });
     }
 
-    // ---------- Dungeon dynamic layer ----------
-    if (!isHub && room) {
+    // ---------- Dungeon dynamic layer (per room, so two rooms can be drawn during a door walk) ----------
+    function drawRoomDynamic(r, offX, offY) {
+      ctx.save();
+      ctx.translate(offX, offY);
       // Animated doors (all four sides): locked bars pulse red, open glows teal
       const doorPulse = 1 + Math.sin(st.tick * 0.18) * 0.12;
       function drawDoorArch(px, py, horiz) {
@@ -897,7 +1031,7 @@
         else { ctx.fillRect(px + TILE - 2, py - 5, 2, 5); ctx.fillRect(px + TILE - 2, py + TILE, 2, 5); }
       }
       function drawDoor(px, py, isNorthFace) {
-        if (room.locked) {
+        if (r.locked) {
           if (isNorthFace) {
             drawTile(ctx, tilesImg, tileRow, 8, px, py, TILE);
           } else {
@@ -921,12 +1055,12 @@
       }
       /* باب يُعرض فقط عند ارتباطه بغرفة مجاورة فعلياً (قاعدة: الباب غير المرتبط يُخفى) */
       function doorLinked(dirName) {
-        return room.doors[dirName] && room.neighbors[dirName] !== undefined && !isSecretCracked(room, dirName);
+        return r.doors[dirName] && r.neighbors[dirName] !== undefined && !isSecretCracked(room, dirName);
       }
       /* الأبواب تُرسم على فتحاتها الفعلية (doorTiles من المولّد: بلاطتان متجاورتان في منتصف الجدار)
          وليس في منتصف الواجهة — لا باب داخل جدار أو زاوية */
       function drawDoorSet(dirName) {
-        const tiles = room.doorTiles[dirName] || [];
+        const tiles = r.doorTiles[dirName] || [];
         if (tiles.length === 0) return;
         const horiz = dirName === 'N' || dirName === 'S';
         const isNorthFace = dirName === 'N';
@@ -944,6 +1078,23 @@
       if (doorLinked('S')) drawDoorSet('S');
       if (doorLinked('W')) drawDoorSet('W');
       if (doorLinked('E')) drawDoorSet('E');
+      // double glowing borders around every opening (cyan outer + yellow inner)
+      (function () {
+        const pair = ((root.DL.SKData && root.DL.SKData.getBiome(engine.state.biomeIdx)) || {}).neon || ['#00f7ff', '#ffe600'];
+        ['N', 'S', 'W', 'E'].forEach(function (dirName) {
+          if (!doorLinked(dirName)) return;
+          const tiles = r.doorTiles[dirName] || [];
+          if (!tiles.length) return;
+          const horiz = dirName === 'N' || dirName === 'S';
+          const minT = Math.min.apply(null, tiles.map(function (t) { return horiz ? t[0] : t[1]; }));
+          const maxT = Math.max.apply(null, tiles.map(function (t) { return horiz ? t[0] : t[1]; }));
+          let x, y, w, h;
+          if (horiz) { x = minT * TILE; y = tiles[0][1] * TILE; w = (maxT - minT + 1) * TILE; h = TILE; }
+          else { x = tiles[0][0] * TILE; y = minT * TILE; w = TILE; h = (maxT - minT + 1) * TILE; }
+          neonRect(ctx, x - 6, y - 6, w + 12, h + 12, pair[0], 2);
+          neonRect(ctx, x - 2, y - 2, w + 4, h + 4, pair[1], 1.5);
+        });
+      })();
 
       function isSecretCracked(r, dirName) {
         const nid = r.neighbors[dirName];
@@ -953,7 +1104,7 @@
       }
 
       // Floor traps (animated spikes / bubbling pools)
-      room.traps.forEach(function (t) {
+      r.traps.forEach(function (t) {
         const px = t.tx * TILE;
         const py = t.ty * TILE;
         let col = 4;
@@ -968,8 +1119,8 @@
       });
 
       // Statue
-      if (room.statue) {
-        const s = room.statue;
+      if (r.statue) {
+        const s = r.statue;
         ctx.globalAlpha = s.used ? 0.45 : 1;
         ctx.fillStyle = 'rgba(0,0,0,0.28)';
         ctx.beginPath(); ctx.ellipse(s.x, s.y + 6, 20, 8, 0, 0, Math.PI * 2); ctx.fill();
@@ -984,8 +1135,8 @@
       }
 
       // Fountain
-      if (room.fountain) {
-        const f = room.fountain;
+      if (r.fountain) {
+        const f = r.fountain;
         ctx.globalAlpha = f.used ? 0.5 : 1;
         ctx.fillStyle = 'rgba(0,0,0,0.28)';
         ctx.beginPath(); ctx.ellipse(f.x, f.y + 6, 20, 8, 0, 0, Math.PI * 2); ctx.fill();
@@ -1000,11 +1151,11 @@
       }
 
       // Next Stage portal: independent 2×2 energy pad at its generated clear position
-      const pp = room.portalPos || { x: room.w / 2, y: room.type === 'boss' ? room.h / 2 : 110 };
-      const portalLbl = room.type === 'boss'
+      const pp = r.portalPos || { x: r.w / 2, y: r.type === 'boss' ? r.h / 2 : 110 };
+      const portalLbl = r.type === 'boss'
         ? (lang === 'ar' ? 'العالم التالي' : 'NEXT WORLD')
         : (lang === 'ar' ? 'المرحلة التالية' : 'NEXT STAGE');
-      if (room.type === 'portal' && room.gate && !room.portalActive) {
+      if (r.type === 'portal' && r.gate && !r.portalActive) {
         // gated pad: dim frame + bars until every combat room is cleared
         drawNeonPortalPad(ctx, pp.x, pp.y, TILE, st.tick, 0.35);
         ctx.fillStyle = 'rgba(90, 110, 130, 0.9)';
@@ -1018,7 +1169,7 @@
         ctx.textAlign = 'center';
         ctx.fillText(lang === 'ar' ? 'امسح كل الغرف!' : 'CLEAR ALL ROOMS!', pp.x, pp.y + 58);
       }
-      if (room.portalActive) {
+      if (r.portalActive) {
         drawNeonPortalPad(ctx, pp.x, pp.y, TILE, st.tick, 1);
         ctx.fillStyle = '#ffe082';
         ctx.font = uiFont(13, lang);
@@ -1027,7 +1178,7 @@
       }
 
       // Chests (with open animation)
-      room.chests.forEach(function (c) {
+      r.chests.forEach(function (c) {
         const meta = Art && Art.sprite('chest_' + c.tier);
         if (c.openT > 0) c.openT--;
         const lift = c.openT > 0 ? (c.openT / 20) * 8 : 0;
@@ -1052,7 +1203,7 @@
       });
 
       // Shop items
-      room.shopItems.forEach(function (sItem) {
+      r.shopItems.forEach(function (sItem) {
         if (sItem.bought) return;
         ctx.fillStyle = 'rgba(255, 213, 79, 0.14)';
         ctx.fillRect(sItem.x - 30, sItem.y - 30, 60, 56);
@@ -1093,7 +1244,7 @@
       });
 
       // Wave spawn warnings
-      room.spawnQueue.forEach(function (s) {
+      r.spawnQueue.forEach(function (s) {
         if (s.timer <= 0) return;
         const bob = Math.sin(st.tick * 0.3) * 3;
         const blink = Math.floor(st.tick / 4) % 2 === 0;
@@ -1110,7 +1261,7 @@
       });
 
       // نار أرضية (fireJet): مطفأة/تحذير/اشتعال بإيقاع واضح
-      (room.traps || []).forEach(function (t) {
+      (r.traps || []).forEach(function (t) {
         if (t.kind !== 'fireJet') return;
         const px = t.tx * TILE, py = t.ty * TILE;
         if (t.firing) {
@@ -1127,9 +1278,31 @@
         }
       });
 
+      // 1-second pulsing warning (sin timer) right before a tile trap fires
+      r.traps.forEach(function (t) {
+        if (t.tx === undefined) return;
+        const warn = (t.kind === 'spike' && t.phase >= 88 && t.phase < 120) ||
+                     (t.kind === 'poison' && t.phase >= 88 && t.phase < 120) ||
+                     (t.kind === 'lava' && t.phase >= 88 && t.phase < 120);
+        if (!warn) return;
+        const k = 0.5 + 0.5 * Math.sin(st.tick * 0.21); // 1s period
+        ctx.strokeStyle = 'rgba(255, 61, 90, ' + (0.35 + 0.55 * k) + ')';
+        ctx.lineWidth = 2 + 2 * k;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(t.tx * TILE + 3, t.ty * TILE + 3, TILE - 6, TILE - 6);
+        ctx.setLineDash([]);
+      });
+      // crates: subtle rhythmic pulse (they may hide loot)
+      r.obstacles.forEach(function (o) {
+        if (o.kind !== 'crate' || o.alive === false) return;
+        const k = 0.5 + 0.5 * Math.sin(st.tick * 0.12 + o.tx);
+        ctx.strokeStyle = 'rgba(255, 213, 79, ' + (0.15 + 0.3 * k) + ')';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(o.tx * TILE + 2, o.ty * TILE + 2, TILE - 4, TILE - 4);
+      });
       // Trap visuals
-      if (!room.trapsDisabled) {
-        room.traps.forEach(function (t) {
+      if (!r.trapsDisabled) {
+        r.traps.forEach(function (t) {
           if (t.kind === 'saw') {
             const cy = t.vertical ? t.y : t.ty * TILE + TILE / 2;
             const cx = t.vertical ? t.tx * TILE + TILE / 2 : t.x;
@@ -1160,10 +1333,10 @@
               ctx.fillStyle = '#ff3d5a';
               if (vert) {
                 const fx = t.tx * TILE + TILE / 2;
-                ctx.fillRect(fx - 3, TILE, 6, room.h - TILE * 2);
+                ctx.fillRect(fx - 3, TILE, 6, r.h - TILE * 2);
               } else {
                 const fy = t.ty * TILE + TILE / 2;
-                ctx.fillRect(TILE, fy - 3, room.w - TILE * 2, 6);
+                ctx.fillRect(TILE, fy - 3, r.w - TILE * 2, 6);
               }
               ctx.restore();
             }
@@ -1253,8 +1426,8 @@
           }
         });
         // rolling boulder
-        if (room.boulder) {
-          const bo = room.boulder;
+        if (r.boulder) {
+          const bo = r.boulder;
           ctx.fillStyle = '#8d8d95';
           ctx.beginPath(); ctx.arc(bo.x, bo.y, bo.r, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = '#a8a8b0';
@@ -1263,15 +1436,15 @@
       }
 
       // Floor trap button
-      if (room.trapButton) {
-        const bx = room.trapButton.tx * TILE;
-        const by = room.trapButton.ty * TILE;
-        ctx.fillStyle = room.trapButton.pressed ? '#3a5c40' : '#5c6b7a';
+      if (r.trapButton) {
+        const bx = r.trapButton.tx * TILE;
+        const by = r.trapButton.ty * TILE;
+        ctx.fillStyle = r.trapButton.pressed ? '#3a5c40' : '#5c6b7a';
         ctx.beginPath(); ctx.arc(bx + TILE / 2, by + TILE / 2, TILE * 0.35, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = room.trapButton.pressed ? '#7ef08a' : '#8a99ad';
+        ctx.strokeStyle = r.trapButton.pressed ? '#7ef08a' : '#8a99ad';
         ctx.lineWidth = 2;
         ctx.stroke();
-        if (room.trapButton.pressed) {
+        if (r.trapButton.pressed) {
           ctx.fillStyle = '#7ef08a';
           ctx.font = uiFont(9, lang);
           ctx.textAlign = 'center';
@@ -1280,9 +1453,9 @@
       }
 
       // Key item
-      if (room.keyItem && !room.keyItem.taken) {
-        const kx = room.keyItem.x;
-        const ky = room.keyItem.y + Math.sin(st.tick * 0.1) * 4;
+      if (r.keyItem && !r.keyItem.taken) {
+        const kx = r.keyItem.x;
+        const ky = r.keyItem.y + Math.sin(st.tick * 0.1) * 4;
         ctx.save();
         ctx.translate(kx, ky);
         ctx.rotate(Math.sin(st.tick * 0.06) * 0.3);
@@ -1296,17 +1469,19 @@
       }
 
       // Torch flames (dynamic flicker)
-      (room.decor || []).forEach(function (d) {
+      (r.decor || []).forEach(function (d) {
         if (d.kind !== 'torch') return;
         const px = d.tx * TILE + TILE / 2;
         const py = d.ty * TILE + 4;
         const flick = Math.sin(st.tick * 0.3 + d.tx) * 2;
-        ctx.fillStyle = 'rgba(255, 145, 0, 0.3)';
-        ctx.beginPath(); ctx.arc(px, py + flick, 8 + flick, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255, 145, 0, 0.22)';
+        ctx.beginPath(); ctx.arc(px, py + flick, 5 + flick, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#ffd54f';
         ctx.fillRect(px - 2, py - 2 + flick, 4, 5);
       });
+      ctx.restore();
     }
+    walkRooms.forEach(function (wr) { drawRoomDynamic(wr.r, wr.ox, wr.oy); });
 
     // Hazards: red ground telegraphs (warning circle → effect). drop = a rock/bomb falls onto the circle
     st.hazards.forEach(function (h) {
@@ -1519,7 +1694,7 @@
             ctx.save();
             if (e.spinT > 0) { ctx.translate(e.x, e.y - 10); ctx.rotate(st.tick * 0.5); ctx.drawImage(bossImg, fr[0], fr[1], fr[2], fr[3], -bs / 2, -bs / 2, bs, bs); ctx.restore(); }
             else {
-              ctx.shadowColor = e.phase >= 2 ? '#ff3d5a' : (bd.color || '#c06eff'); ctx.shadowBlur = 10; // neon rim light
+              ctx.shadowColor = e.phase >= 2 ? '#ff3d5a' : (bd.color || '#c06eff'); ctx.shadowBlur = st.lowFx ? 0 : 10; // neon rim light
               ctx.drawImage(bossImg, fr[0], fr[1], fr[2], fr[3], e.x - bs / 2, e.y - bs / 2 - 6 - lift, bs, bs);
               ctx.restore();
             }
@@ -1623,8 +1798,11 @@
             }
           }
           if (e.hurtFlash > 0) {
-            ctx.fillStyle = 'rgba(255,255,255,0.65)';
+            // short white hit flash (0.1s) with a dark 1px outline so it reads on any floor
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
             ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = 'rgba(10,8,16,0.9)'; ctx.lineWidth = 1;
+            ctx.stroke();
           }
           if (e.freeze > 0) {
             ctx.fillStyle = 'rgba(110, 231, 255, 0.45)';
@@ -1711,7 +1889,7 @@
       if (p.facing < 0) ctx.scale(-1, 1);
       if (heroImg && hm) {
         const fr = hm.frames[frameIdx];
-        ctx.shadowColor = '#5ce1ff'; ctx.shadowBlur = 7; // subtle neon rim lighting (identity kept)
+        ctx.shadowColor = '#5ce1ff'; ctx.shadowBlur = st.lowFx ? 0 : 7; // subtle neon rim lighting (identity kept)
         ctx.drawImage(heroImg, fr[0], fr[1], fr[2], fr[3], -24, -28, 48, 48);
         ctx.shadowBlur = 0;
       } else {
@@ -1879,19 +2057,22 @@
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.fillStyle = 'rgba(10, 13, 24, 0.72)';
+      // landscape phones: drop the banner just below the HUD boxes so it never overlaps them
+      const landscape = viewW > viewH * 1.15;
       const bw = Math.min(460, viewW - 20);
-      ctx.fillRect(viewW / 2 - bw / 2, viewH * 0.24 - 34, bw, 74);
+      const by = landscape ? Math.max(viewH * 0.24 - 34, 106) : viewH * 0.24 - 34;
+      ctx.fillRect(viewW / 2 - bw / 2, by, bw, 74);
       ctx.strokeStyle = '#ffd54f';
       ctx.lineWidth = 3;
-      ctx.strokeRect(viewW / 2 - bw / 2, viewH * 0.24 - 34, bw, 74);
+      ctx.strokeRect(viewW / 2 - bw / 2, by, bw, 74);
       ctx.fillStyle = '#ffd54f';
-      ctx.font = uiFont(30, lang);
+      ctx.font = uiFont(landscape ? 24 : 30, lang);
       ctx.textAlign = 'center';
-      ctx.fillText(st.bannerText, viewW / 2, viewH * 0.24 + 4);
+      ctx.fillText(st.bannerText, viewW / 2, by + 32);
       if (st.bannerSub) {
         ctx.fillStyle = '#b8cfe0';
-        ctx.font = uiFont(16, lang);
-        ctx.fillText(st.bannerSub, viewW / 2, viewH * 0.24 + 30);
+        ctx.font = uiFont(15, lang);
+        ctx.fillText(st.bannerSub, viewW / 2, by + 58);
       }
       ctx.restore();
     }
@@ -2030,12 +2211,13 @@
   }
 
   if (typeof module === 'object' && module.exports) {
-    module.exports = { renderSK, renderMinimap, drawMapContent, calcCameraScale, calcCamera };
+    module.exports = { renderSK, renderMinimap, drawMapContent, calcCameraScale, calcCamera, fixedCameraScale, calcCameraRect };
   } else {
     root.DL = root.DL || {};
     root.DL.renderSK = renderSK;
     root.DL.renderMinimap = renderMinimap;
     root.DL.calcCameraScale = calcCameraScale;
+    root.DL.fixedCameraScale = fixedCameraScale;
     root.DL.calcCamera = calcCamera;
   }
 })(typeof window !== 'undefined' ? window : globalThis);
