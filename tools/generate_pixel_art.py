@@ -641,6 +641,106 @@ def make_enemy(kind, frame):
         oval(d, 23, 6 + bob, 27, 10 + bob, hex_c('#ff7043'))
         px(d, 25, 7 + bob, WHITE)
 
+    elif kind == 'goblin_scout':
+        # Goblin Scout - chibi green scout with a wooden club (raised on frames 1/3)
+        skin = hex_c('#6fcf4a'); skin_dk = hex_c('#4a9a30')
+        leg = 1 if frame in (2, 3) else 0
+        rect(d, 11, 25, 14, 29 - leg, skin_dk); rect(d, 18, 25 + leg, 21, 29, skin_dk)
+        rect(d, 9, 17 + bob, 23, 26 + bob, hex_c('#8a5230'))
+        rect(d, 9, 21 + bob, 23, 22 + bob, hex_c('#ffd54f'))
+        rect(d, 8, 6 + bob, 24, 17 + bob, skin)
+        rect(d, 10, 7 + bob, 20, 9 + bob, shade(skin, 1.25))
+        rect(d, 8, 4 + bob, 24, 7 + bob, hex_c('#5b3a1e'))          # leather cap
+        rect(d, 3, 10 + bob, 8, 13 + bob, skin); rect(d, 24, 10 + bob, 29, 13 + bob, skin)  # ears
+        rect(d, 11, 12 + bob, 14, 15 + bob, hex_c('#ffea54')); rect(d, 18, 12 + bob, 21, 15 + bob, hex_c('#ffea54'))
+        px(d, 12, 13 + bob, BLACK); px(d, 19, 13 + bob, BLACK)
+        club_y = 8 + bob if frame in (1, 3) else 14 + bob
+        rect(d, 26, club_y, 28, club_y + 12, hex_c('#6b4226'))
+        oval(d, 23, club_y - 4, 31, club_y + 3, hex_c('#8a5230'))
+        px(d, 25, club_y - 2, hex_c('#b07a4a'))
+        px(d, 23, 11 + bob, hex_c('#b8ffb0'))                       # neon rim light
+
+    elif kind == 'skeleton_archer':
+        # Skeleton Archer - bone-white skull, glowing cyan sockets, bow with string
+        bone = hex_c('#e8ecf2'); bone_dk = hex_c('#b8c2cc')
+        leg = 1 if frame in (2, 3) else 0
+        rect(d, 11, 25, 13, 29 - leg, bone_dk); rect(d, 19, 25 + leg, 21, 29, bone_dk)
+        rect(d, 10, 18 + bob, 22, 25 + bob, bone_dk)                # ribcage
+        for ry in (19, 21, 23):
+            rect(d, 10, ry + bob, 22, ry + bob, bone)
+        rect(d, 9, 6 + bob, 23, 17 + bob, bone)                     # skull
+        rect(d, 11, 8 + bob, 21, 10 + bob, WHITE)
+        rect(d, 11, 12 + bob, 14, 15 + bob, BLACK); rect(d, 18, 12 + bob, 21, 15 + bob, BLACK)
+        px(d, 12, 13 + bob, hex_c('#42f5ff')); px(d, 19, 13 + bob, hex_c('#42f5ff'))
+        rect(d, 13, 16 + bob, 19, 17 + bob, BLACK)                  # jaw
+        bow = hex_c('#a86b3a')
+        rect(d, 25, 6 + bob, 27, 9 + bob, bow); rect(d, 26, 9 + bob, 28, 23 + bob, bow); rect(d, 25, 23 + bob, 27, 26 + bob, bow)
+        pull = 2 if frame == 1 else 0
+        rect(d, 25 - pull, 14 + bob, 26, 18 + bob, WHITE)
+        if frame == 1:
+            rect(d, 20, 15 + bob, 26, 16 + bob, bone)               # arrow nocked
+        px(d, 9, 9 + bob, hex_c('#b2f2ff'))
+
+    elif kind == 'wild_boar':
+        # Wild Boar - dark brown, red eyes, white tusks, spiked mane
+        c = hex_c('#7a4a30'); c_hi = hex_c('#a0684a')
+        leg = 1 if frame in (2, 3) else 0
+        rect(d, 5, 13 + bob, 27, 25 + bob, c)
+        rect(d, 7, 15 + bob, 25, 22 + bob, c_hi)
+        rect(d, 7, 24, 11, 29 - leg, hex_c('#3e2418')); rect(d, 20, 24 + leg, 24, 29, hex_c('#3e2418'))
+        rect(d, 22, 15 + bob, 28, 21 + bob, hex_c('#c98b6a'))       # snout
+        rect(d, 24, 20 + bob, 26, 25 + bob, WHITE)                  # tusk
+        rect(d, 21, 20 + bob, 23, 24 + bob, WHITE)
+        rect(d, 18, 14 + bob, 21, 16 + bob, hex_c('#ff4242'))       # red eye
+        rect(d, 8, 9 + bob, 19, 13 + bob, hex_c('#3e2418'))         # mane
+        for mx in (9, 12, 15, 18):
+            rect(d, mx, 7 + bob, mx + 1, 10 + bob, hex_c('#3e2418'))
+        px(d, 8, 16 + bob, hex_c('#ffb08a'))
+
+    elif kind == 'forest_shaman':
+        # Forest Shaman - hooded leaf-robe mystic with a glowing staff orb and leaf shield
+        robe = hex_c('#3f8a52'); acc = hex_c('#7ef08a'); orb_c = hex_c('#a8ff60')
+        rect(d, 9, 12 + bob, 23, 28 + bob, robe)
+        rect(d, 10, 13 + bob, 15, 20 + bob, shade(robe, 1.25))
+        rect(d, 9, 24 + bob, 23, 28 + bob, hex_c('#1e4a2c'))
+        rect(d, 8, 5 + bob, 24, 13 + bob, robe); rect(d, 9, 6 + bob, 20, 8 + bob, shade(robe, 1.3))
+        rect(d, 8, 12 + bob, 24, 14 + bob, hex_c('#1e4a2c'))
+        rect(d, 10, 8 + bob, 22, 12 + bob, BLACK)
+        rect(d, 12, 9 + bob, 14, 11 + bob, orb_c); rect(d, 18, 9 + bob, 20, 11 + bob, orb_c)
+        px(d, 13, 9 + bob, WHITE); px(d, 19, 9 + bob, WHITE)
+        rect(d, 25, 8 + bob, 27, 27 + bob, hex_c('#5b4a3a'))
+        oval(d, 23, 3 + bob, 29, 9 + bob, orb_c); px(d, 25, 5 + bob, WHITE)
+        for lx, ly in ((4, 14), (3, 19), (5, 24), (27, 16), (28, 21)):
+            px(d, lx, ly + bob, acc if frame != 1 else hex_c('#d0ffb0'))
+        rect(d, 13, 22 + bob, 14, 23 + bob, acc); rect(d, 17, 24 + bob, 18, 25 + bob, acc)
+
+    elif kind == 'barrel_bomber':
+        # Barrel Bomber - goblin lugging a barrel bomb with a lit fuse
+        skin = hex_c('#9ccc5a'); skin_dk = hex_c('#6a9a3a')
+        leg = 1 if frame in (2, 3) else 0
+        rect(d, 11, 25, 14, 29 - leg, skin_dk); rect(d, 18, 25 + leg, 21, 29, skin_dk)
+        rect(d, 9, 17 + bob, 23, 26 + bob, hex_c('#6b4226'))
+        rect(d, 8, 7 + bob, 24, 18 + bob, skin)
+        rect(d, 10, 8 + bob, 20, 10 + bob, shade(skin, 1.25))
+        rect(d, 3, 11 + bob, 8, 14 + bob, skin); rect(d, 24, 11 + bob, 29, 14 + bob, skin)
+        rect(d, 11, 13 + bob, 14, 16 + bob, hex_c('#ffea54')); rect(d, 18, 13 + bob, 21, 16 + bob, hex_c('#ffea54'))
+        px(d, 12, 14 + bob, BLACK); px(d, 19, 14 + bob, BLACK)
+        rect(d, 19, 2 + bob, 30, 15 + bob, hex_c('#8a5230'))        # barrel on the back
+        rect(d, 19, 5 + bob, 30, 6 + bob, hex_c('#4a4f5e')); rect(d, 19, 11 + bob, 30, 12 + bob, hex_c('#4a4f5e'))
+        rect(d, 23, 0 + bob, 25, 2 + bob, hex_c('#5b4a3a'))
+        px(d, 24, 0 + bob, hex_c('#ffea00') if frame != 1 else WHITE)
+
+    elif kind == 'forest_imp':
+        # Forest Imp - tiny purple imp summoned by the shaman
+        body = hex_c('#b388ff'); wing = hex_c('#7a3fa8')
+        leg = 1 if frame in (2, 3) else 0
+        rect(d, 12, 22 + bob, 21, 27 + bob, body)
+        rect(d, 11, 12 + bob, 22, 22 + bob, shade(body, 1.1))
+        rect(d, 9, 8 + bob, 12, 12 + bob, wing); rect(d, 21, 8 + bob, 24, 12 + bob, wing)
+        rect(d, 5, 15 + bob, 10, 19 + bob, wing); rect(d, 23, 15 + bob, 28, 19 + bob, wing)
+        rect(d, 13, 16 + bob, 15, 18 + bob, hex_c('#ffea00')); rect(d, 18, 16 + bob, 20, 18 + bob, hex_c('#ffea00'))
+        rect(d, 12, 27, 14, 29 - leg, body); rect(d, 19, 27 + leg, 21, 29, body)
+        px(d, 12, 13 + bob, hex_c('#e0d0ff'))
     else:
         # Fallback: simple blob
         oval(d, 5, 12 + bob, 27, 28 + bob, hex_c('#5be36b'))
@@ -652,6 +752,8 @@ def make_enemy(kind, frame):
 
 ENEMY_LIST = [
     'slime', 'goblin', 'boar', 'archer',
+    'goblin_scout', 'skeleton_archer', 'wild_boar', 'forest_shaman',
+    'barrel_bomber', 'forest_imp',
     'ice_slime', 'penguin_knight', 'snow_mage', 'polar_bear',
     'imp', 'hellhound', 'lava_slime', 'demon',
     'armored_knight', 'castle_wizard', 'gargoyle', 'dark_paladin',
@@ -780,6 +882,86 @@ def make_boss(kind, frame_idx):
         # Lid spikes
         for sx_ in (10, 22, 34, 46):
             rect(d, sx_, 8 + bob, sx_ + 3, 14 + bob, lid)
+    elif kind == 'goblin_king':
+        # BOSS 1 - Goblin King / Forest Ogre: muscular ogre, bone/fur shoulders, cracked crown,
+        # glowing red eyes, giant battle axe + round wooden shield (thrown away in phase 3)
+        skin = hex_c('#3f6b3a') if not phase2 else hex_c('#a83232')
+        skin_hi = shade(skin, 1.3)
+        belly = hex_c('#5c6b5a') if not phase2 else hex_c('#c9604a')
+        fur = hex_c('#6b4226'); bone = hex_c('#e8e4d8'); gold = hex_c('#ffd54f')
+        rect(d, 16, 48, 28, 59, shade(skin, 0.7)); rect(d, 36, 48, 48, 59, shade(skin, 0.7))
+        rect(d, 12, 26 + bob, 52, 54 + bob, skin)
+        rect(d, 20, 32 + bob, 44, 52 + bob, belly)
+        rect(d, 14, 28 + bob, 24, 40 + bob, skin_hi)
+        rect(d, 18, 8 + bob, 46, 28 + bob, skin)
+        rect(d, 20, 10 + bob, 40, 16 + bob, skin_hi)
+        rect(d, 3, 14 + bob, 18, 20 + bob, skin); rect(d, 46, 14 + bob, 61, 20 + bob, skin)   # long ears
+        rect(d, 22, 22 + bob, 42, 27 + bob, shade(skin, 0.75))
+        rect(d, 24, 22 + bob, 27, 26 + bob, bone); rect(d, 37, 22 + bob, 40, 26 + bob, bone)
+        rect(d, 24, 16 + bob, 30, 20 + bob, hex_c('#ff3d5a')); rect(d, 34, 16 + bob, 40, 20 + bob, hex_c('#ff3d5a'))
+        px(d, 26, 17 + bob, WHITE); px(d, 36, 17 + bob, WHITE)
+        rect(d, 20, 2 + bob, 44, 9 + bob, gold)
+        for cx_ in (21, 28, 35, 41):
+            rect(d, cx_, 0 + bob, cx_ + 3, 3 + bob, gold)
+        px(d, 27, 4 + bob, hex_c('#7a4200')); px(d, 28, 5 + bob, hex_c('#7a4200')); px(d, 29, 6 + bob, hex_c('#7a4200'))
+        px(d, 36, 3 + bob, hex_c('#7a4200')); px(d, 37, 4 + bob, hex_c('#7a4200'))
+        rect(d, 6, 22 + bob, 20, 30 + bob, fur); rect(d, 44, 22 + bob, 58, 30 + bob, fur)
+        for bx in (8, 12, 16):
+            rect(d, bx, 18 + bob, bx + 2, 23 + bob, bone)
+        for bx in (46, 50, 54):
+            rect(d, bx, 18 + bob, bx + 2, 23 + bob, bone)
+        rect(d, 6, 14 + bob, 9, 56, hex_c('#5b3a1e'))              # axe handle
+        rect(d, 0, 10 + bob, 18, 30 + bob, hex_c('#b0bec5'))        # axe blade
+        rect(d, 0, 10 + bob, 18, 14 + bob, hex_c('#e0e8ee'))
+        px(d, 6, 18 + bob, hex_c('#78909c')); px(d, 10, 22 + bob, hex_c('#78909c'))
+        if frame_idx < 2:
+            oval(d, 48, 32 + bob, 63, 50 + bob, hex_c('#8a5230'))    # round wooden shield
+            oval(d, 51, 35 + bob, 60, 47 + bob, hex_c('#5b3a1e'))
+            oval(d, 54, 39 + bob, 57, 43 + bob, gold)
+        else:
+            for ax, ay in ((12, 10), (52, 8), (8, 44), (56, 46), (30, 4), (60, 28)):
+                px(d, ax, ay + bob, hex_c('#ff9100'))
+            for ax, ay in ((4, 24), (59, 14), (14, 58)):
+                px(d, ax, ay + bob, hex_c('#ffe082'))
+            rect(d, 50, 36 + bob, 58, 46 + bob, skin)               # clenched fist
+
+    elif kind == 'crypt_guardian':
+        # BOSS 2 - Crypt Guardian / Giant Skeleton Knight: rusted iron armor, tattered cape,
+        # cracked horned helmet, cyan/purple eye flames, bone broadsword + glowing staff
+        armor = hex_c('#4a4f5e') if not phase2 else hex_c('#3a2d52')
+        armor_hi = shade(armor, 1.35); rust = hex_c('#7a4a2a')
+        cape = hex_c('#2a1f3d') if not phase2 else hex_c('#5a1c3a')
+        bone = hex_c('#e8e4d8'); cyan = hex_c('#42f5ff'); purple = hex_c('#ce93d8')
+        rect(d, 10, 14 + bob, 54, 58 + bob, cape)
+        for tx_ in (12, 22, 32, 42, 50):
+            rect(d, tx_, 56 + bob, tx_ + 3, 62 + bob, cape)
+        rect(d, 16, 48, 27, 59, armor); rect(d, 37, 48, 48, 59, armor)
+        rect(d, 14, 26 + bob, 50, 52 + bob, armor)
+        rect(d, 18, 30 + bob, 46, 46 + bob, armor_hi)
+        rect(d, 26, 34 + bob, 38, 46 + bob, bone)
+        for rx_ in (36, 39, 42):
+            rect(d, 26, rx_ + bob, 38, rx_ + bob, shade(armor, 0.7))
+        px(d, 16, 34 + bob, rust); px(d, 46, 40 + bob, rust); px(d, 30, 50 + bob, rust); px(d, 20, 28 + bob, rust)
+        rect(d, 6, 22 + bob, 20, 32 + bob, armor); rect(d, 44, 22 + bob, 58, 32 + bob, armor)
+        rect(d, 8, 23 + bob, 18, 26 + bob, armor_hi); rect(d, 46, 23 + bob, 56, 26 + bob, armor_hi)
+        rect(d, 18, 6 + bob, 46, 28 + bob, armor)
+        rect(d, 20, 8 + bob, 42, 12 + bob, armor_hi)
+        rect(d, 22, 14 + bob, 42, 22 + bob, BLACK)
+        rect(d, 10, 0 + bob, 17, 10 + bob, bone); rect(d, 47, 0 + bob, 54, 10 + bob, bone)
+        rect(d, 8, 2 + bob, 12, 6 + bob, bone); rect(d, 52, 2 + bob, 56, 6 + bob, bone)
+        px(d, 34, 7 + bob, BLACK); px(d, 35, 8 + bob, BLACK); px(d, 33, 9 + bob, BLACK)
+        flame = cyan if frame_idx % 2 == 0 else hex_c('#9cffff')
+        rect(d, 24, 16 + bob, 30, 20 + bob, flame); rect(d, 34, 16 + bob, 40, 20 + bob, purple)
+        rect(d, 26, 12 + bob, 28, 15 + bob, flame); rect(d, 36, 12 + bob, 38, 15 + bob, purple)
+        rect(d, 7, 18 + bob, 10, 56, bone)                          # sword grip
+        rect(d, 3, 6 + bob, 14, 44 + bob, bone)                     # bone broadsword
+        rect(d, 3, 6 + bob, 14, 10 + bob, cyan); rect(d, 3, 6 + bob, 5, 44 + bob, cyan)
+        px(d, 8, 20 + bob, shade(bone, 0.7)); px(d, 9, 30 + bob, shade(bone, 0.7))
+        rect(d, 52, 12 + bob, 55, 56, hex_c('#5b4a3a'))             # staff
+        rect(d, 48, 4 + bob, 59, 14 + bob, hex_c('#2a1f3d'))        # tome
+        rect(d, 50, 6 + bob, 57, 12 + bob, cyan)
+        if phase2:
+            px(d, 49, 2 + bob, purple); px(d, 58, 3 + bob, purple); px(d, 47, 16 + bob, purple)
     else:
         # Fallback blob boss
         oval(d, 14, 16 + bob, 50, 50 + bob, hex_c('#5be36b'))
@@ -788,7 +970,7 @@ def make_boss(kind, frame_idx):
     return auto_outline(img, aura)
 
 
-BOSS_LIST = ['forest_warden', 'frozen_colossus', 'demon_lord', 'armored_king', 'ancient_dragon', 'mirror_lord', 'secret_watcher']
+BOSS_LIST = ['goblin_king', 'crypt_guardian', 'forest_warden', 'frozen_colossus', 'demon_lord', 'armored_king', 'ancient_dragon', 'mirror_lord', 'secret_watcher']
 
 
 def make_biome_tiles(biome_spec):

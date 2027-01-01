@@ -73,8 +73,15 @@
       if (cands.length === 0) return [];
       cands.sort(function (a, b) { return Math.abs(a - mid) - Math.abs(b - mid) || a - b; });
       const best = cands[0];
-      if (cands.indexOf(best + 1) >= 0) return [best, best + 1];
-      if (cands.indexOf(best - 1) >= 0) return [best - 1, best];
+      const hasL = cands.indexOf(best - 1) >= 0;
+      const hasR = cands.indexOf(best + 1) >= 0;
+      // زوج بلاطات متجاور بأقصى توسّط لمنتصف الواجهة (فتحة بعرض بلاطتين في منتصف الجدار)
+      if (hasL && hasR) {
+        const lc = best - 0.5, rc = best + 0.5;
+        return Math.abs(lc - mid) <= Math.abs(rc - mid) ? [best - 1, best] : [best, best + 1];
+      }
+      if (hasR) return [best, best + 1];
+      if (hasL) return [best - 1, best];
       return [best];
     }
 
@@ -441,6 +448,98 @@
       if (conflicts === 0) break;
     }
 
+    /* ---------- 6b. موضع البوابة (Next Stage): مساحة 2×2 خالية تماماً + هامش بلاطة
+     * البوابة لا تُوضع أبداً على بلاطة غير قابلة للمشي (جدار/ماء/عائق/فخ):
+     * 1) الموضع التقليدي (مركز الغرفة، y=110) يُقبل فقط إذا كانت مساحته + الهامش أرضية خالية
+     * 2) وإلا يُنقل إلى أقرب بلاطة أرضية بمساحة 3×3 خالية، مع BFS يضمن الوصول من كل باب */
+    const PAD = TILE * 2;          // 2×2 tiles energy pad
+    const PAD_MARGIN = TILE / 2;   // half-tile breathing room around the pad
+    function padClear(room, x, y) {
+      const x0 = Math.floor((x - PAD / 2 - PAD_MARGIN) / TILE);
+      const x1 = Math.floor((x + PAD / 2 + PAD_MARGIN - 1) / TILE);
+      const y0 = Math.floor((y - PAD / 2 - PAD_MARGIN) / TILE);
+      const y1 = Math.floor((y + PAD / 2 + PAD_MARGIN - 1) / TILE);
+      for (let ty = y0; ty <= y1; ty++) {
+        for (let tx = x0; tx <= x1; tx++) {
+          if (!floorAt(room, tx, ty)) return false;
+        }
+      }
+      return true;
+    }
+    function padRect(room, x, y) {
+      return {
+        x0: Math.floor((x - PAD / 2 - PAD_MARGIN) / TILE),
+        x1: Math.floor((x + PAD / 2 + PAD_MARGIN - 1) / TILE),
+        y0: Math.floor((y - PAD / 2 - PAD_MARGIN) / TILE),
+        y1: Math.floor((y + PAD / 2 + PAD_MARGIN - 1) / TILE)
+      };
+    }
+    function reachableTiles(room, sx, sy) {
+      const seen = new Set([sx + ',' + sy]);
+      const q = [[sx, sy]];
+      while (q.length > 0) {
+        const cur = q.shift();
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (dd) {
+          const nx = cur[0] + dd[0], ny = cur[1] + dd[1];
+          const k = nx + ',' + ny;
+          if (seen.has(k) || !floorAt(room, nx, ny)) return;
+          seen.add(k);
+          q.push([nx, ny]);
+        });
+      }
+      return seen;
+    }
+    function doorInnerTiles(room) {
+      const out = [];
+      ['N', 'S', 'E', 'W'].forEach(function (dir) {
+        if (!room.doors[dir] || room.neighbors[dir] === undefined) return;
+        (room.doorTiles[dir] || []).forEach(function (t) {
+          const inner = dir === 'N' ? [t[0], t[1] + 1]
+                      : dir === 'S' ? [t[0], t[1] - 1]
+                      : dir === 'W' ? [t[0] + 1, t[1]]
+                      : [t[0] - 1, t[1]];
+          if (floorAt(room, inner[0], inner[1])) out.push(inner[0] + ',' + inner[1]);
+        });
+      });
+      return out;
+    }
+    function computePortalPos(room) {
+      const preferX = room.w / 2;
+      const preferY = room.type === 'boss' ? room.h / 2 : 110; // البوابة التقليدية أعلى منتصف الغرفة
+      let pos = null;
+      if (padClear(room, preferX, preferY)) {
+        pos = { x: preferX, y: preferY };
+      } else {
+        // نقل إلى أقرب بلاطة أرضية بمساحة 3×3 خالية
+        const doors = doorInnerTiles(room);
+        let best = null, bestScore = Infinity, bestMiss = Infinity;
+        room.floor.forEach(function (f) {
+          const cx = f[0] * TILE + TILE / 2, cy = f[1] * TILE + TILE / 2;
+          if (!padClear(room, cx, cy)) return;
+          let miss = 0;
+          if (doors.length > 0) {
+            const reach = reachableTiles(room, f[0], f[1]);
+            doors.forEach(function (k) { if (!reach.has(k)) miss++; });
+          }
+          const score = Math.hypot(cx - preferX, cy - preferY) + miss * 1000;
+          if (miss < bestMiss || (miss === bestMiss && score < bestScore)) {
+            bestMiss = miss; bestScore = score; best = { x: cx, y: cy };
+          }
+        });
+        pos = best || { x: preferX, y: preferY };
+      }
+      room.portalPos = pos;
+      room.portalRect = padRect(room, pos.x, pos.y);
+    }
+    mainRooms.forEach(function (r) {
+      if (r.type === 'portal' || r.type === 'boss') computePortalPos(r);
+    });
+    function inPortalRect(room, tx, ty) {
+      const pr = room.portalRect;
+      if (!pr) return false;
+      return tx >= pr.x0 - 1 && tx <= pr.x1 + 1 && ty >= pr.y0 - 1 && ty <= pr.y1 + 1;
+    }
+
     mainRooms.forEach(function (r) {
       if (r.shapeKind === 'lshape') {
         // كنز في أقصى طرف الحرف L (بعد التدوير/القلب)
@@ -617,6 +716,8 @@
         return Math.abs(cy - lane) < TILE * 2.2 && cx > room.w - TILE * 3.2;
       });
       if (nearDoor) return false;
+      // لا فخ داخل مساحة البوابة (Next Stage) أو ملاصقاً لها
+      if (inPortalRect(room, tx, ty)) return false;
       return true;
     }
 
@@ -684,7 +785,7 @@
           return Math.abs(cy - lane) < TILE * 2.2 && cx > room.w - TILE * 3;
         });
         const nearCenter = Math.abs(cx - room.w / 2) < TILE && Math.abs(cy - room.h / 2) < TILE;
-        return !nearDoor && !nearCenter;
+        return !nearDoor && !nearCenter && !inPortalRect(room, f[0], f[1]);
       });
       if (cands.length === 0) return null;
       const pick = cands[prng.int(0, cands.length - 1)];
@@ -707,6 +808,8 @@
         });
         if (nearDoorLane) return false;
         if (obs.some(function (o) { return o.tx === tx && o.ty === ty; })) return false;
+        // لا عائق داخل مساحة البوابة أو ملاصقاً لها
+        if (inPortalRect(r, tx, ty)) return false;
         // لا عائق على بلاطة فخ ولا ملاصق لها (عمود التمثال fireStatue استثناء مقصود)
         if (r.traps.some(function (t) {
           if (t.tx === undefined || t.kind === 'fireStatue') return false;
@@ -794,6 +897,7 @@
           return Math.abs(cy - lane) < TILE * 1.5;
         });
         if (nearDoorLane) return false;
+        if (inPortalRect(r, f[0], f[1])) return false; // أعمدة الليزر بعيدة عن البوابة
         if (r.obstacles.some(function (o) { return o.tx === f[0] && o.ty === f[1]; })) return false;
         if (r.traps.some(function (t) { return t.tx === f[0] && t.ty === f[1]; })) return false;
         // مراسي الليزر تخضع لنفس قواعد الجوار: لا ملاصقة لفخ آخر أو زر أو مفتاح
@@ -892,8 +996,15 @@
       const hostRoom = hosts.length > 0 ? hosts[rng.int(0, hosts.length - 1)] : null;
       if (hostRoom) {
         const freeDirs = DIRS.filter(function (dd) {
-          return !hostRoom.neighbors[dd.name] && !hostRoom.doors[dd.name] &&
-                 hostRoom.doorTiles[dd.name] && hostRoom.doorTiles[dd.name].length > 0;
+          if (!hostRoom.doorTiles[dd.name] || hostRoom.doorTiles[dd.name].length === 0) return false;
+          if (hostRoom.neighbors[dd.name] || hostRoom.doors[dd.name]) return false;
+          // الباب السري يجب أن يبقي مساراً خالياً من الفخاخ في الغرفة المضيفة (نحاكي الإرفاق ثم نتراجع)
+          hostRoom.doors[dd.name] = true;
+          hostRoom.neighbors[dd.name] = -1;
+          const okPath = trapPathOk(hostRoom);
+          hostRoom.doors[dd.name] = false;
+          delete hostRoom.neighbors[dd.name];
+          return okPath;
         });
         if (freeDirs.length > 0) {
           const dd = freeDirs[rng.int(0, freeDirs.length - 1)];

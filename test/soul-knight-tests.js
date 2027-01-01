@@ -205,8 +205,8 @@ ok('Portal room advances the stage; buff offered after every 2 stages', () => {
   assert.strictEqual(portalRoom.portalActive, true);
 
   // Complete stage 1 → no buff (1 % 2 !== 0) → straight to stage 2
-  eng.state.player.x = portalRoom.w / 2;
-  eng.state.player.y = 130;
+  eng.state.player.x = (portalRoom.portalPos || { x: portalRoom.w / 2 }).x;
+  eng.state.player.y = (portalRoom.portalPos || { y: 130 }).y + 20;
   eng.step(Object.assign({}, idle, { interact: true }), 0, 0);
   assert.strictEqual(eng.state.stageNum, 2, 'Portal should advance to stage 1-2');
 
@@ -214,8 +214,8 @@ ok('Portal room advances the stage; buff offered after every 2 stages', () => {
   const d2 = eng.state.dungeon;
   const portal2 = d2.rooms[d2.portalId];
   eng.loadRoom(portal2.id, null);
-  eng.state.player.x = portal2.w / 2;
-  eng.state.player.y = 130;
+  eng.state.player.x = (portal2.portalPos || { x: portal2.w / 2 }).x;
+  eng.state.player.y = (portal2.portalPos || { y: 130 }).y + 20;
   eng.step(Object.assign({}, idle, { interact: true }), 0, 0);
   assert.ok(Array.isArray(eng.state.buffChoices) && eng.state.buffChoices.length === 3, 'Buff picker after 2 stages');
   assert.strictEqual(eng.state.pendingAdvance, true);
@@ -241,8 +241,8 @@ ok('Boss stage: two-phase enrage under 50%, reward chest + portal, portal leads 
   assert.ok(bossRoom.chests.some((c) => c.tier === 'boss'), 'Boss reward chest drops');
 
   eng.pickBuff(eng.state.buffChoices[0].id);
-  eng.state.player.x = bossRoom.w / 2;
-  eng.state.player.y = 130;
+  eng.state.player.x = (bossRoom.portalPos || { x: bossRoom.w / 2 }).x;
+  eng.state.player.y = (bossRoom.portalPos || { y: bossRoom.h / 2 }).y + 20;
   // burn the boss-death hit-pause, then interact
   for (let i = 0; i < 10; i++) eng.step(Object.assign({}, idle, { interact: true }), 0, 0);
   assert.strictEqual(eng.state.worldIdx, 1, 'After 1-5 the run continues in world 2');
@@ -258,8 +258,8 @@ ok('Full run to victory: final boss portal ends the run', () => {
   const boss = bossRoom.enemies.find((e) => e.isBoss);
   eng.damageEnemy(boss, boss.maxHp, true);
   eng.pickBuff(eng.state.buffChoices[0].id);
-  eng.state.player.x = bossRoom.w / 2;
-  eng.state.player.y = 130;
+  eng.state.player.x = (bossRoom.portalPos || { x: bossRoom.w / 2 }).x;
+  eng.state.player.y = (bossRoom.portalPos || { y: bossRoom.h / 2 }).y + 20;
   for (let i = 0; i < 10; i++) eng.step(Object.assign({}, idle, { interact: true }), 0, 0);
   // stage 40 is even → the gate offers a final buff before victory
   if (eng.state.buffChoices) eng.pickBuff(eng.state.buffChoices[0].id);
@@ -1198,8 +1198,8 @@ ok('Boss rush cycles boss stages; time race ends after 3 stages', () => {
   let boss = bossRoom.enemies.find((e) => e.isBoss);
   eng.damageEnemy(boss, boss.maxHp, true);
   eng.pickBuff(eng.state.buffChoices[0].id);
-  eng.state.player.x = bossRoom.w / 2;
-  eng.state.player.y = 130;
+  eng.state.player.x = (bossRoom.portalPos || { x: bossRoom.w / 2 }).x;
+  eng.state.player.y = (bossRoom.portalPos || { y: bossRoom.h / 2 }).y + 20;
   for (let i = 0; i < 10; i++) eng.step(Object.assign({}, idle, { interact: true }), 0, 0);
   if (eng.state.buffChoices) eng.pickBuff(eng.state.buffChoices[0].id); // stage 5 gate even → buff offer
   assert.strictEqual(eng.state.stageNum, 5, 'boss rush stays in boss stages');
@@ -2233,4 +2233,341 @@ ok('Dungeon hardening: 200 dungeons × 8 worlds — bounds, traps, doors, templa
 
   assert.strictEqual(stats.violations.length, 0,
     'انتهاكات: ' + stats.violations.length + ' — ' + JSON.stringify(stats.violations.slice(0, 4)));
+});
+
+/* ================= v3.7.0: Portal/Door fixes, new enemies & bosses ================= */
+
+console.log('\n[v3.7] Portal & door system');
+
+ok('Portal position: 2×2 pad + margin on clear floor, no traps/obstacles inside, reachable from every door (200 dungeons × 8 worlds)', () => {
+  let checked = 0, relocated = 0;
+  function reach(room, sx, sy) {
+    const fs = new Set(room.floor.map((f) => f[0] + ',' + f[1]));
+    const seen = new Set([sx + ',' + sy]);
+    const q = [[sx, sy]];
+    while (q.length) {
+      const cur = q.shift();
+      [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach((dd) => {
+        const nk = (cur[0] + dd[0]) + ',' + (cur[1] + dd[1]);
+        if (!seen.has(nk) && fs.has(nk)) { seen.add(nk); q.push([cur[0] + dd[0], cur[1] + dd[1]]); }
+      });
+    }
+    return seen;
+  }
+  for (let world = 0; world < 8; world++) {
+    for (let i = 0; i < 200; i++) {
+      const seed = 70000 + world * 1000 + i;
+      const d = generateDungeon({ seed, biomeIdx: world, stageNum: (i % 5) + 1, trapKinds: ['spike', 'poison'] });
+      const r = d.rooms[d.endId];
+      checked++;
+      assert.ok(r.portalPos && r.portalRect, 'portal position missing for seed ' + seed);
+      const fs = new Set(r.floor.map((f) => f[0] + ',' + f[1]));
+      const pr = r.portalRect;
+      for (let ty = pr.y0; ty <= pr.y1; ty++) for (let tx = pr.x0; tx <= pr.x1; tx++) {
+        assert.ok(fs.has(tx + ',' + ty), 'portal pad overlaps a non-walkable tile (seed ' + seed + ')');
+      }
+      const isTrapFree = !r.traps.some((t) => t.tx !== undefined && t.tx >= pr.x0 && t.tx <= pr.x1 && t.ty >= pr.y0 && t.ty <= pr.y1);
+      const isObsFree = !r.obstacles.some((o) => o.tx >= pr.x0 && o.tx <= pr.x1 && o.ty >= pr.y0 && o.ty <= pr.y1);
+      assert.ok(isTrapFree && isObsFree, 'portal pad blocked by trap/obstacle (seed ' + seed + ')');
+      const ptx = Math.floor(r.portalPos.x / 40), pty = Math.floor(r.portalPos.y / 40);
+      assert.ok(fs.has(ptx + ',' + pty), 'portal center not on floor');
+      const seen = reach(r, ptx, pty);
+      ['N', 'S', 'E', 'W'].forEach((dir) => {
+        if (!r.doors[dir] || r.neighbors[dir] === undefined) return;
+        (r.doorTiles[dir] || []).forEach((t) => {
+          const inner = dir === 'N' ? [t[0], t[1] + 1] : dir === 'S' ? [t[0], t[1] - 1] : dir === 'W' ? [t[0] + 1, t[1]] : [t[0] - 1, t[1]];
+          if (fs.has(inner[0] + ',' + inner[1])) assert.ok(seen.has(inner[0] + ',' + inner[1]), 'portal unreachable from door ' + dir + ' (seed ' + seed + ')');
+        });
+      });
+      const legacyY = r.type === 'boss' ? r.h / 2 : 110;
+      if (Math.abs(r.portalPos.x - r.w / 2) > 1 || Math.abs(r.portalPos.y - legacyY) > 1) relocated++;
+    }
+  }
+  assert.ok(relocated > 0, 'some portals must have been relocated away from walls (sample ' + relocated + '/' + checked + ')');
+});
+
+ok('Portal trigger follows portalPos (wide zone) and no longer a hard-coded point', () => {
+  const eng = createSKEngine({ seed: 5 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null);
+  const portalRoom = eng.state.dungeon.rooms[eng.state.dungeon.portalId];
+  eng.loadRoom(portalRoom.id, null);
+  const pp = portalRoom.portalPos;
+  const p = eng.state.player;
+  // far away → no prompt
+  p.x = 60; p.y = portalRoom.h - 60;
+  if (Math.hypot(p.x - pp.x, p.y - pp.y) > 90) {
+    eng.step(idle, 0, 0);
+    assert.ok(!eng.state.interactTarget || eng.state.interactTarget.kind !== 'next_stage');
+  }
+  // 55px from the pad center (edge of the 2×2 pad) → prompt appears
+  p.x = pp.x + 55; p.y = pp.y;
+  eng.step(idle, 0, 0);
+  assert.ok(eng.state.interactTarget && eng.state.interactTarget.kind === 'next_stage', 'wide trigger zone around the pad');
+});
+
+ok('Door entry: the player appears at the opposite door lane, with a re-entry cooldown (no bounce)', () => {
+  const eng = createSKEngine({ seed: 41 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null, 4242);
+  const d = eng.state.dungeon;
+  const start = d.rooms[d.startId];
+  const dir = ['N', 'S', 'E', 'W'].find((k) => start.doors[k]);
+  const p = eng.state.player;
+  const mv = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] }[dir];
+  p.x = start.w / 2; p.y = start.h / 2;
+  let entered = null;
+  for (let i = 0; i < 300 && entered === null; i++) {
+    eng.step(Object.assign({}, idle, { moveX: mv[0], moveY: mv[1] }), 0, 0);
+    if (d.currentId !== start.id) entered = d.rooms[d.currentId];
+  }
+  assert.ok(entered, 'walking through the door enters the next room');
+  const opp = { N: 'S', S: 'N', E: 'W', W: 'E' }[dir];
+  assert.strictEqual(entered.neighbors[opp], start.id, 'entered through the opposite door');
+  assert.ok(eng.state.doorCd > 0 && eng.state.roomSlide && eng.state.roomSlide.dir === dir, 'cooldown + slide direction set');
+  // holding the stick toward the same direction must not bounce back immediately
+  const idAfter = d.currentId;
+  for (let i = 0; i < 8; i++) eng.step(Object.assign({}, idle, { moveX: -mv[0], moveY: -mv[1] }), 0, 0);
+  assert.strictEqual(d.currentId, idAfter, 'no instant bounce back through the door');
+});
+
+ok('Minimap: the boss room is drawn with a skull icon', () => {
+  const Renderer = require('../game/sk-renderer.js');
+  const calls = [];
+  const fakeCtx = new Proxy({}, { get: function (t, k) { if (k === 'fillRect') return function (x, y, w, h) { calls.push([x, y, w, h]); }; return function () {}; }, set: function () { return true; } });
+  const eng = createSKEngine({ seed: 21 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null);
+  eng.enterStage(0, 5);
+  eng.loadRoom(eng.state.dungeon.bossId, null); // enter the boss room so it is on the map
+  Renderer.drawMapContent(fakeCtx, eng, 0, 0, 128, 96, 15, true);
+  // skull = round head (arc) + jaw rect + two eye rects at the current room position
+  const k = Math.max(2, 15 * 0.16);
+  const jaw = calls.filter((c) => Math.abs(c[2] - k * 2) < 0.6 && Math.abs(c[3] - k * 1.1) < 0.6);
+  assert.ok(jaw.length >= 1, 'skull jaw drawn');
+  const eyes = calls.filter((c) => Math.abs(c[2] - k * 0.7) < 0.3 && Math.abs(c[3] - k * 0.7) < 0.3);
+  assert.ok(eyes.length >= 2, 'two eye sockets drawn');
+});
+
+console.log('\n[v3.7] Enemies & bosses');
+
+ok('Whispering Woods roster: 5 redesigned archetypes + new bosses with sprites', () => {
+  const forest = Data.BIOMES.find((b) => b.id === 'forest');
+  assert.deepStrictEqual(forest.enemies.slice().sort(), ['barrel_bomber', 'forest_shaman', 'goblin_scout', 'skeleton_archer', 'wild_boar']);
+  assert.strictEqual(forest.bossId, 'goblin_king');
+  assert.strictEqual(forest.bonusBoss, 'forest_warden');
+  const castle = Data.BIOMES.find((b) => b.id === 'castle');
+  assert.strictEqual(castle.bossId, 'crypt_guardian');
+  ['goblin_scout', 'skeleton_archer', 'wild_boar', 'forest_shaman', 'barrel_bomber', 'forest_imp'].forEach((id) => {
+    assert.ok(SK_ASSETS.sprites['enemy_' + id], 'missing sprite ' + id);
+  });
+  assert.ok(SK_ASSETS.sprites['boss_goblin_king'] && SK_ASSETS.sprites['boss_crypt_guardian']);
+  assert.deepStrictEqual(Data.BOSSES.goblin_king.phaseAt, [0.65, 0.30]);
+  assert.deepStrictEqual(Data.BOSSES.crypt_guardian.phaseAt, [0.60, 0.25]);
+  const ais = new Set(['slasher', 'kiter', 'boar', 'shaman', 'lobber'].map((a) => a));
+  ['goblin_scout', 'skeleton_archer', 'wild_boar', 'forest_shaman', 'barrel_bomber'].forEach((id) => assert.ok(ais.has(Data.ENEMIES[id].ai), id + ' ai'));
+});
+
+function arenaWith(typeId, opts) {
+  const eng = createSKEngine({ seed: 77 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null);
+  const room = eng.state.dungeon.rooms[eng.state.dungeon.startId];
+  const p = eng.state.player;
+  p.hp = 999; p.maxHp = 999; p.invuln = 0;
+  eng.state.pet = null;
+  room.cleared = true;
+  // spawn directly through a locked room's queue (no waves → the room simply stays locked)
+  room.locked = true;
+  room.waves = [];
+  room.waveIdx = 0;
+  room.waveDelay = 0;
+  room.spawnQueue = [{ type: typeId, elite: !!(opts && opts.elite), x: p.x + 120, y: p.y, timer: 1 }];
+  for (let i = 0; i < 4; i++) eng.step(idle, 0, 0);
+  const spawned = room.enemies.find((x) => x.type === typeId);
+  return { eng, room, spawned };
+}
+
+ok('Goblin Scout (slasher): approaches, telegraphs, then a short arc slash', () => {
+  const { eng, room, spawned } = arenaWith('goblin_scout');
+  assert.ok(spawned, 'scout spawned');
+  spawned.hp = spawned.maxHp = 9999;
+  let sawTele = false, sawSlash = false;
+  for (let i = 0; i < 400; i++) {
+    eng.state.player.invuln = 0;
+    eng.step(idle, 0, 0);
+    if (spawned.telegraph > 0) sawTele = true;
+    if (eng.state.slashes.some((s) => s.color === '#ffe082')) sawSlash = true;
+  }
+  assert.ok(sawTele, 'wind-up telegraph before the slash');
+  assert.ok(sawSlash, 'slash arc executed');
+  assert.ok(spawned.hp > 0);
+});
+
+ok('Skeleton Archer (kiter): keeps distance, glint telegraph, then a fast arrow', () => {
+  const { eng, spawned } = arenaWith('skeleton_archer');
+  assert.ok(spawned);
+  let glint = false, bullets = 0;
+  const startD = Math.hypot(spawned.x - eng.state.player.x, spawned.y - eng.state.player.y);
+  for (let i = 0; i < 500; i++) {
+    eng.state.player.invuln = 0;
+    eng.step(idle, 0, 0);
+    if (spawned.glint > 0) glint = true;
+    bullets = Math.max(bullets, eng.bulletPool.active.filter((b) => b.owner === 'enemy').length);
+  }
+  assert.ok(glint, 'glint telegraph shown');
+  assert.ok(bullets > 0, 'arrow fired');
+  assert.ok(startD > 0);
+});
+
+ok('Wild Boar: red-line telegraph then a straight dash that stops at a wall', () => {
+  const { eng, room, spawned } = arenaWith('wild_boar');
+  assert.ok(spawned);
+  let sawTele = false, sawDash = false, sawStun = false, maxOff = 0;
+  for (let i = 0; i < 600; i++) {
+    eng.state.player.invuln = 0;
+    eng.step(idle, 0, 0);
+    if (spawned.telegraph > 0) sawTele = true;
+    if (spawned.chargeTimer > 0) sawDash = true;
+    if (spawned.stunT > 0) sawStun = true;
+    maxOff = Math.max(maxOff, spawned.x - room.w, -spawned.x, spawned.y - room.h, -spawned.y);
+  }
+  assert.ok(sawTele && sawDash, 'telegraph then dash');
+  assert.ok(sawStun, 'boar is stunned after hitting a wall');
+  assert.ok(maxOff <= 0, 'boar never leaves the room');
+});
+
+ok('Forest Shaman: slow orbs, summons 2 imps, temporary leaf shield that expires', () => {
+  const { eng, room, spawned } = arenaWith('forest_shaman');
+  assert.ok(spawned);
+  let sawShield = false, imps = 0;
+  for (let i = 0; i < 900; i++) {
+    eng.state.player.invuln = 0;
+    eng.step(idle, 0, 0);
+    if (spawned.leafShield) sawShield = true;
+    imps = Math.max(imps, room.enemies.filter((e) => e.type === 'forest_imp').length);
+  }
+  assert.ok(sawShield, 'leaf shield raised');
+  assert.ok(!spawned.leafShield && spawned.shield === 0, 'leaf shield expires');
+  assert.ok(imps >= 2, 'summoned 2 imps (got ' + imps + ')');
+});
+
+ok('Barrel Bomber: lobbed bombs with a red warning circle and a 1.5s fuse', () => {
+  const { eng, spawned } = arenaWith('barrel_bomber');
+  assert.ok(spawned);
+  let sawBomb = false, exploded = false;
+  for (let i = 0; i < 600; i++) {
+    eng.state.player.invuln = 0;
+    eng.step(idle, 0, 0);
+    if (eng.state.bombs.length > 0) { sawBomb = true; assert.strictEqual(eng.state.bombs[0].fuse <= 45, true); }
+    if (eng.state.fxAnims.some((f) => f.kind === 'explosion' && f.size >= 90)) exploded = true;
+  }
+  assert.ok(sawBomb, 'bomb thrown');
+  assert.ok(exploded, 'bomb exploded');
+});
+
+ok('Separation steering: enemies never stack on each other', () => {
+  const { eng, room } = arenaWith('goblin_scout');
+  const p = eng.state.player;
+  const a = { x: p.x + 100, y: p.y };
+  room.spawnQueue.push({ type: 'skeleton_archer', x: a.x, y: a.y, timer: 1 });
+  for (let i = 0; i < 20; i++) eng.step(idle, 0, 0);
+  assert.strictEqual(room.enemies.length, 2);
+  for (let i = 0; i < 60; i++) eng.step(idle, 0, 0);
+  const [e1, e2] = room.enemies;
+  assert.ok(Math.hypot(e1.x - e2.x, e1.y - e2.y) >= e1.r + e2.r - 4, 'enemies kept apart');
+});
+
+function bossFight(bossId, worldIdx) {
+  // the biome boss is picked 75% of the time (bonus boss otherwise) → try seeds until it appears
+  for (let seed = 9; seed < 40; seed++) {
+    const eng = createSKEngine({ seed });
+    eng.startRun('knight', {}, 'cat', 0, 0, null);
+    eng.enterStage(worldIdx, 5);
+    const room = eng.state.dungeon.rooms[eng.state.dungeon.bossId];
+    eng.loadRoom(room.id, null);
+    const boss = room.enemies.find((e) => e.isBoss);
+    if (!boss || boss.type !== bossId) continue;
+    const p = eng.state.player;
+    p.hp = 999; p.maxHp = 999;
+    eng.state.pet = null;
+    return { eng, room, boss, p };
+  }
+  throw new Error('boss ' + bossId + ' never spawned');
+}
+
+ok('Goblin King: roar intro, phases at 65%/30%, shield thrown in phase 3, exhausted window takes double damage', () => {
+  const { eng, boss, p } = bossFight('goblin_king', 0);
+  assert.strictEqual(boss.type, 'goblin_king');
+  assert.ok(boss.intro > 0, 'intro (roar) before attacking');
+  const hp0 = boss.hp;
+  for (let i = 0; i < 40; i++) { p.invuln = 0; eng.step(idle, 0, 0); }
+  assert.strictEqual(boss.hp, hp0);
+  // phase 2 at 65%
+  eng.damageEnemy(boss, Math.ceil(boss.maxHp * 0.4), false); // 60% left
+  assert.strictEqual(boss.phase, 2, 'phase 2 under 65%');
+  // phase 3 at 30%
+  eng.damageEnemy(boss, Math.ceil(boss.maxHp * 0.35), false); // 25% left
+  assert.strictEqual(boss.phase, 3, 'phase 3 under 30%');
+  assert.strictEqual(boss.shieldGone, true, 'shield thrown away in phase 3');
+  // run the fight: every attack must carry a telegraph (hazards/slashes) and end with a stagger window
+  let sawHazard = false, sawStagger = false, sawRing = false;
+  for (let i = 0; i < 1800 && boss.hp > 0; i++) {
+    p.invuln = 0;
+    eng.step(idle, 0, 0);
+    if (eng.state.hazards.length > 0) sawHazard = true;
+    if (eng.state.rings.length > 0) sawRing = true;
+    if (boss.stagger > 0) sawStagger = true;
+    boss.hp = Math.max(boss.hp, boss.maxHp * 0.2); // keep the fight going
+  }
+  assert.ok(sawHazard, 'red ground telegraphs used');
+  assert.ok(sawRing, 'shockwave rings from jump slams');
+  assert.ok(sawStagger, 'exhausted window reached');
+  // double damage during stagger
+  boss.stagger = 10;
+  const before = boss.hp;
+  eng.damageEnemy(boss, 10, false);
+  assert.strictEqual(before - boss.hp, 20, 'double damage while exhausted');
+});
+
+ok('Crypt Guardian: phases at 60%/25%, shadow emerge = immune, spinning head then punish window', () => {
+  const { eng, boss, p } = bossFight('crypt_guardian', 1);
+  assert.strictEqual(boss.type, 'crypt_guardian');
+  eng.damageEnemy(boss, Math.ceil(boss.maxHp * 0.45), false); // 55% left
+  assert.strictEqual(boss.phase, 2, 'phase 2 under 60%');
+  let sawHidden = false, sawSpiral = false;
+  for (let i = 0; i < 1500; i++) {
+    p.invuln = 0;
+    eng.step(idle, 0, 0);
+    if (boss.hidden > 0) { sawHidden = true; const hpBefore = boss.hp; eng.damageEnemy(boss, 5, false); assert.strictEqual(boss.hp, hpBefore, 'immune while sunk in shadow'); }
+    const n = eng.bulletPool.active.filter((b) => b.owner === 'enemy').length;
+    if (n >= 6) sawSpiral = true;
+    boss.hp = Math.max(boss.hp, boss.maxHp * 0.4); // stay in phase 2
+  }
+  assert.ok(sawHidden, 'shadow emerge used (phase 2)');
+  assert.ok(sawSpiral, 'orb barrages (spiral / fans)');
+  eng.damageEnemy(boss, Math.ceil(boss.maxHp * 0.4), false); // ~15% left
+  assert.strictEqual(boss.phase, 3, 'phase 3 under 25%');
+  let sawHead = false, sawStagger = false;
+  for (let i = 0; i < 1500 && boss.hp > 0; i++) {
+    p.invuln = 0;
+    eng.step(idle, 0, 0);
+    if (boss.headSpin > 0) sawHead = true;
+    if (boss.stagger > 0) sawStagger = true;
+    boss.hp = Math.max(boss.hp, boss.maxHp * 0.15);
+  }
+  assert.ok(sawHidden, 'shadow emerge used');
+  assert.ok(sawHead, 'detached spinning head');
+  assert.ok(sawStagger, 'punish window after the head lands');
+  assert.ok(sawSpiral, 'orb barrages (spiral / fans)');
+});
+
+ok('Boss defeat loot: boss chest + rare weapon + gems next to the clear-center portal', () => {
+  const { eng, room, boss } = bossFight('goblin_king', 0);
+  eng.damageEnemy(boss, boss.maxHp * 5, true);
+  assert.ok(room.portalActive, 'portal appears');
+  const chest = room.chests.find((c) => c.tier === 'boss');
+  assert.ok(chest, 'boss chest');
+  assert.ok(chest.weaponId && Data.getWeapon(chest.weaponId), 'rare weapon reserved in the chest');
+  assert.ok(['epic', 'legendary'].includes(Data.getWeapon(chest.weaponId).rarity), 'weapon is epic/legendary');
+  const pp = room.portalPos;
+  assert.ok(Math.abs(pp.x - room.w / 2) < 60 && Math.abs(pp.y - room.h / 2) < 60, 'portal in the clear center');
+  assert.ok(Math.hypot(chest.x - pp.x, chest.y - pp.y) > 60, 'chest placed beside the portal, not on it');
+  assert.ok(eng.state.orbs.filter((o) => o.kind === 'gem').length >= 6, 'gem drops');
 });

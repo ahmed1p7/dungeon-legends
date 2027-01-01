@@ -13,7 +13,7 @@
     return {
       profileId: 'dl-' + Math.random().toString(36).slice(2, 10),
       version: 2,
-      selectedHero: 'knight',
+      selectedHero: 'rogue',
       selectedPet: 'cat',
       selectedSkin: {},            // heroId -> skinId
       ownedSkins: [],              // ['knight_crimson', ...]

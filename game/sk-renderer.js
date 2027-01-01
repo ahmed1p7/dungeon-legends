@@ -43,6 +43,69 @@
     return engine._bgCache;
   }
 
+  /* ---------------- Geometry Dash neon toolkit (top-down perspective kept) ----------------
+     Glow = layered strokes (wide faint → thin bright) instead of per-frame shadowBlur, so the
+     look stays "shader-like" while the cost is zero at runtime (everything static is baked). */
+  function neonLine(ctx, x0, y0, x1, y1, color, core) {
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.10; ctx.lineWidth = (core || 2) + 8; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.globalAlpha = 0.22; ctx.lineWidth = (core || 2) + 4; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.globalAlpha = 0.95; ctx.lineWidth = core || 2; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  function neonRect(ctx, x, y, w, h, color, core) {
+    neonLine(ctx, x, y, x + w, y, color, core);
+    neonLine(ctx, x + w, y, x + w, y + h, color, core);
+    neonLine(ctx, x + w, y + h, x, y + h, color, core);
+    neonLine(ctx, x, y + h, x, y, color, core);
+  }
+
+  /* Next Stage portal = independent 2×2 energy pad + purple/cyan neon vortex (rings + particles) */
+  function drawNeonPortalPad(ctx, x, y, TILE, tick, alpha) {
+    const half = TILE;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgba(12, 10, 30, 0.78)';
+    ctx.fillRect(x - half, y - half, half * 2, half * 2);
+    neonRect(ctx, x - half + 2, y - half + 2, half * 2 - 4, half * 2 - 4, '#00f7ff', 2);
+    // yellow corner brackets (Geometry Dash block motif)
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = '#ffe600';
+    const L = 12;
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) {
+      const bx = x + c[0] * (half - 4), by = y + c[1] * (half - 4);
+      ctx.fillRect(bx - (c[0] > 0 ? L : 0), by - (c[1] > 0 ? 2 : 0), L, 2);
+      ctx.fillRect(bx - (c[0] > 0 ? 2 : 0), by - (c[1] > 0 ? L : 0), 2, L);
+    });
+    if (alpha >= 1) {
+      const pulse = 1 + Math.sin(tick * 0.14) * 0.08;
+      const g = ctx.createRadialGradient(x, y, 2, x, y, 34 * pulse);
+      g.addColorStop(0, 'rgba(255,255,255,0.95)');
+      g.addColorStop(0.35, 'rgba(156,110,255,0.85)');
+      g.addColorStop(0.75, 'rgba(0,247,255,0.35)');
+      g.addColorStop(1, 'rgba(0,247,255,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, 34 * pulse, 0, Math.PI * 2); ctx.fill();
+      const rings = [
+        { r: 26, w: 3, c: '#c06eff', sp: 0.03, gap: 1.1 },
+        { r: 35, w: 2, c: '#00f7ff', sp: -0.05, gap: 0.7 },
+        { r: 43, w: 2, c: '#ffffff', sp: 0.085, gap: 2.4 }
+      ];
+      rings.forEach(function (rg, i) {
+        ctx.strokeStyle = rg.c; ctx.lineWidth = rg.w; ctx.globalAlpha = 0.9;
+        ctx.beginPath(); ctx.arc(x, y, rg.r * pulse, tick * rg.sp + i, tick * rg.sp + i + Math.PI * 2 - rg.gap); ctx.stroke();
+      });
+      for (let i = 0; i < 12; i++) {
+        const a = tick * 0.06 + i * (Math.PI * 2 / 12);
+        const r = 40 + Math.sin(tick * 0.2 + i) * 4;
+        ctx.fillStyle = i % 2 ? '#00f7ff' : '#e0c3ff';
+        ctx.globalAlpha = 0.6 + 0.4 * Math.sin(tick * 0.3 + i);
+        ctx.fillRect(x + Math.cos(a) * r - 2, y + Math.sin(a) * r - 2, 4, 4);
+      }
+    }
+    ctx.restore();
+  }
+
   function buildRoomBg(engine, room, tileRow, tilesImg) {
     const RW = room.w, RH = room.h;
     const TILE = engine.TILE;
@@ -187,6 +250,86 @@
           ctx.beginPath(); ctx.moveTo(px + TILE - 6, py + 3); ctx.lineTo(px + TILE - 14, py + 13); ctx.lineTo(px + TILE - 8, py + 24); ctx.stroke();
         }
         ctx.restore();
+      }
+    }
+
+    // ---- Geometry Dash neon layer (static, baked): floor grid + circuit details + neon edge
+    //      borders (cyan/turquoise + yellow) + bold wall outlines with neon trim + decor shapes ----
+    const neonPair = (biome2 && biome2.neon) || ['#00f7ff', '#ffe600'];
+    const nA = neonPair[0], nB = neonPair[1];
+    const wallAt = function (c, r) {
+      if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return false;
+      const k = c + ',' + r;
+      return !floorSet.has(k) && !waterSet.has(k) && !doorTileSet.has(k);
+    };
+    const floorOrDoor = function (c, r) {
+      const k = c + ',' + r;
+      return floorSet.has(k) || doorTileSet.has(k);
+    };
+    (room.floor || []).forEach(function (f) {
+      const c = f[0], r = f[1];
+      const px = c * TILE, py = r * TILE;
+      const h = (r * 31 + c * 17 + ((r * c) % 7)) % 97;
+      // tile grid (keeps the green floor grid readable)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.13)';
+      ctx.fillRect(px + TILE - 1, py, 1, TILE);
+      ctx.fillRect(px, py + TILE - 1, TILE, 1);
+      // digital circuit rings on calm interior tiles
+      const interior = floorOrDoor(c + 1, r) && floorOrDoor(c - 1, r) && floorOrDoor(c, r + 1) && floorOrDoor(c, r - 1);
+      if (interior && h % 19 === 5) {
+        ctx.strokeStyle = nA; ctx.globalAlpha = 0.32; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(px + TILE / 2, py + TILE / 2, 7, 0.3, 5.4); ctx.stroke();
+        ctx.globalAlpha = 0.5; ctx.fillStyle = nA;
+        ctx.fillRect(px + TILE / 2 - 1, py + TILE / 2 - 1, 2, 2);
+        ctx.fillRect(px + TILE / 2 + 7, py + TILE / 2 - 3, 6, 1.5);
+        ctx.globalAlpha = 1;
+      }
+      // neon border along every floor edge that touches a wall
+      if (wallAt(c, r - 1)) neonLine(ctx, px + 1, py + 2, px + TILE - 1, py + 2, nA, 2);
+      if (wallAt(c, r + 1)) neonLine(ctx, px + 1, py + TILE - 2, px + TILE - 1, py + TILE - 2, nA, 2);
+      if (wallAt(c - 1, r)) neonLine(ctx, px + 2, py + 1, px + 2, py + TILE - 1, nB, 2);
+      if (wallAt(c + 1, r)) neonLine(ctx, px + TILE - 2, py + 1, px + TILE - 2, py + TILE - 1, nB, 2);
+      // neon decor shapes (triangles / diamonds) hugging the walls — never block movement
+      const sides = [];
+      if (wallAt(c, r - 1)) sides.push([0, -1]);
+      if (wallAt(c, r + 1)) sides.push([0, 1]);
+      if (wallAt(c - 1, r)) sides.push([-1, 0]);
+      if (wallAt(c + 1, r)) sides.push([1, 0]);
+      if (sides.length > 0 && h % 4 === 1) {
+        const sd = sides[h % sides.length];
+        const cx = px + TILE / 2 + sd[0] * 11, cy = py + TILE / 2 + sd[1] * 11;
+        ctx.fillStyle = h % 8 === 1 ? nB : nA;
+        ctx.globalAlpha = 0.85;
+        if (h % 3 === 0) {
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - 5); ctx.lineTo(cx + 4, cy); ctx.lineTo(cx, cy + 5); ctx.lineTo(cx - 4, cy); ctx.closePath(); ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(cx - sd[0] * 4 - (sd[1] ? 5 : 0), cy - sd[1] * 4 - (sd[0] ? 5 : 0));
+          ctx.lineTo(cx - sd[0] * 4 + (sd[1] ? 5 : 0), cy - sd[1] * 4 + (sd[0] ? 5 : 0));
+          ctx.lineTo(cx + sd[0] * 5, cy + sd[1] * 5);
+          ctx.closePath(); ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+    });
+    // bold geometric wall blocks: thick black outline on the floor-facing side + neon trim + bevel
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        if (!wallAt(c, r)) continue;
+        const px = c * TILE, py = r * TILE;
+        const touches = floorOrDoor(c + 1, r) || floorOrDoor(c - 1, r) || floorOrDoor(c, r + 1) || floorOrDoor(c, r - 1) ||
+                        floorOrDoor(c + 1, r + 1) || floorOrDoor(c - 1, r - 1) || floorOrDoor(c + 1, r - 1) || floorOrDoor(c - 1, r + 1);
+        if (!touches) continue;
+        // bevel: raised block look
+        ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fillRect(px, py, TILE, 2);
+        ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(px, py + TILE - 3, TILE, 3);
+        const trim = (floorOrDoor(c, r + 1) || floorOrDoor(c, r - 1)) ? nA : nB;
+        if (floorOrDoor(c, r - 1)) { ctx.fillStyle = '#000'; ctx.fillRect(px, py, TILE, 3); ctx.fillStyle = trim; ctx.globalAlpha = 0.9; ctx.fillRect(px, py + 3, TILE, 2); }
+        if (floorOrDoor(c, r + 1)) { ctx.fillStyle = '#000'; ctx.fillRect(px, py + TILE - 3, TILE, 3); ctx.fillStyle = trim; ctx.globalAlpha = 0.9; ctx.fillRect(px, py + TILE - 5, TILE, 2); }
+        if (floorOrDoor(c - 1, r)) { ctx.fillStyle = '#000'; ctx.fillRect(px, py, 3, TILE); ctx.fillStyle = trim; ctx.globalAlpha = 0.9; ctx.fillRect(px + 3, py, 2, TILE); }
+        if (floorOrDoor(c + 1, r)) { ctx.fillStyle = '#000'; ctx.fillRect(px + TILE - 3, py, 3, TILE); ctx.fillStyle = trim; ctx.globalAlpha = 0.9; ctx.fillRect(px + TILE - 5, py, 2, TILE); }
+        ctx.globalAlpha = 1;
       }
     }
 
@@ -384,10 +527,7 @@
         ctx.lineTo(px + 30, py + 24);
         ctx.stroke();
       };
-      if (dirName === 'N') { crackTile((cMid - 1) * TILE, 0); crackTile(cMid * TILE, 0); }
-      if (dirName === 'S') { crackTile((cMid - 1) * TILE, (ROWS - 1) * TILE); crackTile(cMid * TILE, (ROWS - 1) * TILE); }
-      if (dirName === 'W') { crackTile(0, (rMid - 1) * TILE); crackTile(0, rMid * TILE); }
-      if (dirName === 'E') { crackTile((COLS - 1) * TILE, (rMid - 1) * TILE); crackTile((COLS - 1) * TILE, rMid * TILE); }
+      (room.doorTiles[dirName] || []).forEach(function (t) { crackTile(t[0] * TILE, t[1] * TILE); });
     }
 
     // ---- Edge vignette: dark fog closing in around the room walls ----
@@ -406,6 +546,22 @@
     ctx.fillStyle = vgR; ctx.fillRect(RW - VG, 0, VG, RH);
 
     return cv;
+  }
+
+  function wallAtCached(room, c, r) {
+    if (!room._fsCache) {
+      room._fsCache = new Set((room.floor || []).map(function (f) { return f[0] + ',' + f[1]; }));
+      room._wCache = new Set((room.water || []).map(function (f) { return f[0] + ',' + f[1]; }));
+      room._dCache = new Set();
+      ['N', 'S', 'E', 'W'].forEach(function (dir) { (room.doorTiles[dir] || []).forEach(function (t) { room._dCache.add(t[0] + ',' + t[1]); }); });
+    }
+    const k = c + ',' + r;
+    return !room._fsCache.has(k) && !room._wCache.has(k) && !room._dCache.has(k);
+  }
+  function floorOrDoorCached(room, c, r) {
+    if (!room._fsCache) wallAtCached(room, 0, 0);
+    const k = c + ',' + r;
+    return room._fsCache.has(k) || room._dCache.has(k);
   }
 
   /* ---------------- Corridor scene ---------------- */
@@ -555,21 +711,38 @@
     if (!st.cam) st.cam = { x: targetCam.x, y: targetCam.y, id: null };
     const camKey = isHub ? 'hub' : room.id;
     if (st.cam.id !== camKey) {
-      // room entered → snap instantly, no cross-map pan
+      // room entered → follow target snaps, then the view SLIDES in from the door we came through
       st.cam.id = camKey;
       st.cam.x = targetCam.x;
       st.cam.y = targetCam.y;
+      st.cam.slide = (!isHub && st.roomSlide && st.roomSlide.dir) ? { dir: st.roomSlide.dir, t: 0 } : null;
     } else {
       st.cam.x += (targetCam.x - st.cam.x) * 0.16;
       st.cam.y += (targetCam.y - st.cam.y) * 0.16;
+    }
+    let camX = st.cam.x, camY = st.cam.y;
+    if (st.cam.slide) {
+      // Soul-Knight style pan: the new room slides in from the direction of the old one (~270ms)
+      const sl = st.cam.slide;
+      sl.t++;
+      const k = Math.min(1, sl.t / 16);
+      const ease = 1 - Math.pow(1 - k, 3);
+      const vertical = sl.dir === 'N' || sl.dir === 'S';
+      const span = vertical ? Math.min(availH / scale, RH) : Math.min(viewW / scale, RW);
+      const off = span * 0.85 * (1 - ease);
+      if (sl.dir === 'N') camY += off;
+      else if (sl.dir === 'S') camY -= off;
+      else if (sl.dir === 'E') camX -= off;
+      else if (sl.dir === 'W') camX += off;
+      if (k >= 1) st.cam.slide = null;
     }
     let sx = 0, sy = 0;
     if (st.shake > 0) {
       sx = (Math.random() - 0.5) * st.shakeMag * 2;
       sy = (Math.random() - 0.5) * st.shakeMag * 2;
     }
-    const ox = viewW / 2 - st.cam.x * scale + sx * scale;
-    const oy = topInset + availH / 2 - st.cam.y * scale + sy * scale;
+    const ox = viewW / 2 - camX * scale + sx * scale;
+    const oy = topInset + availH / 2 - camY * scale + sy * scale;
 
     // Dark void outside the room (no more flat bright background) + soft edge fog
     ctx.fillStyle = isHub ? '#0a0c16' : '#05070d';
@@ -588,6 +761,35 @@
         if (cache.size > 24) cache.clear(); // keep memory bounded
       }
       if (bg) ctx.drawImage(bg, 0, 0);
+
+      // ---- dynamic Geometry Dash decor (decor only, never blocks): twinkling stars + equalizer bars ----
+      if (!room._stars) {
+        const fs = room.floor || [];
+        room._stars = [];
+        for (let i = 0; i < 18 && fs.length > 0; i++) {
+          const f = fs[(i * 7919 + room.id * 31) % fs.length];
+          room._stars.push({ x: f[0] * TILE + ((i * 37) % TILE), y: f[1] * TILE + ((i * 53) % TILE) });
+        }
+      }
+      const nPair = (biome.neon) || ['#00f7ff', '#ffe600'];
+      for (let i = 0; i < room._stars.length; i++) {
+        const stt = room._stars[i];
+        ctx.globalAlpha = 0.25 + 0.35 * (0.5 + 0.5 * Math.sin(st.tick * 0.09 + i * 1.7));
+        ctx.fillStyle = i % 3 === 0 ? nPair[1] : nPair[0];
+        ctx.fillRect(stt.x, stt.y, 2, 2);
+      }
+      ctx.globalAlpha = 1;
+      // equalizer (sound-wave bars) along the north wall face — pure background decoration
+      const eqY = TILE - 3;
+      for (let x = TILE + 6; x < RW - TILE - 6; x += 12) {
+        const tx = Math.floor(x / TILE);
+        if (!wallAtCached(room, tx, 0) || !floorOrDoorCached(room, tx, 1)) continue;
+        const bh = 3 + 8 * (0.5 + 0.5 * Math.sin(st.tick * 0.16 + x * 0.11));
+        ctx.globalAlpha = 0.55;
+        ctx.fillStyle = (Math.floor(x / 12) % 2) ? nPair[0] : nPair[1];
+        ctx.fillRect(x, eqY - bh, 5, bh);
+      }
+      ctx.globalAlpha = 1;
     }
 
     const cMid2 = cMid, rMid2 = rMid;
@@ -721,10 +923,27 @@
       function doorLinked(dirName) {
         return room.doors[dirName] && room.neighbors[dirName] !== undefined && !isSecretCracked(room, dirName);
       }
-      if (doorLinked('N')) { drawDoorArch((cMid - 1) * TILE, 0, true); drawDoor((cMid - 1) * TILE, 0, true); drawDoor(cMid * TILE, 0, true); }
-      if (doorLinked('S')) { drawDoorArch((cMid - 1) * TILE, (ROWS - 1) * TILE, true); drawDoor((cMid - 1) * TILE, (ROWS - 1) * TILE, false); drawDoor(cMid * TILE, (ROWS - 1) * TILE, false); }
-      if (doorLinked('W')) { drawDoorArch(0, (rMid - 1) * TILE, false); drawDoor(0, (rMid - 1) * TILE, false); drawDoor(0, rMid * TILE, false); }
-      if (doorLinked('E')) { drawDoorArch((COLS - 1) * TILE, (rMid - 1) * TILE, false); drawDoor((COLS - 1) * TILE, (rMid - 1) * TILE, false); drawDoor((COLS - 1) * TILE, rMid * TILE, false); }
+      /* الأبواب تُرسم على فتحاتها الفعلية (doorTiles من المولّد: بلاطتان متجاورتان في منتصف الجدار)
+         وليس في منتصف الواجهة — لا باب داخل جدار أو زاوية */
+      function drawDoorSet(dirName) {
+        const tiles = room.doorTiles[dirName] || [];
+        if (tiles.length === 0) return;
+        const horiz = dirName === 'N' || dirName === 'S';
+        const isNorthFace = dirName === 'N';
+        const minT = Math.min.apply(null, tiles.map(function (t) { return horiz ? t[0] : t[1]; }));
+        const maxT = Math.max.apply(null, tiles.map(function (t) { return horiz ? t[0] : t[1]; }));
+        if (horiz) {
+          drawDoorArch(minT * TILE, tiles[0][1] * TILE, true);
+          for (let i = minT; i <= maxT; i++) drawDoor(i * TILE, tiles[0][1] * TILE, isNorthFace);
+        } else {
+          drawDoorArch(tiles[0][0] * TILE, minT * TILE, false);
+          for (let i = minT; i <= maxT; i++) drawDoor(tiles[0][0] * TILE, i * TILE, false);
+        }
+      }
+      if (doorLinked('N')) drawDoorSet('N');
+      if (doorLinked('S')) drawDoorSet('S');
+      if (doorLinked('W')) drawDoorSet('W');
+      if (doorLinked('E')) drawDoorSet('E');
 
       function isSecretCracked(r, dirName) {
         const nid = r.neighbors[dirName];
@@ -780,39 +999,31 @@
         }
       }
 
-      // Gate bars over locked gated portal
+      // Next Stage portal: independent 2×2 energy pad at its generated clear position
+      const pp = room.portalPos || { x: room.w / 2, y: room.type === 'boss' ? room.h / 2 : 110 };
+      const portalLbl = room.type === 'boss'
+        ? (lang === 'ar' ? 'العالم التالي' : 'NEXT WORLD')
+        : (lang === 'ar' ? 'المرحلة التالية' : 'NEXT STAGE');
       if (room.type === 'portal' && room.gate && !room.portalActive) {
+        // gated pad: dim frame + bars until every combat room is cleared
+        drawNeonPortalPad(ctx, pp.x, pp.y, TILE, st.tick, 0.35);
         ctx.fillStyle = 'rgba(90, 110, 130, 0.9)';
-        const bx = room.w / 2 - 30;
-        for (let i = 0; i < 4; i++) ctx.fillRect(bx + i * 18, 78, 8, 66);
+        const bx = pp.x - 30;
+        for (let i = 0; i < 4; i++) ctx.fillRect(bx + i * 18, pp.y - 32, 8, 66);
         ctx.fillStyle = 'rgba(40, 52, 66, 1)';
-        ctx.fillRect(bx - 6, 74, 72, 8);
-        ctx.fillRect(bx - 6, 136, 72, 8);
+        ctx.fillRect(bx - 6, pp.y - 36, 72, 8);
+        ctx.fillRect(bx - 6, pp.y + 26, 72, 8);
         ctx.fillStyle = '#ff8a80';
         ctx.font = uiFont(12, lang);
         ctx.textAlign = 'center';
-        ctx.fillText(lang === 'ar' ? 'امسح كل الغرف!' : 'CLEAR ALL ROOMS!', room.w / 2, 160);
+        ctx.fillText(lang === 'ar' ? 'امسح كل الغرف!' : 'CLEAR ALL ROOMS!', pp.x, pp.y + 58);
       }
-
-      // Stage portal
       if (room.portalActive) {
-        const pulse = 1 + Math.sin(st.tick * 0.14) * 0.1;
-        ctx.save();
-        ctx.translate(room.w / 2, 110);
-        ctx.fillStyle = 'rgba(255, 213, 79, 0.28)';
-        ctx.beginPath(); ctx.arc(0, 0, 42 * pulse, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#9c6eff';
-        ctx.beginPath(); ctx.arc(0, 0, 26 * pulse, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath(); ctx.arc(0, 0, 12 * pulse, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
+        drawNeonPortalPad(ctx, pp.x, pp.y, TILE, st.tick, 1);
         ctx.fillStyle = '#ffe082';
         ctx.font = uiFont(13, lang);
         ctx.textAlign = 'center';
-        const lbl = room.type === 'boss'
-          ? (lang === 'ar' ? 'العالم التالي' : 'NEXT WORLD')
-          : (lang === 'ar' ? 'المرحلة التالية' : 'NEXT STAGE');
-        ctx.fillText(lbl, room.w / 2, 52);
+        ctx.fillText(portalLbl, pp.x, pp.y - TILE * 1.45);
       }
 
       // Chests (with open animation)
@@ -1097,15 +1308,71 @@
       });
     }
 
-    // Hazards
+    // Hazards: red ground telegraphs (warning circle → effect). drop = a rock/bomb falls onto the circle
     st.hazards.forEach(function (h) {
-      ctx.fillStyle = h.timer > 0 ? 'rgba(255, 82, 82, 0.25)' : 'rgba(255, 100, 30, 0.55)';
+      const warning = h.timer > 0;
+      const pulseA = 0.18 + 0.12 * Math.sin(st.tick * 0.35);
+      if (warning) {
+        ctx.fillStyle = h.silent ? 'rgba(255, 82, 82, ' + (pulseA * 0.6) + ')' : 'rgba(255, 82, 82, ' + pulseA + ')';
+        ctx.strokeStyle = h.color;
+        ctx.lineWidth = h.silent ? 2 : 3;
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        // shrinking inner ring shows time left
+        const k = Math.max(0, Math.min(1, h.timer / (h.life - 1 || 1)));
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.r * k, 0, Math.PI * 2); ctx.stroke();
+        if (h.drop && !h.silent) {
+          // falling rock: descends as the timer runs out
+          const fall = (h.timer / (h.life - 1 || 1));
+          ctx.fillStyle = '#6d7482';
+          const ry = h.y - 90 * fall;
+          ctx.fillRect(h.x - 10, ry - 10, 20, 20);
+          ctx.fillStyle = '#9aa3b2';
+          ctx.fillRect(h.x - 7, ry - 7, 8, 8);
+        }
+        return;
+      }
+      ctx.fillStyle = 'rgba(255, 100, 30, 0.55)';
       ctx.strokeStyle = h.color;
       ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    });
+
+    // Shockwave rings (jump slam): expanding ring of rock shards — dodge with Shadow Dash
+    (st.rings || []).forEach(function (rg) {
+      const k = rg.r / rg.maxR;
+      ctx.globalAlpha = Math.max(0, 1 - k);
+      ctx.strokeStyle = rg.color || '#ff9100';
+      ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#c9b38c';
+      for (let i = 0; i < 10; i++) {
+        const a = i * (Math.PI * 2 / 10) + rg.r * 0.01;
+        ctx.fillRect(rg.x + Math.cos(a) * rg.r - 3, rg.y + Math.sin(a) * rg.r - 3, 6, 6);
+      }
+      ctx.globalAlpha = 1;
+    });
+
+    // Lobbed bombs (Barrel Bomber): arc flight, then a red warning circle with a 1.5s fuse
+    (st.bombs || []).forEach(function (b) {
+      if (b.fly > 0) {
+        ctx.fillStyle = 'rgba(0,0,0,0.3)';
+        ctx.beginPath(); ctx.ellipse(b.x, b.ty, 10, 4, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#8a5230'; ctx.fillRect(b.x - 7, b.y - 8, 14, 16);
+        ctx.fillStyle = '#4a4f5e'; ctx.fillRect(b.x - 7, b.y - 4, 14, 2); ctx.fillRect(b.x - 7, b.y + 3, 14, 2);
+        return;
+      }
+      const k = b.fuse / 45;
+      ctx.fillStyle = 'rgba(255, 82, 82, ' + (0.18 + 0.12 * Math.sin(st.tick * 0.5)) + ')';
+      ctx.strokeStyle = '#ff3d5a'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r * k, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#8a5230'; ctx.fillRect(b.x - 10, b.y - 12, 20, 22);
+      ctx.fillStyle = '#4a4f5e'; ctx.fillRect(b.x - 10, b.y - 6, 20, 3); ctx.fillRect(b.x - 10, b.y + 3, 20, 3);
+      ctx.fillStyle = (Math.floor(st.tick / (b.fuse < 15 ? 2 : 5)) % 2 === 0) ? '#ffea00' : '#ff5252';
+      ctx.fillRect(b.x - 2, b.y - 16, 4, 4);
     });
 
     // Orbs (bright loot with a soft glow so pickups pop)
@@ -1157,7 +1424,9 @@
         ctx.fillStyle = 'rgba(0,0,0,0.3)';
         ctx.beginPath(); ctx.ellipse(st.pet.x, st.pet.y + 10, 12, 4, 0, 0, Math.PI * 2); ctx.fill();
         const fr = pm.frames[Math.floor(st.pet.anim) % pm.frames.length];
+        ctx.shadowColor = '#ffe082'; ctx.shadowBlur = 5;
         ctx.drawImage(heroImg, fr[0], fr[1], fr[2], fr[3], st.pet.x - 16, st.pet.y - 16, 32, 32);
+        ctx.shadowBlur = 0;
       }
     }
     st.turrets.forEach(function (t) {
@@ -1197,6 +1466,7 @@
     ctx.globalAlpha = 1;
 
     // Enemies & bosses
+    function sz0(e) { return e.isElite ? 58 : e.isMini ? 52 : 44; }
     let activeBoss = null;
     if (!isHub && room) {
       room.enemies.forEach(function (e) {
@@ -1208,27 +1478,126 @@
 
         if (e.isBoss) {
           const bm = Art && Art.sprite('boss_' + e.type);
+          const bd = Data.BOSSES[e.type] || {};
+          const big = bd.size === 3;                       // 3× player size for the new bosses
+          const bs = big ? 144 : 96;
+          if (e.hidden > 0) {
+            // sunk into shadow: only a dark puddle remains
+            ctx.fillStyle = 'rgba(10, 6, 24, 0.8)';
+            ctx.beginPath(); ctx.ellipse(e.x, e.y + 20, 44, 16, 0, 0, Math.PI * 2); ctx.fill();
+            return;
+          }
           if (e.phase >= 2) {
-            ctx.fillStyle = 'rgba(255, 61, 90, 0.28)';
-            ctx.beginPath(); ctx.arc(e.x, e.y, 54 + Math.sin(st.tick * 0.25) * 5, 0, Math.PI * 2); ctx.fill();
+            const auraR = (big ? 76 : 54) + Math.sin(st.tick * 0.25) * 5;
+            ctx.fillStyle = e.phase >= 3 ? 'rgba(255, 23, 68, 0.30)' : 'rgba(255, 61, 90, 0.26)';
+            ctx.beginPath(); ctx.arc(e.x, e.y, auraR, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = e.phase >= 3 ? '#ff1744' : '#ff3d5a'; ctx.lineWidth = 2; ctx.globalAlpha = 0.7;
+            ctx.beginPath(); ctx.arc(e.x, e.y, auraR, st.tick * 0.06, st.tick * 0.06 + Math.PI * 1.5); ctx.stroke();
+            ctx.globalAlpha = 1;
+            // dust / flame motes
+            ctx.fillStyle = '#ff9100';
+            for (let i = 0; i < 6; i++) {
+              const a = st.tick * 0.08 + i * 1.05;
+              const rr = auraR - 8 + Math.sin(st.tick * 0.3 + i) * 6;
+              ctx.fillRect(e.x + Math.cos(a) * rr - 2, e.y + Math.sin(a) * rr - 2, 4, 4);
+            }
+          }
+          if (e.headSpin > 0) {
+            // detached spinning head surrounded by a fire ring
+            const ha = e.anim * 0.22;
+            const hx = e.x + Math.cos(ha) * 96, hy = e.y + Math.sin(ha) * 96;
+            ctx.strokeStyle = 'rgba(255, 145, 0, 0.8)'; ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.arc(hx, hy, 26, 0, Math.PI * 2); ctx.stroke();
+            ctx.fillStyle = '#e8e4d8'; ctx.fillRect(hx - 12, hy - 12, 24, 22);
+            ctx.fillStyle = '#42f5ff'; ctx.fillRect(hx - 8, hy - 6, 5, 5); ctx.fillRect(hx + 3, hy - 6, 5, 5);
+            ctx.fillStyle = '#2a2028'; ctx.fillRect(hx - 6, hy + 4, 12, 3);
           }
           if (bossImg && bm) {
             const baseF = e.phase >= 2 ? 2 : 0;
             const fr = bm.frames[baseF + (Math.floor(st.tick / 12) % 2)];
-            ctx.drawImage(bossImg, fr[0], fr[1], fr[2], fr[3], e.x - 48, e.y - 50, 96, 96);
+            const lift = e.airT > 0 ? Math.sin((1 - e.airT / 40) * Math.PI) * 46 : 0;
+            ctx.save();
+            if (e.spinT > 0) { ctx.translate(e.x, e.y - 10); ctx.rotate(st.tick * 0.5); ctx.drawImage(bossImg, fr[0], fr[1], fr[2], fr[3], -bs / 2, -bs / 2, bs, bs); ctx.restore(); }
+            else {
+              ctx.shadowColor = e.phase >= 2 ? '#ff3d5a' : (bd.color || '#c06eff'); ctx.shadowBlur = 10; // neon rim light
+              ctx.drawImage(bossImg, fr[0], fr[1], fr[2], fr[3], e.x - bs / 2, e.y - bs / 2 - 6 - lift, bs, bs);
+              ctx.restore();
+            }
+          }
+          if (e.stagger > 0) {
+            // exhausted: spinning stars + opening marker
+            ctx.fillStyle = '#ffe082';
+            for (let i = 0; i < 4; i++) {
+              const a = st.tick * 0.25 + i * (Math.PI / 2);
+              ctx.fillRect(e.x + Math.cos(a) * (big ? 60 : 44) - 3, e.y - (big ? 70 : 48) + Math.sin(a) * 8 - 3, 6, 6);
+            }
+            ctx.fillStyle = '#7ef08a'; ctx.font = uiFont(12, lang); ctx.textAlign = 'center';
+            ctx.fillText(lang === 'ar' ? 'اضرب الآن!' : 'HIT NOW!', e.x, e.y - (big ? 90 : 66));
           }
         } else {
           if (e.telegraph > 0) {
-            ctx.strokeStyle = e.ai === 'summoner' ? '#ce93d8' : '#ff3d5a';
+            const tcol = e.ai === 'summoner' || e.ai === 'shaman' ? '#ce93d8' : e.ai === 'lobber' ? '#ff9100' : '#ff3d5a';
+            ctx.strokeStyle = tcol;
             ctx.lineWidth = 3;
+            ctx.globalAlpha = 0.6 + 0.4 * Math.sin(st.tick * 0.5);
             ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 8, 0, Math.PI * 2); ctx.stroke();
+            ctx.globalAlpha = 1;
+            if (e.ai === 'boar') {
+              // red ground line: the exact dash path until the wall
+              ctx.strokeStyle = 'rgba(255, 61, 90, ' + (0.35 + 0.3 * Math.sin(st.tick * 0.5)) + ')';
+              ctx.lineWidth = 6;
+              ctx.setLineDash([10, 8]);
+              ctx.beginPath(); ctx.moveTo(e.x, e.y);
+              ctx.lineTo(e.x + Math.cos(e.boarAng) * 360, e.y + Math.sin(e.boarAng) * 360); ctx.stroke();
+              ctx.setLineDash([]);
+            } else if (e.ai === 'lobber') {
+              ctx.fillStyle = 'rgba(255, 145, 0, 0.12)';
+              ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 16, 0, Math.PI * 2); ctx.fill();
+            }
+          }
+          if (e.ai === 'slasher' && e.slashT > 16) {
+            // wind-up: faint red arc where the club will land
+            ctx.strokeStyle = 'rgba(255, 61, 90, ' + (0.25 + 0.25 * Math.sin(st.tick * 0.6)) + ')';
+            ctx.lineWidth = 5;
+            ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 34, e.slashAng - 0.85, e.slashAng + 0.85); ctx.stroke();
+          }
+          if (e.ai === 'kiter' && e.glint > 0) {
+            // arrow glint: white spark + thin aim line toward the player
+            const ga = Math.atan2(p.y - e.y, p.x - e.x);
+            ctx.strokeStyle = 'rgba(255,255,255,' + (0.25 + 0.5 * (e.glint < 10 ? 1 : 0)) + ')';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(e.x + Math.cos(ga) * 70, e.y + Math.sin(ga) * 70); ctx.stroke();
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(e.x + Math.cos(ga) * 14 - 2, e.y + Math.sin(ga) * 14 - 2, 4, 4);
+          }
+          if (e.stunT > 0) {
+            ctx.fillStyle = '#ffe082';
+            for (let i = 0; i < 3; i++) {
+              const a = st.tick * 0.2 + i * (Math.PI * 2 / 3);
+              ctx.fillRect(e.x + Math.cos(a) * 14 - 2, e.y - sz0(e) + Math.sin(a) * 4 - 2, 4, 4);
+            }
           }
           const em = Art && Art.sprite('enemy_' + (e.sprite || e.type));
           let sz = e.isMini ? 52 : 44;
           if (e.isElite && !e.isMini) sz = 58;
           if (e.isElite) {
+            // elite: purple aura + gold neon ring
             ctx.fillStyle = 'rgba(192, 110, 255, 0.22)';
             ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 10 + Math.sin(st.tick * 0.18) * 3, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = '#ffd54f'; ctx.lineWidth = 2; ctx.globalAlpha = 0.7;
+            ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 13, st.tick * 0.05, st.tick * 0.05 + Math.PI * 1.4); ctx.stroke();
+            ctx.globalAlpha = 1;
+          }
+          if (e.leafShield) {
+            // temporary leaf shield: green orbiting leaves + shield pips
+            ctx.strokeStyle = '#7ef08a'; ctx.lineWidth = 2; ctx.globalAlpha = 0.75;
+            ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 9, 0, Math.PI * 2); ctx.stroke();
+            ctx.fillStyle = '#a8ff60';
+            for (let i = 0; i < 5; i++) {
+              const a = -st.tick * 0.12 + i * (Math.PI * 2 / 5);
+              ctx.fillRect(e.x + Math.cos(a) * (e.r + 9) - 2, e.y + Math.sin(a) * (e.r + 9) - 2, 4, 4);
+            }
+            ctx.globalAlpha = 1;
           }
           if (enImg && em) {
             // walk cycle when moving (4 frames), idle when still (2 frames)
@@ -1342,7 +1711,9 @@
       if (p.facing < 0) ctx.scale(-1, 1);
       if (heroImg && hm) {
         const fr = hm.frames[frameIdx];
+        ctx.shadowColor = '#5ce1ff'; ctx.shadowBlur = 7; // subtle neon rim lighting (identity kept)
         ctx.drawImage(heroImg, fr[0], fr[1], fr[2], fr[3], -24, -28, 48, 48);
+        ctx.shadowBlur = 0;
       } else {
         ctx.fillStyle = '#4da6ff';
         ctx.fillRect(-14, -18, 28, 34);
@@ -1610,12 +1981,22 @@
         let icon = '';
         if (r.type === 'treasure') icon = '$';
         else if (r.type === 'shop') icon = 'S';
-        else if (r.type === 'boss') icon = 'B';
+        else if (r.type === 'boss') icon = '';
         else if (r.type === 'portal') icon = 'P';
         else if (r.type === 'challenge') icon = '!';
         else if (r.type === 'secret') icon = '?';
         else if (r.needsKey) icon = 'K';
         if (icon) ctx.fillText(icon, rx, ry + cell * 0.2);
+        if (r.type === 'boss') {
+          // skull icon for the boss room
+          const k = Math.max(2, cell * 0.16);
+          ctx.fillStyle = r.cleared ? '#2a1a22' : '#0e1120';
+          ctx.beginPath(); ctx.arc(rx, ry - k * 0.4, k * 1.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillRect(rx - k, ry, k * 2, k * 1.1);
+          ctx.fillStyle = r.cleared ? '#4a2a36' : '#ff3d5a';
+          ctx.fillRect(rx - k * 0.9, ry - k * 0.9, k * 0.7, k * 0.7);
+          ctx.fillRect(rx + k * 0.2, ry - k * 0.9, k * 0.7, k * 0.7);
+        }
       }
     });
 

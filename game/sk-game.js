@@ -73,6 +73,7 @@
       nameTitle: 'What is your hero name?', profileTitle: 'Profile', friendsTitle: 'Play with Friends', mapTitle: 'Dungeon Map',
       navProfile: 'Profile', navFriends: 'Friends', peerRun: 'Co-op run — good luck everyone!',
       navModes: 'Modes', navEnc: 'Encyclopedia', navStats: 'Stats',
+      more: 'More', heroHint: 'Tap to pick your hero', portalSign: 'PORTAL',
       updates: 'Updates', updatesTitle: 'Updates',
       hostLost: '\u26a0 Host disconnected \u2014 your coins are saved!', peerLost: 'Disconnected: ',
       theHost: 'the host', aPlayer: 'a player', revivedByFriend: 'Your friend revived you!'
@@ -112,6 +113,7 @@
       nameTitle: 'ما اسم بطلك؟', profileTitle: 'البروفيل', friendsTitle: 'اللعب مع الأصدقاء', mapTitle: 'خريطة الدانجن',
       navProfile: 'البروفيل', navFriends: 'الأصدقاء',
       navModes: 'الأوضاع', navEnc: 'الموسوعة', navStats: 'الإحصائيات',
+      more: 'المزيد', heroHint: 'اضغط لاختيار البطل', portalSign: 'البوابة',
       updates: 'التحديثات', updatesTitle: 'التحديثات', peerRun: 'جولة تعاونية — حظاً موفقاً للجميع!',
       hostLost: '⚠ انقطع المضيف — تم حفظ عملاتك!', peerLost: 'انقطع اتصال: ',
       theHost: 'المضيف', aPlayer: 'لاعب', revivedByFriend: 'أعادك صديقك إلى المعركة!'
@@ -166,6 +168,25 @@
         if (ach) titleText = '🏅 ' + (lang === 'ar' ? ach.nameAr : ach.nameEn);
       }
       ht.textContent = titleText;
+      const stats = $('sk-menu-hero-stats');
+      if (stats) {
+        const lv = Save.heroLevel ? Save.heroLevel(h.id) : 1;
+        const bars = [['❤', h.hp, 9], ['🛡', h.armor, 8], ['⚡', h.speed, 4.2], ['✦', h.crit, 0.3]];
+        stats.innerHTML = bars.map(function (b) {
+          const k = Math.max(0.08, Math.min(1, b[1] / b[2]));
+          return '<span class="sk-stat" title="' + b[0] + '"><i>' + b[0] + '</i><em><b style="width:' + Math.round(k * 100) + '%"></b></em></span>';
+        }).join('') + '<span class="sk-lv">Lv.' + lv + '</span>';
+      }
+      const card = $('sk-btn-heroes');
+      if (card) {
+        const owned = (Save.data.characterUnlocks || []);
+        const list = Data.HEROES.filter(function (x) { return x.unlockCost === 0 || owned.indexOf(x.id) >= 0; });
+        const idx = list.findIndex(function (x) { return x.id === h.id; });
+        const prev = $('sk-hero-prev'), next = $('sk-hero-next');
+        if (prev) prev.style.visibility = list.length > 1 ? 'visible' : 'hidden';
+        if (next) next.style.visibility = list.length > 1 ? 'visible' : 'hidden';
+        card.classList.toggle('locked-card', idx < 0);
+      }
     }
   }
 
@@ -190,68 +211,268 @@
     return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
   }
 
-  /* ---------------- Animated Menu Background & Hero Stage ---------------- */
+  /* ---------------- Main Menu: live 2.5D pixel-art lobby (Soul Knight style) ----------------
+     Canvas-painted room (stone floor + rug, thick back wall, animated fireplace, weapon rack,
+     bookshelf, retro TV, torches, foggy void outside) with the enlarged hero + pet on the left
+     and a glowing neon portal on the right. Static parts are cached (lobbyStatic). */
   let menuTick = 0;
-  function drawMenuArt() {
-    menuTick++;
-    if (menuBgCanvas && $('screen-sk-menu') && $('screen-sk-menu').classList.contains('active')) {
-      const mctx = menuBgCanvas.getContext('2d');
-      const w = menuBgCanvas.width;
-      const h = menuBgCanvas.height;
-      mctx.imageSmoothingEnabled = false;
-      mctx.fillStyle = '#0e1120';
-      mctx.fillRect(0, 0, w, h);
-
-      // Draw pixel dungeon brick grid behind menu
-      const tilesImg = Art && Art.images.sk_tiles;
-      if (tilesImg) {
-        const ts = 48;
-        const rows = Math.ceil(h / ts) + 1;
-        const cols = Math.ceil(w / ts) + 1;
-        for (let r = 0; r < rows; r++) {
-          for (let c = 0; c < cols; c++) {
-            const col = r < 2 ? 5 : ((r * 7 + c * 13) % 3);
-            mctx.globalAlpha = 0.28;
-            mctx.drawImage(tilesImg, col * 16, 3 * 16, 16, 16, c * ts, r * ts, ts, ts);
+  let lobbyStatic = null;
+  let lobbyHeroId = null;
+  function lobbyLayout(w, h) {
+    const wallBase = Math.round(h * 0.46);
+    return {
+      w, h, wallBase,
+      heroX: Math.round(w * 0.30), heroY: Math.round(w < 520 ? h * 0.70 : h * 0.72),
+      heroSize: Math.round(Math.min(170, Math.max(120, Math.min(w, h) * 0.26))),
+      portalX: Math.round(w * 0.76), portalY: Math.round(w < 520 ? h * 0.40 : h * 0.44),
+      portalR: Math.round(Math.min(w, h) * 0.12)
+    };
+  }
+  function buildLobbyStatic(w, h) {
+    const L = lobbyLayout(w, h);
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const c = cv.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    const tiles = Art && Art.images.sk_tiles;
+    const ts = Math.max(26, Math.round(Math.min(w, h) / 13));
+    // dark foggy void outside the room
+    c.fillStyle = '#07080f';
+    c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 7; i++) {
+      const fx = ((i * 0.37 + 0.1) % 1) * w, fy = ((i * 0.53 + 0.2) % 1) * h;
+      const g = c.createRadialGradient(fx, fy, 4, fx, fy, Math.max(w, h) * 0.35);
+      g.addColorStop(0, 'rgba(34, 40, 66, 0.32)');
+      g.addColorStop(1, 'rgba(34, 40, 66, 0)');
+      c.fillStyle = g;
+      c.fillRect(0, 0, w, h);
+    }
+    // thick 2.5D back wall (stone bricks, moody)
+    if (tiles) {
+      for (let y = -ts; y < L.wallBase; y += ts) {
+        for (let x = -ts; x < w + ts; x += ts) {
+          const hash = ((x / ts) * 7 + (y / ts) * 13) % 5;
+          c.globalAlpha = 0.62;
+          c.drawImage(tiles, (hash === 0 ? 4 : 5) * 16, 3 * 16, 16, 16, x, y, ts, ts);
+        }
+      }
+      c.globalAlpha = 1;
+      // stone floor in 3 perspective bands (bigger tiles toward the viewer)
+      const bands = [[0, 1], [0.34, 1.3], [0.68, 1.7]];
+      bands.forEach(function (b) {
+        const y0 = L.wallBase + (h - L.wallBase) * b[0];
+        const y1 = L.wallBase + (h - L.wallBase) * (b[0] + 0.34);
+        const size = Math.round(ts * b[1]);
+        for (let y = y0; y < y1; y += size) {
+          for (let x = -size; x < w + size; x += size) {
+            const col = ((x / size) * 3 + (y / size) * 5) % 4;
+            c.globalAlpha = 0.78;
+            c.drawImage(tiles, Math.abs(col) * 16, 3 * 16, 16, 16, x, y, size, size);
           }
         }
-        mctx.globalAlpha = 1;
+      });
+      c.globalAlpha = 1;
+    }
+    // wall base trim (2.5D thickness) + soft wall shadow on the floor
+    c.fillStyle = '#0b0d16';
+    c.fillRect(0, L.wallBase - 8, w, 12);
+    c.fillStyle = 'rgba(255,255,255,0.10)';
+    c.fillRect(0, L.wallBase - 8, w, 2);
+    const sh = c.createLinearGradient(0, L.wallBase + 4, 0, L.wallBase + 60);
+    sh.addColorStop(0, 'rgba(0,0,0,0.55)');
+    sh.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = sh;
+    c.fillRect(0, L.wallBase + 4, w, 60);
+    // rug under the hero
+    const rugW = Math.round(w < 520 ? w * 0.62 : w * 0.34), rugH = Math.round(rugW * 0.34);
+    const rx = L.heroX - rugW / 2 + Math.round(rugW * 0.12), ry = L.heroY - rugH * 0.42;
+    c.fillStyle = '#7a1f2b';
+    c.beginPath(); c.ellipse(rx + rugW / 2, ry + rugH / 2, rugW / 2, rugH / 2, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#a8323f';
+    c.beginPath(); c.ellipse(rx + rugW / 2, ry + rugH / 2, rugW / 2 - 8, rugH / 2 - 5, 0, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = '#ffd54f'; c.lineWidth = 3;
+    c.beginPath(); c.ellipse(rx + rugW / 2, ry + rugH / 2, rugW / 2 - 16, rugH / 2 - 10, 0, 0, Math.PI * 2); c.stroke();
+    // fireplace on the back wall (center-right of the hero)
+    const fx = Math.round(w * 0.52), fw = Math.round(ts * 2.6), fh = Math.round(ts * 2.2);
+    const fy = L.wallBase - fh;
+    c.fillStyle = '#3b3f4c'; c.fillRect(fx - fw / 2 - 10, fy - 10, fw + 20, fh + 10);
+    c.fillStyle = '#525866'; c.fillRect(fx - fw / 2 - 10, fy - 10, fw + 20, 8);
+    c.fillStyle = '#141520';
+    c.beginPath(); c.moveTo(fx - fw / 2 + 10, L.wallBase); c.lineTo(fx - fw / 2 + 10, fy + fh * 0.35);
+    c.arc(fx, fy + fh * 0.35, fw / 2 - 10, Math.PI, 0); c.lineTo(fx + fw / 2 - 10, L.wallBase); c.closePath(); c.fill();
+    c.fillStyle = '#6b4226'; c.fillRect(fx - 10, L.wallBase - 16, 20, 8); c.fillRect(fx - 6, L.wallBase - 24, 20, 8);
+    // weapon rack (left on the wall)
+    const wx = Math.round(w * 0.10);
+    c.fillStyle = '#5b3a1e'; c.fillRect(wx - ts * 1.2, fy + 10, ts * 2.4, 6); c.fillRect(wx - ts * 1.2, fy + ts * 1.2, ts * 2.4, 6);
+    c.fillRect(wx - ts * 1.2, fy + 10, 6, ts * 1.2); c.fillRect(wx + ts * 1.2 - 6, fy + 10, 6, ts * 1.2);
+    ['#cfd8e0', '#b0bec5', '#e0e8ee'].forEach(function (col, i) {
+      const sx = wx - ts * 0.7 + i * ts * 0.7;
+      c.fillStyle = col; c.fillRect(sx, fy + 2, 5, ts * 1.6);
+      c.fillStyle = '#5b3a1e'; c.fillRect(sx - 5, fy + ts * 1.5, 15, 4);
+    });
+    // bookshelf (right of the fireplace)
+    const bx = Math.round(w * 0.64), bw = Math.round(ts * 1.6), bh = Math.round(ts * 1.8);
+    c.fillStyle = '#4a2d16'; c.fillRect(bx, fy + 6, bw, bh);
+    c.fillStyle = '#2a1a0c'; c.fillRect(bx + 4, fy + 10, bw - 8, bh - 8);
+    const bookCols = ['#8a2b3c', '#2f6b4a', '#3a4e8c', '#a8702a', '#5a3a7a', '#8a6a2a'];
+    for (let row = 0; row < 3; row++) {
+      for (let i = 0; i < 6; i++) {
+        c.fillStyle = bookCols[(i + row) % bookCols.length];
+        c.fillRect(bx + 8 + i * ((bw - 16) / 6), fy + 16 + row * (bh / 3), ((bw - 16) / 6) - 3, bh / 3 - 12);
       }
+    }
+    // retro TV near the portal
+    const tvx = Math.round(w * 0.88), tvy = L.wallBase - Math.round(ts * 1.1);
+    c.fillStyle = '#2a2230'; c.fillRect(tvx - ts * 0.7, tvy, ts * 1.4, ts * 1.0);
+    c.fillStyle = '#0e1a24'; c.fillRect(tvx - ts * 0.55, tvy + 6, ts * 0.9, ts * 0.7);
+    c.fillStyle = '#5ce1ff'; c.fillRect(tvx + ts * 0.42, tvy + 10, 6, 6); c.fillRect(tvx + ts * 0.42, tvy + 24, 6, 6);
+    c.fillStyle = '#444a58'; c.fillRect(tvx - ts * 0.3, tvy - 8, 3, 8); c.fillRect(tvx - ts * 0.05, tvy - 12, 3, 12);
+    // torches at both ends of the wall
+    [Math.round(w * 0.03), Math.round(w * 0.97)].forEach(function (tx) {
+      c.fillStyle = '#5b3a1e'; c.fillRect(tx - 3, L.wallBase - ts * 1.4, 6, ts * 0.9);
+    });
+    // vignette
+    const vg = c.createRadialGradient(w / 2, h * 0.55, Math.min(w, h) * 0.3, w / 2, h * 0.55, Math.max(w, h) * 0.75);
+    vg.addColorStop(0, 'rgba(5,6,12,0)');
+    vg.addColorStop(1, 'rgba(5,6,12,0.85)');
+    c.fillStyle = vg;
+    c.fillRect(0, 0, w, h);
+    return cv;
+  }
 
-      // Floating glowing ember pixels
-      for (let i = 0; i < 24; i++) {
-        const px = ((i * 97 + menuTick * (0.2 + (i % 3) * 0.12)) % (w + 20)) - 10;
-        const py = h - ((i * 73 + menuTick * (0.4 + (i % 4) * 0.15)) % h);
-        mctx.fillStyle = i % 3 === 0 ? '#ffd54f' : i % 2 === 0 ? '#ff7043' : '#5ce1ff';
-        mctx.fillRect(px, py, 4, 4);
-      }
+  function drawMenuArt() {
+    menuTick++;
+    const menuEl = $('screen-sk-menu');
+    if (!menuBgCanvas || !menuEl || !menuEl.classList.contains('active')) return;
+    const mctx = menuBgCanvas.getContext('2d');
+    const w = menuBgCanvas.width;
+    const h = menuBgCanvas.height;
+    mctx.imageSmoothingEnabled = false;
+    const artReady = !!(Art && Art.loaded);
+    if (!lobbyStatic || lobbyStatic.width !== w || lobbyStatic.height !== h || lobbyStatic.artReady !== artReady) {
+      lobbyStatic = buildLobbyStatic(w, h);
+      lobbyStatic.artReady = artReady;
+    }
+    mctx.drawImage(lobbyStatic, 0, 0);
+    const L = lobbyLayout(w, h);
 
-      // Radial vignette
-      const grad = mctx.createRadialGradient(w / 2, h / 2, h * 0.15, w / 2, h / 2, h * 0.78);
-      grad.addColorStop(0, 'rgba(14,17,32,0.12)');
-      grad.addColorStop(1, 'rgba(10,12,22,0.88)');
-      mctx.fillStyle = grad;
-      mctx.fillRect(0, 0, w, h);
+    // fireplace: animated flames + warm glow
+    const fx = Math.round(w * 0.52);
+    const ts = Math.max(26, Math.round(Math.min(w, h) / 13));
+    const glow = 0.18 + 0.06 * Math.sin(menuTick * 0.11) + 0.03 * Math.sin(menuTick * 0.37);
+    const fg = mctx.createRadialGradient(fx, L.wallBase - 10, 4, fx, L.wallBase - 10, ts * 4.2);
+    fg.addColorStop(0, 'rgba(255, 150, 50, ' + glow + ')');
+    fg.addColorStop(1, 'rgba(255, 120, 30, 0)');
+    mctx.fillStyle = fg;
+    mctx.fillRect(fx - ts * 4.2, L.wallBase - ts * 4.2 - 10, ts * 8.4, ts * 4.2 + 10 + ts * 2);
+    for (let i = 0; i < 7; i++) {
+      const fl = 0.5 + 0.5 * Math.sin(menuTick * 0.3 + i * 1.9);
+      const fw = 4 + fl * 6;
+      const fh = ts * (0.5 + fl * 0.7);
+      mctx.fillStyle = i % 2 ? '#ff9100' : '#ffd54f';
+      mctx.fillRect(fx - ts * 0.6 + i * (ts * 0.2), L.wallBase - fh, fw, fh);
+    }
+    // torches flames
+    [Math.round(w * 0.03), Math.round(w * 0.97)].forEach(function (tx, i) {
+      const fl = 0.5 + 0.5 * Math.sin(menuTick * 0.35 + i * 2);
+      mctx.fillStyle = 'rgba(255,145,0,0.35)';
+      mctx.beginPath(); mctx.arc(tx, L.wallBase - ts * 1.45, 10 + fl * 4, 0, Math.PI * 2); mctx.fill();
+      mctx.fillStyle = fl > 0.5 ? '#ffd54f' : '#ff9100';
+      mctx.fillRect(tx - 3, L.wallBase - ts * 1.5 - fl * 4, 6, 9 + fl * 4);
+    });
+    // retro TV static
+    const tvx = Math.round(w * 0.88), tvy = L.wallBase - Math.round(ts * 1.1);
+    for (let i = 0; i < 14; i++) {
+      mctx.fillStyle = i % 2 ? 'rgba(92,225,255,0.35)' : 'rgba(255,255,255,0.18)';
+      mctx.fillRect(tvx - ts * 0.55 + ((i * 37 + menuTick * 3) % (ts * 0.9)), tvy + 6 + ((i * 23 + menuTick) % (ts * 0.7)), 4, 2);
     }
 
+    // glowing neon portal (upright vortex) on the right
+    const px = L.portalX, py = L.portalY, pr = L.portalR;
+    mctx.save();
+    mctx.translate(px, py);
+    mctx.scale(0.72, 1);
+    const pulse = 1 + Math.sin(menuTick * 0.12) * 0.06;
+    const pg = mctx.createRadialGradient(0, 0, 2, 0, 0, pr * 1.5);
+    pg.addColorStop(0, 'rgba(255,255,255,0.95)');
+    pg.addColorStop(0.3, 'rgba(156,110,255,0.85)');
+    pg.addColorStop(0.7, 'rgba(0,247,255,0.32)');
+    pg.addColorStop(1, 'rgba(0,247,255,0)');
+    mctx.fillStyle = pg;
+    mctx.beginPath(); mctx.arc(0, 0, pr * 1.5, 0, Math.PI * 2); mctx.fill();
+    [{ r: 0.95, w: 3, c: '#c06eff', sp: 0.03, gap: 1.0 }, { r: 1.25, w: 2, c: '#00f7ff', sp: -0.05, gap: 0.6 }, { r: 1.5, w: 2, c: '#ffffff', sp: 0.08, gap: 2.2 }].forEach(function (rg, i) {
+      mctx.strokeStyle = rg.c; mctx.lineWidth = rg.w; mctx.globalAlpha = 0.9;
+      mctx.beginPath(); mctx.arc(0, 0, pr * rg.r * pulse, menuTick * rg.sp + i, menuTick * rg.sp + i + Math.PI * 2 - rg.gap); mctx.stroke();
+    });
+    for (let i = 0; i < 14; i++) {
+      const a = menuTick * 0.05 + i * (Math.PI * 2 / 14);
+      const r = pr * (1.3 + 0.15 * Math.sin(menuTick * 0.2 + i));
+      mctx.fillStyle = i % 2 ? '#00f7ff' : '#e0c3ff';
+      mctx.globalAlpha = 0.6 + 0.4 * Math.sin(menuTick * 0.3 + i);
+      mctx.fillRect(Math.cos(a) * r - 2, Math.sin(a) * r - 2, 4, 4);
+    }
+    mctx.restore();
+    mctx.globalAlpha = 1;
+
+    // hero (enlarged, idle breathing, ground shadow) + pet
+    const hid = Save.data.selectedHero || 'knight';
+    if (Art && Art.images.sk_heroes) {
+      const hm = Art.sprite('hero_' + hid + (Save.data.selectedSkin[hid] ? '_' + Save.data.selectedSkin[hid] : ''));
+      if (hm) {
+        const size = L.heroSize;
+        const breathe = 1 + 0.012 * Math.sin(menuTick * 0.08);
+        const bob = Math.round(Math.sin(menuTick * 0.08) * 2);
+        mctx.fillStyle = 'rgba(0,0,0,0.45)';
+        mctx.beginPath(); mctx.ellipse(L.heroX, L.heroY + 2, size * 0.32, size * 0.09, 0, 0, Math.PI * 2); mctx.fill();
+        mctx.save();
+        mctx.translate(L.heroX, L.heroY - bob);
+        mctx.scale(1, breathe);
+        mctx.shadowColor = '#5ce1ff'; mctx.shadowBlur = 10;
+        const fr = hm.frames[Math.floor(menuTick / 16) % 2];
+        mctx.drawImage(Art.images.sk_heroes, fr[0], fr[1], fr[2], fr[3], -size / 2, -size * 0.92, size, size);
+        mctx.shadowBlur = 0;
+        // weapon in hand
+        const heroDef = Data.getHero(hid);
+        const wm = Art.sprite('wpn_' + Data.getWeapon(heroDef.startWeapon).sprite);
+        if (wm && Art.images.sk_weapons) {
+          mctx.save();
+          mctx.translate(size * 0.30, -size * 0.30);
+          mctx.rotate(-0.35);
+          mctx.drawImage(Art.images.sk_weapons, wm.frame[0], wm.frame[1], wm.frame[2], wm.frame[3], 0, -14, size * 0.55, size * 0.36);
+          mctx.restore();
+        }
+        mctx.restore();
+        // pet (cat) next to the hero
+        const petDef = Save.data.selectedPet || 'cat';
+        const pm = Art.sprite('pet_' + petDef);
+        if (pm) {
+          const ps = Math.round(size * 0.42);
+          const pbob = Math.round(Math.sin(menuTick * 0.12 + 1) * 3);
+          mctx.fillStyle = 'rgba(0,0,0,0.4)';
+          const petX = L.heroX - size * 0.58; // the cat sits beside the hero (left), away from the portal buttons
+          mctx.beginPath(); mctx.ellipse(petX, L.heroY + 2, ps * 0.35, ps * 0.1, 0, 0, Math.PI * 2); mctx.fill();
+          const pfr = pm.frames[Math.floor(menuTick / 14) % 2];
+          mctx.shadowColor = '#ffe082'; mctx.shadowBlur = 6;
+          mctx.drawImage(Art.images.sk_heroes, pfr[0], pfr[1], pfr[2], pfr[3], petX - ps / 2, L.heroY - ps * 0.8 - pbob, ps, ps);
+          mctx.shadowBlur = 0;
+        }
+      }
+    }
+
+    // floating ember pixels
+    for (let i = 0; i < 22; i++) {
+      const ex = ((i * 97 + menuTick * (0.15 + (i % 3) * 0.1)) % (w + 20)) - 10;
+      const ey = h - ((i * 73 + menuTick * (0.3 + (i % 4) * 0.12)) % h);
+      mctx.globalAlpha = 0.35 + 0.3 * Math.sin(menuTick * 0.1 + i);
+      mctx.fillStyle = i % 3 === 0 ? '#ffd54f' : i % 2 === 0 ? '#ff7043' : '#5ce1ff';
+      mctx.fillRect(ex, ey, 3, 3);
+    }
+    mctx.globalAlpha = 1;
+
+    // keep the legacy hero canvas in sync (API compatibility; visually hidden)
     if (menuHeroCanvas && Art && Art.images.sk_heroes) {
       const hctx = menuHeroCanvas.getContext('2d');
       hctx.clearRect(0, 0, menuHeroCanvas.width, menuHeroCanvas.height);
-      hctx.imageSmoothingEnabled = false;
-      const hid = Save.data.selectedHero || 'knight';
-      const hm = Art.sprite('hero_' + hid + (Save.data.selectedSkin[hid] ? '_' + Save.data.selectedSkin[hid] : ''));
-      if (hm) {
-        const fr = hm.frames[Math.floor(menuTick / 16) % 2];
-        hctx.fillStyle = 'rgba(0,0,0,0.45)';
-        hctx.beginPath(); hctx.ellipse(64, 114, 34, 10, 0, 0, Math.PI * 2); hctx.fill();
-        hctx.drawImage(Art.images.sk_heroes, fr[0], fr[1], fr[2], fr[3], 12, 14, 104, 104);
-      }
-      const heroDef = Data.getHero(hid);
-      const wDef = Data.getWeapon(heroDef.startWeapon);
-      const wm = Art.sprite('wpn_' + wDef.sprite);
-      if (wm && Art.images.sk_weapons) {
-        hctx.drawImage(Art.images.sk_weapons, wm.frame[0], wm.frame[1], wm.frame[2], wm.frame[3], 64, 58, 56, 36);
-      }
     }
   }
 
@@ -934,6 +1155,15 @@
       bossBar.classList.remove('hidden');
       $('sk-boss-name').textContent = (lang === 'ar' ? layout.boss.nameAr : layout.boss.name) + (layout.boss.phase >= 2 ? '  ★ P' + layout.boss.phase : '');
       $('sk-boss-fill').style.width = (Math.max(0, layout.boss.hp / layout.boss.maxHp) * 100) + '%';
+      // segmented bar: 5 equal segments + phase markers (65%/30%, 60%/25%, or 50%)
+      const segs = $('sk-boss-segs');
+      if (segs) {
+        const bd = Data.BOSSES[layout.boss.type] || {};
+        const marks = (bd.phaseAt || [0.5]).map(function (th) { return th * 100; });
+        const layers = ['repeating-linear-gradient(90deg, transparent 0 calc(20% - 1px), rgba(0,0,0,0.55) calc(20% - 1px) 20%)'];
+        marks.forEach(function (m) { layers.push('linear-gradient(90deg, transparent ' + (m - 0.6) + '%, rgba(255,255,255,0.85) ' + (m - 0.6) + '% ' + (m + 0.6) + '%, transparent ' + (m + 0.6) + '%)'); });
+        segs.style.background = layers.join(','); 
+      }
     } else {
       bossBar.classList.add('hidden');
     }
@@ -1289,8 +1519,10 @@
 
     function sizeBg() {
       if (menuBgCanvas) {
-        menuBgCanvas.width = window.innerWidth;
-        menuBgCanvas.height = window.innerHeight;
+        const dpr = Math.min(1.5, window.devicePixelRatio || 1);
+        menuBgCanvas.width = Math.round(window.innerWidth * dpr);
+        menuBgCanvas.height = Math.round(window.innerHeight * dpr);
+        lobbyStatic = null;
       }
       resizeCanvas();
     }
@@ -1421,9 +1653,44 @@
     shopNav.forEach(function (item) {
       on(item[0], () => {
         Audio.playSfx('click');
+        const dr = $('sk-drawer');
+        if (dr && dr.contains($(item[0]))) dr.classList.add('hidden');
         if (item[2]) item[2]();
         else SKUI.openShop(item[1]);
       });
+    });
+    // Hero cycle arrows (character card) — only cycles through unlocked heroes
+    const unlockedHeroes = () => Data.HEROES.filter((h) => h.unlockCost === 0 || (Save.data.characterUnlocks || []).indexOf(h.id) >= 0);
+    const cycleHero = (dirn) => {
+      const list = unlockedHeroes();
+      if (list.length < 2) return;
+      let idx = list.findIndex((h) => h.id === Save.data.selectedHero);
+      idx = (idx + dirn + list.length) % list.length;
+      Save.data.selectedHero = list[idx].id;
+      Save.save();
+      if (DL.SKGameAPI && DL.SKGameAPI.onHeroChanged) DL.SKGameAPI.onHeroChanged();
+      applyI18n();
+      Audio.playSfx('swap');
+    };
+    on('sk-hero-prev', (ev) => { ev.stopPropagation(); cycleHero(1); });
+    on('sk-hero-next', (ev) => { ev.stopPropagation(); cycleHero(-1); });
+    // Drawer with the secondary tabs
+    const drawer = $('sk-drawer');
+    const moreBtn = $('sk-btn-more');
+    const toggleDrawer = (force) => {
+      if (!drawer) return;
+      const show = force !== undefined ? force : drawer.classList.contains('hidden');
+      drawer.classList.toggle('hidden', !show);
+      if (moreBtn) moreBtn.setAttribute('aria-expanded', show ? 'true' : 'false');
+      if (show) Audio.playSfx('click');
+    };
+    on('sk-btn-more', () => toggleDrawer());
+    on('sk-nav-settings', () => { Audio.playSfx('click'); openSettings(); });
+    // close the drawer when a drawer tab is used or when tapping outside it
+    document.addEventListener('pointerdown', (ev) => {
+      if (!drawer || drawer.classList.contains('hidden')) return;
+      if (drawer.contains(ev.target) || (moreBtn && moreBtn.contains(ev.target))) return;
+      toggleDrawer(false);
     });
     on('sk-btn-lang', () => {
       Save.setSetting('lang', Save.data.settings.lang === 'ar' ? 'en' : 'ar');

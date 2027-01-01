@@ -202,6 +202,13 @@
     tusk_boar:      { id: 'tusk_boar',      biome: 'forest',  ai: 'charger',  sprite: 'boar',             hp: 30, dmg: 2, speed: 1.25, radius: 15, coins: 4, color: '#8d563c' },
     spore_bomber:   { id: 'spore_bomber',   biome: 'forest',  ai: 'bomber',   sprite: 'bomber_forest',    hp: 14, dmg: 2, speed: 1.55, radius: 12, coins: 4, blast: 78, color: '#a5d64f' },
     moss_shaman:    { id: 'moss_shaman',    biome: 'forest',  ai: 'summoner', sprite: 'summoner_forest',  hp: 26, dmg: 1, speed: 1.00, radius: 13, coins: 5, minion: 'mossling',      color: '#7ef08a', bulletColor: '#a8ff60' },
+    // ===== World 1 — الأعداء الجدد (تصميم 2.5Q تشيبي + إضاءة نيون) =====
+    goblin_scout:   { id: 'goblin_scout',   biome: 'forest',  ai: 'slasher',  sprite: 'goblin_scout',   hp: 18, dmg: 1, speed: 1.30, radius: 13, coins: 3, color: '#7ec850' },
+    skeleton_archer:{ id: 'skeleton_archer',biome: 'forest',  ai: 'kiter',    sprite: 'skeleton_archer',hp: 16, dmg: 1, speed: 1.10, radius: 12, coins: 3, color: '#e8ecf2', bulletColor: '#e8f0ff' },
+    wild_boar:      { id: 'wild_boar',      biome: 'forest',  ai: 'boar',     sprite: 'wild_boar',     hp: 32, dmg: 2, speed: 1.15, radius: 15, coins: 4, color: '#8d563c' },
+    forest_shaman:  { id: 'forest_shaman',  biome: 'forest',  ai: 'shaman',   sprite: 'forest_shaman', hp: 28, dmg: 1, speed: 0.95, radius: 13, coins: 6, minion: 'forest_imp', color: '#7ef08a', bulletColor: '#a8ff60' },
+    barrel_bomber:  { id: 'barrel_bomber',  biome: 'forest',  ai: 'lobber',   sprite: 'barrel_bomber', hp: 20, dmg: 2, speed: 1.10, radius: 13, coins: 5, color: '#c98b4a' },
+    forest_imp:     { id: 'forest_imp',     biome: 'forest',  ai: 'rusher',   sprite: 'forest_imp',    hp: 8,  dmg: 1, speed: 1.55, radius: 9,  coins: 1, color: '#b388ff' },
     // ===== World 2 — قلعة العاصفة (Stormhold Castle) =====
     iron_squire:    { id: 'iron_squire',    biome: 'castle',  ai: 'rusher',   sprite: 'armored_knight',   hp: 34, dmg: 2, speed: 1.40, radius: 15, coins: 4, shield: 10, color: '#97a6ba' },
     hex_mage:       { id: 'hex_mage',       biome: 'castle',  ai: 'shooter',  sprite: 'castle_wizard',    hp: 26, dmg: 2, speed: 1.10, radius: 14, coins: 5, teleport: true, color: '#b388ff', bulletColor: '#e040fb' },
@@ -254,9 +261,11 @@
   /* Bosses — one guardian per world (3 patterns each + enrage phase under 50% HP).
      frozen_colossus & ancient_dragon remain as bonus encounters (New Game+ variants). */
   const SK_BOSSES = {
+    goblin_king:     { id: 'goblin_king',     biome: 'forest',  name: 'Goblin King',     nameAr: 'ملك الغوبلن',   hp: 420, color: '#ff5252', summon: 'goblin_scout', phaseAt: [0.65, 0.30], size: 3 },
+    crypt_guardian:  { id: 'crypt_guardian',  biome: 'castle',  name: 'Crypt Guardian', nameAr: 'حارس السرداب',   hp: 880, color: '#42f5ff', summon: 'forest_imp',   phaseAt: [0.60, 0.25], size: 3 },
     forest_warden:   { id: 'forest_warden',   biome: 'forest',  name: 'Verdant Warden',  nameAr: 'حارس الغابة الأخضر', hp: 340, color: '#5be36b', summon: 'mossling' },
     frozen_colossus: { id: 'frozen_colossus', biome: 'ice',     name: 'Frozen Colossus', nameAr: 'عملاق الصقيع',       hp: 480, color: '#6ee7ff', summon: 'ice_slime' },
-    demon_lord:      { id: 'demon_lord',      biome: 'volcano', name: 'Ash Sovereign',   nameAr: 'سيّد الرماد',        hp: 640, color: '#ff5722', summon: 'cinder_imp' },
+    demon_lord:      { id: 'demon_lord',      biome: 'volcano', name: 'Ash Sovereign',   nameAr: 'سيّد الرماد',        hp: 640, color: '#ff5722', summon: 'cinder_imp', phaseAt: [0.5, 0.22] },
     armored_king:    { id: 'armored_king',    biome: 'castle',  name: 'Stormhold King',  nameAr: 'ملك القلعة',         hp: 820, color: '#ffd54f', summon: 'iron_squire' },
     ancient_dragon:  { id: 'ancient_dragon',  biome: 'volcano', name: 'Magma Dragon',    nameAr: 'تنين الحمم',         hp: 1080, color: '#ff1744', summon: 'cinder_imp' },
     mirror_lord:     { id: 'mirror_lord',     biome: 'castle',  name: 'Mirror Lord',     nameAr: 'سيّد المرايا',       hp: 760, color: '#5ce1ff', summon: null, mirror: true },
@@ -265,8 +274,8 @@
 
   /* 3 Worlds × 5 Stages each (1-1 … 3-5). tileRow maps each world to its tile row in the sheet. */
   const SK_BIOMES = [
-    { id: 'forest',  index: 0, tileRow: 0, stages: 5, name: 'Whispering Woods', nameAr: 'الغابة الهامسة', bossId: 'forest_warden', enemies: ['mossling', 'vine_archer', 'tusk_boar', 'spore_bomber', 'moss_shaman'], bg: '#16291e', accent: '#7ef08a', music: 'forest', trapKinds: ['spike', 'poison'] },
-    { id: 'castle',  index: 1, tileRow: 3, stages: 5, name: 'Stormhold Castle', nameAr: 'قلعة العاصفة',   bossId: 'armored_king',  enemies: ['iron_squire', 'hex_mage', 'gargoyle', 'keg_gremlin', 'grave_summoner', 'grave_healer', 'shieldbearer', 'coin_thief', 'split_squire'], bg: '#1c1d29', accent: '#ffd54f', music: 'castle', trapKinds: ['spike', 'poison'] },
+    { id: 'forest',  index: 0, tileRow: 0, stages: 5, name: 'Whispering Woods', nameAr: 'الغابة الهامسة', bossId: 'goblin_king', bonusBoss: 'forest_warden', enemies: ['goblin_scout', 'skeleton_archer', 'wild_boar', 'forest_shaman', 'barrel_bomber'], bg: '#16291e', accent: '#7ef08a', neon: ['#00f7ff', '#ffe600'], music: 'forest', trapKinds: ['spike', 'poison'] },
+    { id: 'castle',  index: 1, tileRow: 3, stages: 5, name: 'Stormhold Castle', nameAr: 'قلعة العاصفة',   bossId: 'crypt_guardian', bonusBoss: 'armored_king', neon: ['#b388ff', '#ffd54f'], enemies: ['iron_squire', 'hex_mage', 'gargoyle', 'keg_gremlin', 'grave_summoner', 'grave_healer', 'shieldbearer', 'coin_thief', 'split_squire'], bg: '#1c1d29', accent: '#ffd54f', music: 'castle', trapKinds: ['spike', 'poison'] },
     { id: 'volcano', index: 2, tileRow: 2, stages: 5, name: 'Molten Hollow',    nameAr: 'جوف الحمم',      bossId: 'demon_lord',      enemies: ['cinder_imp', 'ember_caster', 'ash_hound', 'magma_bomber', 'flame_cultist', 'coin_thief', 'cinder_split'], bg: '#2b1212', accent: '#ff7043', music: 'inferno', trapKinds: ['lava', 'spike'], bonusBoss: 'ancient_dragon' },
     { id: 'ice',        index: 3, tileRow: 1, stages: 5, name: 'Frozen Depths',   nameAr: 'الأعماق الجليدية', bossId: 'frozen_colossus', enemies: ['ice_slime', 'penguin_knight', 'snow_mage', 'polar_bear', 'frost_bomber'], bg: '#122633', accent: '#80eaff', music: 'ice', trapKinds: ['spike'], slippery: true },
     { id: 'desert',     index: 4, tileRow: 4, stages: 5, name: 'Sunscorch Dunes', nameAr: 'كثبان الحرق',      bossId: 'armored_king',    enemies: ['sand_stalker', 'cobra_spitter', 'dune_runner', 'scarab_bomber', 'mirage_shaman'], bg: '#5e4a20', accent: '#ffe082', music: 'inferno', trapKinds: ['spike', 'lava'] },

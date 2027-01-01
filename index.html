@@ -5,50 +5,76 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#0d1420">
 <title>Dungeon Legends</title>
-<link rel="stylesheet" href="sk-style.css?v=3.6.0">
+<link rel="stylesheet" href="sk-style.css?v=3.7.0">
 </head>
 <body>
 
-<!-- ================= SOUL KNIGHT: MAIN MENU (Launch Screen) ================= -->
+<!-- ================= SOUL KNIGHT: MAIN MENU (Launch Screen) — live 2.5D pixel lobby ================= -->
 <section id="screen-sk-menu" class="screen active">
   <canvas id="sk-menu-bg"></canvas>
-  <div class="sk-menu-layer">
-    <div class="sk-menu-top">
-      <div style="display:flex;gap:8px;align-items:center;">
-        <span class="sk-pill">◈ <b id="sk-menu-coins">0</b></span>
-        <span class="sk-pill gem">◆ <b id="sk-menu-gems">0</b></span>
+  <div class="sk-menu-layer sk-lobby">
+    <!-- top-left: currency plates in a wooden/stone HUD frame · top-right: gear + language + updates mailbox -->
+    <div class="sk-lobby-top">
+      <div class="sk-plates" role="status">
+        <span class="sk-plate coin"><i class="sk-plate-ico">◈</i><b id="sk-menu-coins">0</b></span>
+        <span class="sk-plate gem"><i class="sk-plate-ico">◆</i><b id="sk-menu-gems">0</b></span>
       </div>
-      <button id="sk-btn-lang" class="sk-lang-btn" type="button">AR / EN</button>
-    </div>
-
-    <div class="sk-logo">
-      <h1>DUNGEON LEGENDS</h1>
-      <span>SOUL KNIGHT EDITION</span>
-    </div>
-
-    <div id="sk-btn-heroes" class="sk-stage" title="Select Hero">
-      <canvas id="sk-menu-hero" width="128" height="128"></canvas>
-      <div class="sk-stage-label">
-        <b id="sk-menu-hero-name">Knight</b>
-        <small id="sk-menu-hero-skill">Shield Bash</small>
+      <div class="sk-logo sk-lobby-logo">
+        <h1>DUNGEON LEGENDS</h1>
+        <span>SOUL KNIGHT EDITION</span>
+      </div>
+      <div class="sk-lobby-tools">
+        <button id="sk-btn-settings" class="sk-tool" type="button" aria-label="Settings" data-i18n-title="settings">⚙</button>
+        <button id="sk-btn-lang" class="sk-tool lang" type="button">AR / EN</button>
       </div>
     </div>
 
-    <div class="sk-menu-actions">
-      <div class="sk-cta-row">
-        <button id="sk-btn-play" class="sk-btn-gold" type="button" data-i18n="play">ENTER HUB</button>
-        <button id="sk-btn-quick" class="sk-btn-blue" type="button" data-i18n="quick">QUICK RUN</button>
+    <!-- middle: character card + hero (left-center) · glowing portal + CTA (right) -->
+    <div class="sk-lobby-mid">
+      <div id="sk-btn-heroes" class="sk-char-card" title="Select Hero" role="button" tabindex="0">
+        <button id="sk-hero-prev" class="sk-cycle prev" type="button" aria-label="Previous hero">◀</button>
+        <div class="sk-char-info">
+          <b id="sk-menu-hero-name">Knight</b>
+          <small id="sk-menu-hero-skill">Shield Bash</small>
+          <div id="sk-menu-hero-stats" class="sk-char-stats" aria-hidden="true"></div>
+          <small class="sk-char-hint" data-i18n="heroHint">اضغط لاختيار البطل</small>
+        </div>
+        <button id="sk-hero-next" class="sk-cycle next" type="button" aria-label="Next hero">▶</button>
+        <!-- kept for API compatibility; the hero itself is painted on the lobby canvas -->
+        <canvas id="sk-menu-hero" width="128" height="128" class="sk-visually-hidden"></canvas>
       </div>
-      <button id="sk-btn-lan" class="sk-btn-blue" type="button" data-i18n="lan">LAN CO-OP (Wi-Fi)</button>
 
-      <!-- New-UI navigation grid -->
+      <div class="sk-lobby-portal">
+        <div class="sk-portal-sign" data-i18n="portalSign">البوابة</div>
+        <div class="sk-cta-row">
+          <button id="sk-btn-play" class="sk-btn-gold sk-portal-btn" type="button" data-i18n="play">ENTER HUB</button>
+          <button id="sk-btn-quick" class="sk-btn-blue sk-portal-btn" type="button" data-i18n="quick">QUICK RUN</button>
+        </div>
+        <button id="sk-btn-lan" class="sk-btn-dark sk-portal-btn lan" type="button" data-i18n="lan">LAN CO-OP (Wi-Fi)</button>
+      </div>
+    </div>
+
+    <!-- bottom dock: compact pixel icon buttons for the core tabs -->
+    <div class="sk-dock" role="navigation">
+      <button id="sk-btn-shop" class="sk-dock-btn gold" type="button"><i>🛒</i><span data-i18n="shop">SHOP / DAILY</span></button>
+      <button id="sk-nav-weapons" class="sk-dock-btn" type="button"><i>🗡</i><span data-i18n="navWeapons">الأسلحة</span></button>
+      <button id="sk-nav-skins" class="sk-dock-btn" type="button"><i>🎨</i><span data-i18n="navSkins">السكنات</span></button>
+      <button id="sk-nav-heroes" class="sk-dock-btn" type="button"><i>🦸</i><span data-i18n="navHeroes">الأبطال</span></button>
+      <button id="sk-nav-quests" class="sk-dock-btn" type="button"><i>📋</i><span data-i18n="navQuests">المهام</span></button>
+      <button id="sk-nav-achievements" class="sk-dock-btn" type="button"><i>🏆</i><span data-i18n="navAch">الإنجازات</span></button>
+      <button id="sk-btn-more" class="sk-dock-btn more" type="button" aria-expanded="false" aria-controls="sk-drawer"><i>⋯</i><span data-i18n="more">المزيد</span></button>
+    </div>
+
+    <!-- Updates mailbox (bottom-left, safe-area aware): pulsing red badge when an update exists -->
+    <button id="sk-btn-updates" class="sk-upd-btn" type="button" aria-label="Updates">
+      <span class="sk-upd-ico"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M1 3h14v10H1V3zm1.5 1.5v1.2L8 8.6l5.5-2.9V4.5h-11zm11 3.1L8 10.4 2.5 7.6v3.9h11V7.6z"/></svg></span>
+      <span class="sk-upd-lbl" data-i18n="updates">التحديثات</span>
+      <i id="sk-upd-badge" class="sk-upd-badge" style="display:none"></i>
+    </button>
+
+    <!-- drawer: secondary tabs -->
+    <div id="sk-drawer" class="sk-drawer hidden">
       <div class="sk-nav-grid">
-        <button id="sk-btn-shop" class="sk-nav-tile gold" type="button">🛒 <span data-i18n="shop">SHOP / DAILY</span></button>
-        <button id="sk-nav-weapons" class="sk-nav-tile" type="button">🗡 <span data-i18n="navWeapons">الأسلحة</span></button>
-        <button id="sk-nav-skins" class="sk-nav-tile" type="button">🎨 <span data-i18n="navSkins">السكنات</span></button>
-        <button id="sk-nav-heroes" class="sk-nav-tile" type="button">🦸 <span data-i18n="navHeroes">الأبطال</span></button>
-        <button id="sk-nav-quests" class="sk-nav-tile" type="button">📋 <span data-i18n="navQuests">المهام</span></button>
-        <button id="sk-nav-achievements" class="sk-nav-tile" type="button">🏆 <span data-i18n="navAch">الإنجازات</span></button>
         <button id="sk-nav-workshop" class="sk-nav-tile" type="button">🔧 <span data-i18n="navWorkshop">الورشة</span></button>
         <button id="sk-nav-daily" class="sk-nav-tile" type="button">📅 <span data-i18n="navDaily">اليومي</span></button>
         <button id="sk-nav-modes" class="sk-nav-tile" type="button">🎮 <span data-i18n="navModes">الأوضاع</span></button>
@@ -56,20 +82,10 @@
         <button id="sk-nav-stats" class="sk-nav-tile" type="button">📊 <span data-i18n="navStats">الإحصائيات</span></button>
         <button id="sk-nav-profile" class="sk-nav-tile" type="button">🪪 <span data-i18n="navProfile">البروفيل</span></button>
         <button id="sk-nav-friends" class="sk-nav-tile" type="button">👥 <span data-i18n="navFriends">الأصدقاء</span></button>
-      </div>
-
-      <div class="sk-btn-sub-row">
-        <button id="sk-btn-settings" class="sk-btn-dark" type="button" data-i18n="settings">SETTINGS</button>
-        <button id="sk-btn-credits" class="sk-btn-dark" type="button" data-i18n="credits">CREDITS</button>
+        <button id="sk-nav-settings" class="sk-nav-tile" type="button">⚙️ <span data-i18n="settings">SETTINGS</span></button>
+        <button id="sk-btn-credits" class="sk-nav-tile" type="button">✨ <span data-i18n="credits">CREDITS</span></button>
       </div>
     </div>
-
-    <!-- Updates button (bottom-left, safe-area aware) -->
-    <button id="sk-btn-updates" class="sk-upd-btn" type="button" aria-label="Updates">
-      <span class="sk-upd-ico"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M7 1h2v6h3l-4 4-4-4h3V1zM2 12h12v3H2v-3z"/></svg></span>
-      <span class="sk-upd-lbl" data-i18n="updates">التحديثات</span>
-      <i id="sk-upd-badge" class="sk-upd-badge" style="display:none"></i>
-    </button>
   </div>
 </section>
 
@@ -88,7 +104,7 @@
   <!-- Top-Center: Boss Bar -->
   <div id="sk-boss-bar" class="sk-boss-bar hidden">
     <b id="sk-boss-name">Boss</b>
-    <div class="sk-boss-track"><i id="sk-boss-fill"></i></div>
+    <div class="sk-boss-track"><i id="sk-boss-fill"></i><div id="sk-boss-segs" class="sk-boss-segs" aria-hidden="true"></div></div>
   </div>
 
   <!-- Top-Right: Minimap + Biome + Timer + Pause -->
@@ -322,7 +338,7 @@
   <div class="sk-panel">
     <h2 data-i18n="updatesTitle">التحديثات</h2>
     <div class="sk-upd-versions">
-      <span id="sk-upd-cur" class="sk-pill">v3.4.0</span>
+      <span id="sk-upd-cur" class="sk-pill">v3.7.0</span>
       <span class="sk-upd-arrow">→</span>
       <span id="sk-upd-latest" class="sk-pill gem">…</span>
     </div>
@@ -461,26 +477,26 @@
 </div>
 
 <!-- PeerJS: اللعب مع الأصدقاء عبر WebRTC (يعمل فقط عند توفر الإنترنت) -->
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js?v=3.6.0"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js?v=3.7.0"></script>
 
 <!-- Soul Knight Edition Core & Engine -->
-<script src="game/balance.js?v=3.6.0"></script>
-<script src="game/core/event-bus.js?v=3.6.0"></script>
-<script src="game/core/rng.js?v=3.6.0"></script>
-<script src="game/core/pool.js?v=3.6.0"></script>
-<script src="game/core/input.js?v=3.6.0"></script>
-<script src="game/audio/audio-manager.js?v=3.6.0"></script>
-<script src="game/sk-assets.js?v=3.6.0"></script>
-<script src="game/sk-data.js?v=3.6.0"></script>
-<script src="game/sk-save.js?v=3.6.0"></script>
-<script src="game/daily.js?v=3.6.0"></script>
-<script src="game/dungeon-gen.js?v=3.6.0"></script>
-<script src="game/sk-engine.js?v=3.6.0"></script>
-<script src="game/sk-renderer.js?v=3.6.0"></script>
-<script src="game/sk-coop.js?v=3.6.0"></script>
-<script src="game/sk-peer.js?v=3.6.0"></script>
-<script src="game/sk-updates.js?v=3.6.0"></script>
-<script src="game/sk-ui.js?v=3.6.0"></script>
-<script src="game/sk-game.js?v=3.6.0"></script>
+<script src="game/balance.js?v=3.7.0"></script>
+<script src="game/core/event-bus.js?v=3.7.0"></script>
+<script src="game/core/rng.js?v=3.7.0"></script>
+<script src="game/core/pool.js?v=3.7.0"></script>
+<script src="game/core/input.js?v=3.7.0"></script>
+<script src="game/audio/audio-manager.js?v=3.7.0"></script>
+<script src="game/sk-assets.js?v=3.7.0"></script>
+<script src="game/sk-data.js?v=3.7.0"></script>
+<script src="game/sk-save.js?v=3.7.0"></script>
+<script src="game/daily.js?v=3.7.0"></script>
+<script src="game/dungeon-gen.js?v=3.7.0"></script>
+<script src="game/sk-engine.js?v=3.7.0"></script>
+<script src="game/sk-renderer.js?v=3.7.0"></script>
+<script src="game/sk-coop.js?v=3.7.0"></script>
+<script src="game/sk-peer.js?v=3.7.0"></script>
+<script src="game/sk-updates.js?v=3.7.0"></script>
+<script src="game/sk-ui.js?v=3.7.0"></script>
+<script src="game/sk-game.js?v=3.7.0"></script>
 </body>
 </html>
