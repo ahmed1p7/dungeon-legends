@@ -84,11 +84,13 @@ if [ "$OBFUSCATE" = "1" ]; then
   fi
   echo "== تعمية كود اللعبة (نسخة البناء المؤقتة فقط — المستودع يبقى واضحاً)"
   # لقطة checksums للمصدر قبل التعمية — تُفحص بعد البناء للتأكد أن المستودع لم يُمَس
+  TOOLS_DIR="$HERE/../tools"
+  [ -f "$TOOLS_DIR/obfuscate.js" ] || { echo "ERROR: tools/obfuscate.js غير موجود في جذر المستودع" >&2; exit 1; }
   ( cd .. && find game -name '*.js' -type f -exec md5sum {} + | sort -k2 > android-app/build/pre-obfuscate.md5 ) \
     || { echo "ERROR: تعذر إنشاء لقطة checksums للمصدر" >&2; exit 1; }
-  (cd tools && (npm ci --no-audit --no-fund >/dev/null 2>&1 || npm install --no-audit --no-fund >/dev/null 2>&1)) \
+  ( cd "$TOOLS_DIR" && (npm ci --no-audit --no-fund >/dev/null 2>&1 || npm install --no-audit --no-fund >/dev/null 2>&1) ) \
     || { echo "ERROR: فشل تثبيت أدوات التعمية (npm)" >&2; exit 1; }
-  node tools/obfuscate.js assets/www/game || { echo "ERROR: فشلت تعمية كود اللعبة — إيقاف البناء" >&2; exit 1; }
+  node "$TOOLS_DIR/obfuscate.js" assets/www/game || { echo "ERROR: فشلت تعمية كود اللعبة — إيقاف البناء" >&2; exit 1; }
   # تحقق فوري: نسخة المستودع لم تُمَس
   if ! diff -q ../game/sk-engine.js assets/www/game/sk-engine.js >/dev/null 2>&1; then
     echo "   ✓ مصدر المستودع واضح والنسخة داخل الحزمة معمأة (مختلفان كما هو مطلوب)"
