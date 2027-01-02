@@ -2050,20 +2050,21 @@
     const d = engine.state.dungeon;
     if (!d || !d.rooms || !d.rooms[d.currentId]) return;
     const cur = d.rooms[d.currentId];
-    /* center of the map area — all room positions are relative to the current room */
-    const cx = x + w / 2;
-    const cy = y + h / 2;
     const pulse = 0.5 + Math.sin(Date.now() / 240) * 0.5;
 
-    /* مسافة خلية ديناميكية: أقصى امتداد للغرف المكتشفة من الغرفة الحالية يحدد الخلية
-       بحيث تظهر كل الغرف دائماً داخل الإطار بتباعد متناسب وواضح (لا عقد متراكبة) */
-    let maxSpan = 2;
-    d.rooms.forEach(function (r) {
-      if (!r.seen) return;
-      maxSpan = Math.max(maxSpan, Math.abs(r.gx - cur.gx), Math.abs(r.gy - cur.gy));
-    });
-    const cell = Math.max(11, Math.min(cellHint || 19, Math.floor(Math.min(w, h) / (2 * maxSpan + 1.3))));
-    const mainBox = Math.max(9, Math.round(cell * 0.62));   // مربع الغرفة
+    /* (v3.7.5) مخطط الخريطة ثابت طوال الجولة: المواقع المطلوبة (mapX/mapY) حُسبت مرة
+       واحدة عند التوليد وخُزّنت على الغرف — الرسم يقرأها فقط ولا يعيد حسابها في أي
+       إطار أو بعد أي حدث (قتال/انتقال/كاميرا/تغيير حجم). يتغير موضع علامة اللاعب
+       فقط عند الانتقال الفعلي إلى غرفة أخرى. */
+    const cols = Math.max(1, d.mapCols || 1);
+    const rows = Math.max(1, d.mapRows || 1);
+    const cell = Math.max(9, Math.min(cellHint || 19, Math.floor(Math.min(w / (cols + 0.5), h / (rows + 0.5)))));
+    const mainBox = Math.max(8, Math.round(cell * 0.62));   // مربع الغرفة
+    const ox0 = x + (w - cols * cell) / 2;
+    const oy0 = y + (h - rows * cell) / 2;
+    const roomPos = function (r) {
+      return { x: ox0 + (r.mapX + 0.5) * cell, y: oy0 + (r.mapY + 0.5) * cell };
+    };
 
     function roomColor(r) {
       if (r.id === cur.id) return '#ffd54f';
@@ -2095,17 +2096,17 @@
           const pk = Math.min(r.id, nid) + '-' + Math.max(r.id, nid);
           if (drawnPairs[pk]) return;
           drawnPairs[pk] = 1;
-          const x1 = cx + (r.gx - cur.gx) * cell;
-          const y1 = cy + (r.gy - cur.gy) * cell;
+          const p1 = roomPos(r);
+          const p2 = roomPos(nb);
           ctx.strokeStyle = nb.seen ? 'rgba(157, 176, 196, 0.55)' : 'rgba(157, 176, 196, 0.22)';
           ctx.lineWidth = 3;
           ctx.beginPath();
           if (nb.seen) {
-            ctx.moveTo(x1, y1);
-            ctx.lineTo(cx + (nb.gx - cur.gx) * cell, cy + (nb.gy - cur.gy) * cell);
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
           } else {
-            ctx.moveTo(x1, y1);
-            ctx.lineTo(x1 + (nb.gx - r.gx) * cell * 0.4, y1 + (nb.gy - r.gy) * cell * 0.4);
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p1.x + (p2.x - p1.x) * 0.4, p1.y + (p2.y - p1.y) * 0.4);
           }
           ctx.stroke();
         });
@@ -2115,9 +2116,9 @@
     // rooms
     d.rooms.forEach(function (r) {
       if (!r.seen) return;
-      const rx = cx + (r.gx - cur.gx) * cell;
-      const ry = cy + (r.gy - cur.gy) * cell;
-      if (rx < x - cell || rx > x + w + cell || ry < y - cell || ry > y + h + cell) return;
+      const rp = roomPos(r);
+      const rx = rp.x;
+      const ry = rp.y;
       const isCur = r.id === cur.id;
       const sz = mainBox;
       ctx.fillStyle = roomColor(r);
@@ -2160,15 +2161,16 @@
       }
     });
 
-    // player marker (pulsing) — always at the map center (current room)
+    // علامة اللاعب داخل مربع الغرفة الحالية — تتحرك فقط عند الانتقال الفعلي بين الغرف
+    const cp = roomPos(cur);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(cx, cy, 3.5 + pulse * 1.2, 0, Math.PI * 2);
+    ctx.arc(cp.x, cp.y, 3.5 + pulse * 1.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#ff3d5a';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(cx, cy, 5.5 + pulse * 1.2, 0, Math.PI * 2);
+    ctx.arc(cp.x, cp.y, 5.5 + pulse * 1.2, 0, Math.PI * 2);
     ctx.stroke();
     return cell; // الخلية الفعلية المستخدمة (لاختبارات ومستهلكين يريدون القياس)
   }

@@ -2203,6 +2203,8 @@ ok('Dungeon hardening: 200 dungeons × 8 worlds — bounds, traps, doors, templa
   rep.push('| دانجن المحرك (عينة عالم/دانجن) | ' + stats.engineDungeons + ' |');
   rep.push('| أزواج الربط المباشرة (باب مشترك) | ' + stats.directMainLinks + ' |');
   rep.push('| نموذج الربط | جدار مشترك بلاطة واحدة + باب واحد + خط نيون (v3.7.4) |');
+  rep.push('| ثبات مخطط الخريطة (v3.7.5) | 100 جولة — مواقع الغرف مخزّنة عند التوليد ومتطابقة 100% قبل/بعد القتال والانزلاقات والكاميرا |');
+  rep.push('| ثبات رسم الخريطة المصغرة | مواقع العقد مرسومة من المخزون فقط — متطابقة قبل/بعد الانتقالات |');
   rep.push('| أعداء فُحص مواضعهم داخل المحرك | ' + stats.engineEnemiesChecked + ' |');
   rep.push('| فحوصات تصادم الجدار للاعب | ' + stats.engineWallChecks + ' |');
   rep.push('| **إجمالي الانتهاكات** | **' + stats.violations.length + '** |');
@@ -2839,6 +2841,90 @@ ok('Shared-wall boundaries: every linked pair shares exactly one wall tile with 
       });
     });
   }
+});
+
+ok('Map layout frozen: positions stored at generation, identical after combat/slides/camera (100 runs)', () => {
+  function layoutSnapshot(d) {
+    return JSON.stringify({
+      mapCols: d.mapCols, mapRows: d.mapRows,
+      rooms: d.rooms.map((r) => ({
+        id: r.id, gx: r.gx, gy: r.gy, mapX: r.mapX, mapY: r.mapY,
+        cols: r.cols, rows: r.rows, w: r.w, h: r.h,
+        doors: r.doors, neighbors: r.neighbors,
+        doorTiles: r.doorTiles, doorLane: r.doorLane
+      }))
+    });
+  }
+  const idleSteps = { moveX: 0, moveY: 0, fire: false, skill: false, dash: false, swap: false, interact: false, slot0: false, slot1: false };
+  for (let i = 0; i < 100; i++) {
+    const eng = createSKEngine({ seed: 60000 + i });
+    eng.startRun('knight', {}, 'cat', i % 8, 0, null);
+    const d = eng.state.dungeon;
+    const before = layoutSnapshot(d);
+    /* تخزين المخطط متسق: mapX/mapY مرقّمة من أصل الشبكة */
+    const minX = Math.min.apply(null, d.rooms.map((r) => r.gx));
+    const minY = Math.min.apply(null, d.rooms.map((r) => r.gy));
+    d.rooms.forEach((r) => {
+      assert.strictEqual(r.mapX, r.gx - minX, 'mapX stored (run ' + i + ')');
+      assert.strictEqual(r.mapY, r.gy - minY, 'mapY stored (run ' + i + ')');
+    });
+
+    /* أحداث الجولة: قتال + انزلاق عبر بابين ورجوع + خطوات كاميرا كثيرة */
+    for (let walk = 0; walk < 2; walk++) {
+      const room = d.rooms[d.currentId];
+      const dir = ['N', 'S', 'E', 'W'].find((k) => room.doors[k] && room.neighbors[k] !== undefined);
+      const lane = room.doorLane[dir] || room.w / 2;
+      const p = eng.state.player;
+      p.invuln = 9999999;
+      if (dir === 'N') { p.x = lane; p.y = 50; }
+      else if (dir === 'S') { p.x = lane; p.y = room.h - 50; }
+      else if (dir === 'E') { p.x = room.w - 50; p.y = lane; }
+      else { p.x = 50; p.y = lane; }
+      const mv = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] }[dir];
+      for (let t = 0; t < 220; t++) {
+        eng.step(Object.assign({}, idleSteps, { moveX: mv[0], moveY: mv[1] }), 0, 0);
+        room.enemies.slice().forEach((e) => eng.damageEnemy(e, 99999, false));
+      }
+    }
+    /* خطوات كاميرا/رسم إضافية بلا حركة */
+    for (let t = 0; t < 120; t++) eng.step(idleSteps, 0, 0);
+
+    const after = layoutSnapshot(d);
+    assert.strictEqual(after, before, 'map layout identical after combat/slides/camera (run ' + i + ')');
+  }
+});
+
+ok('Map rendering stable: every room draws at the same stored position before and after transitions', () => {
+  const R = require('../game/sk-renderer.js');
+  function drawnRects(eng) {
+    const calls = [];
+    const fakeCtx = new Proxy({}, { get: function (t, k) { if (k === 'fillRect') return function (x, y, w, h) { calls.push([x, y, w, h]); }; return function () {}; }, set: function () { return true; } });
+    R.drawMapContent(fakeCtx, eng, 0, 0, 128, 96, 19, false);
+    return calls;
+  }
+  const eng = createSKEngine({ seed: 60500 });
+  eng.startRun('knight', {}, 'cat', 0, 0, null);
+  const d = eng.state.dungeon;
+  d.rooms.forEach((r) => { r.seen = true; });
+  const before = drawnRects(eng).map((c) => c.join(',')).sort().join('|');
+  /* انتقالان فعليان (ذهاب وعودة) + خطوات كاميرا */
+  const idleSteps = { moveX: 0, moveY: 0, fire: false, skill: false, dash: false, swap: false, interact: false, slot0: false, slot1: false };
+  for (let walk = 0; walk < 2; walk++) {
+    const room = d.rooms[d.currentId];
+    const dir = ['N', 'S', 'E', 'W'].find((k) => room.doors[k] && room.neighbors[k] !== undefined);
+    const lane = room.doorLane[dir] || room.w / 2;
+    const p = eng.state.player;
+    p.invuln = 9999999;
+    if (dir === 'N') { p.x = lane; p.y = 50; }
+    else if (dir === 'S') { p.x = lane; p.y = room.h - 50; }
+    else if (dir === 'E') { p.x = room.w - 50; p.y = lane; }
+    else { p.x = 50; p.y = lane; }
+    const mv = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] }[dir];
+    for (let t = 0; t < 220; t++) eng.step(Object.assign({}, idleSteps, { moveX: mv[0], moveY: mv[1] }), 0, 0);
+  }
+  for (let t = 0; t < 120; t++) eng.step(idleSteps, 0, 0);
+  const after = drawnRects(eng).map((c) => c.join(',')).sort().join('|');
+  assert.strictEqual(after, before, 'room nodes draw at identical positions after transitions');
 });
 
 ok('validateStage: player snapped to the safe start center and all entities on floor', () => {

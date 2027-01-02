@@ -229,6 +229,7 @@
 
     const grid = new Map();
     const list = [];
+    let dungeonMapLayout = { cols: 1, rows: 1 }; // مخطط الخريطة المخزّن (يُحسب مرة واحدة في 12b)
 
     function makeRoom(shapeKind, extra) {
       const shape = buildShape(shapeKind);
@@ -1023,6 +1024,22 @@
     const portalRoom = mainRooms.find(function (r) { return r.type === 'portal'; });
     if (portalRoom && gatedPortal) portalRoom.gate = true;
 
+    /* ---------- 12b. مخطط الخريطة يُحسب مرة واحدة هنا ويُخزَّن على كل غرفة (mapX/mapY)
+       وعلى الدانجن (mapCols/mapRows) — الرسم يقرأ هذه المواقع المخزنة فقط طوال الجولة،
+       ولا يُعاد حسابها في أي إطار أو بعد أي حدث (قتال/انتقال/كاميرا) ---------- */
+    (function () {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      list.forEach(function (r) {
+        minX = Math.min(minX, r.gx); minY = Math.min(minY, r.gy);
+        maxX = Math.max(maxX, r.gx); maxY = Math.max(maxY, r.gy);
+      });
+      list.forEach(function (r) {
+        r.mapX = r.gx - minX;
+        r.mapY = r.gy - minY;
+      });
+      dungeonMapLayout = { cols: maxX - minX + 1, rows: maxY - minY + 1 };
+    })();
+
     /* ---------- 13. reveal start neighbors ---------- */
     for (const dirName in start.neighbors) {
       const nid = start.neighbors[dirName];
@@ -1061,7 +1078,9 @@
       bossId: endRoom.id,
       portalId: endRoom.id,
       currentId: start.id,
-      roomCount: mainRooms.length
+      roomCount: mainRooms.length,
+      mapCols: dungeonMapLayout.cols,
+      mapRows: dungeonMapLayout.rows
     };
   }
 
